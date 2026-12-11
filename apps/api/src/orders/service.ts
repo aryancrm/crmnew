@@ -121,6 +121,7 @@ import { completedLineNow, FINANCE_ROLES } from "../finance/rules";
 import { asksOf, leadsUp } from "./asks";
 import { duesSql, letGoOf } from "../finance/dues";
 import { activeOffers, withOfferLines } from "./offers";
+import { bundleShares, forDivision, promoPrice } from "./promo-price";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
 import { quotationForOrder, quotationOfOrder, quotationsToDo, tieQuotationToOrder } from "../quotations/link";
@@ -574,7 +575,7 @@ const itemsOf = (db: Runner, orderIds: number[]) =>
             medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
             i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
             i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::int as amount, i.relief, m.vat, i.free, m.rx,
-            i.offer_id::int as "offerId", m.cold_chain as cold, m.cold_box as "coldBox",
+            i.offer_id::int as "offerId", i.bundle_id::int as "bundleId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
             greatest(0, coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
@@ -696,7 +697,8 @@ function findingsOf(
         text: `Free: ${item.medicine} × ${item.qty.toLocaleString("en-PH")}${item.reason && item.reason !== "Free" ? ` (${item.reason})` : ""}`,
       });
     // A cold-chain box is priced by Management on each order (Aryan): no list to compare with.
-    const priced = !item.free && !item.coldBox;
+    // A bundle's line is its share of the set's price, set by Finance: no list to compare with (12 Dec).
+    const priced = !item.free && !item.coldBox && item.priceKind !== "bundle";
     // A senior citizen's or PWD's line is below the list by law; only lower than that is a finding.
     const floor = item.relief ? reliefPrice(item.listPrice, item.vat) : item.listPrice;
     if (priced && item.unitPrice < floor)
@@ -2087,6 +2089,49 @@ export type PlaceOptions = {
   creditTo?: number;
 };
 
+/**
+ * Each bundle on the order checked and shared out (12 Dec, Finance's bundles): running today, given
+ * to this Division (or every Division), and the order holding the whole set, each medicine in the
+ * same number of sets. Its price for one set is shared over its medicines by what each would cost at
+ * the buyer's own price (orders/promo-price.ts bundleShares); a line's price is its share for one
+ * set over its pieces in one set (up to 4 decimals of a centavo). Keyed "bundleId:medicineId".
+ */
+async function bundleSharesOf(
+  db: Runner,
+  items: OrderItemInput[],
+  today: string,
+  division: string | null,
+  ownPrice: (medicineId: number) => number | undefined,
+): Promise<{ share: Map<string, number>; name: Map<number, string> }> {
+  const share = new Map<string, number>();
+  const name = new Map<number, string>();
+  const ids = [...new Set(items.filter((item) => item.priceKind === "bundle" && item.bundleId).map((item) => item.bundleId as number))];
+  if (!ids.length) return { share, name };
+  const bundles = await rows<{ id: number; name: string; price: number; divisions: string[] }>(
+    db,
+    sql`select id::int as id, name, price::int as price, divisions from bundle
+      where id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) and ended_at is null
+        and starts_on <= ${today}::date and (ends_on is null or ends_on >= ${today}::date)`,
+  );
+  const parts = await rows<{ bundleId: number; medicineId: number; qty: number }>(
+    db,
+    sql`select bundle_id::int as "bundleId", medicine_id::int as "medicineId", qty::int as qty from bundle_item
+      where bundle_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by bundle_id, medicine_id`,
+  );
+  for (const bundle of bundles) {
+    if (!forDivision(bundle.divisions, division)) continue;
+    const mine = parts.filter((part) => part.bundleId === bundle.id);
+    const lines = mine.map((part) => items.find((item) => item.priceKind === "bundle" && item.bundleId === bundle.id && item.medicineId === part.medicineId && !item.free));
+    const sets = lines.map((line, at) => (line ? line.qty / (mine[at]?.qty ?? 1) : 0));
+    const count = sets[0] ?? 0;
+    if (!mine.length || !Number.isInteger(count) || count < 1 || sets.some((one) => one !== count)) continue;
+    const shares = bundleShares(bundle.price, mine.map((part) => (ownPrice(part.medicineId) ?? 0) * part.qty));
+    mine.forEach((part, at) => share.set(`${bundle.id}:${part.medicineId}`, Math.round(((shares[at] ?? 0) / part.qty) * 10_000) / 10_000));
+    name.set(bundle.id, `Bundle: ${bundle.name}`);
+  }
+  return { share, name };
+}
+
 type KeptRelief = { unitPrice: number; priceKind: string; listPrice: number; reason: string | null };
 
 /** The order's lines checked and priced, the same for a new order and a fixed one: each
@@ -2112,6 +2157,8 @@ async function checkedLines(
   /** A patient buys (their own order, or one for one patient through a hospital or a doctor): a
    *  line is the patient's price, or another price with its reason (29 Nov, decision 11). */
   patient = false,
+  /** The order's Division: Finance's promos and bundles run only in the Divisions given (12 Dec). */
+  division: string | null = null,
 ) {
   if (input.items.length === 0)
     throw new Refusal(400, "invalid", "Add at least one medicine.", "items");
@@ -2151,7 +2198,13 @@ async function checkedLines(
         order by medicine_id, amount`,
     ),
   ]);
-  const offers = await activeOffers(db, ids, buyer, today);
+  const offers = await activeOffers(db, ids, buyer, today, division);
+  // The buyer's own price of each medicine: what a % or ₱ off promo, and a bundle's share, start from.
+  const ownKind = buyer === "government" ? "hospital" : (buyer ?? "patient");
+  const ownPrice = (medicineId: number) =>
+    prices.find((row) => row.medicineId === medicineId && row.kind === ownKind)?.amount ??
+    prices.find((row) => row.medicineId === medicineId && row.kind === "patient")?.amount;
+  const { share: bundleShare, name: bundleName } = await bundleSharesOf(db, input.items, today, division, ownPrice);
   const law = relief
     ? relief.kind === "senior"
       ? "Senior citizen: patient price, no VAT, 20% off (RA 9994)"
@@ -2173,8 +2226,10 @@ async function checkedLines(
       item.priceKind === "promo"
         ? promo
         : item.priceKind === "offer"
-          ? (offer?.price ?? undefined)
-          : prices.find((row) => row.medicineId === item.medicineId && row.kind === item.priceKind)
+          ? ((offer ? promoPrice(offer, ownPrice(item.medicineId)) : null) ?? undefined)
+          : item.priceKind === "bundle"
+            ? bundleShare.get(`${item.bundleId ?? 0}:${item.medicineId}`)
+            : prices.find((row) => row.medicineId === item.medicineId && row.kind === item.priceKind)
               ?.amount;
     // A free line is given at no charge whatever its price.
     if (item.free)
@@ -2201,7 +2256,9 @@ async function checkedLines(
       throw new Refusal(
         400,
         "invalid",
-        `${medicine.name} has no ${item.priceKind === "promo" ? "promo" : item.priceKind === "offer" ? "offer" : buyerLabel(item.priceKind)} price${item.priceKind === "offer" ? " running for this buyer" : ""}. Pick another price.`,
+        item.priceKind === "bundle"
+          ? `${medicine.name}: that bundle isn't running for this Division, or the order doesn't hold the whole set. Add the bundle again.`
+          : `${medicine.name} has no ${item.priceKind === "promo" ? "promo" : item.priceKind === "offer" ? "offer" : buyerLabel(item.priceKind)} price${item.priceKind === "offer" ? " running for this buyer" : ""}. Pick another price.`,
         `items.${index}.priceKind`,
       );
     const reason = clean(item.reason);
@@ -2253,7 +2310,7 @@ async function checkedLines(
     // Hospital and Drugstore lists aren't a patient's: a line sent at one of them is read against
     // the patient's price, as an other price, and needs its reason. A running promo or offer
     // carries its own reason, as before.
-    if (patient && !["patient", "promo", "offer"].includes(item.priceKind)) {
+    if (patient && !["patient", "promo", "offer", "bundle"].includes(item.priceKind)) {
       const patientList = prices.find((row) => row.medicineId === item.medicineId && row.kind === "patient")?.amount;
       const given = item.unitPrice ?? listPrice;
       const other = patientList === undefined || given !== patientList;
@@ -2276,6 +2333,17 @@ async function checkedLines(
         relief: false,
       };
     }
+    // Sold in a bundle: its share of the set's price, worked out here (never typed).
+    if (item.priceKind === "bundle")
+      return {
+        ...item,
+        listPrice: Math.round(ownPrice(item.medicineId) ?? listPrice),
+        unitPrice: listPrice,
+        reason: bundleName.get(item.bundleId ?? 0) ?? "Bundle",
+        free: false,
+        relief: false,
+        bundleId: item.bundleId ?? null,
+      };
     const unitPrice = item.unitPrice ?? listPrice;
     // Bought at an offer's price: the offer is the reason.
     if (item.priceKind === "offer" && offer && unitPrice === listPrice)
@@ -2309,6 +2377,7 @@ async function checkedLines(
   const priced = lines.map((line) => ({
     ...line,
     offerId: ("offerId" in line ? line.offerId : null) as number | null,
+    bundleId: (line.priceKind === "bundle" ? (line.bundleId ?? null) : null) as number | null,
   }));
   return relief ? priced : withOfferLines(priced, offers);
 }
@@ -2608,6 +2677,7 @@ export async function placeOrder(
     undefined,
     patientPrices ? "patient" : customer.kind,
     patientPrices,
+    divisionPicked(input.division),
   );
   // Made from an accepted quotation (docs/PLAN.md 38): checked before anything is written.
   const quotation = input.quotationId ? await quotationForOrder(db, me, input.quotationId, customer.id) : null;
@@ -2823,8 +2893,8 @@ export async function placeOrder(
     );
     for (const line of lines)
       await tx.execute(
-        sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price, price_reason, relief, free, offer_id)
-          values (${id}, ${line.medicineId}, ${line.qty}, ${line.priceKind}, ${line.listPrice}, ${line.unitPrice}, ${line.reason}, ${line.relief}, ${line.free}, ${line.offerId ?? null})`,
+        sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price, price_reason, relief, free, offer_id, bundle_id)
+          values (${id}, ${line.medicineId}, ${line.qty}, ${line.priceKind}, ${line.listPrice}, ${line.unitPrice}, ${line.reason}, ${line.relief}, ${line.free}, ${line.offerId ?? null}, ${line.bundleId ?? null})`,
       );
     // The order as it was placed: its first version, kept whatever is changed after.
     await saveVersion(tx, id, "placed", me, null);
@@ -3372,10 +3442,11 @@ export async function reviseOrder(
     lead: number | null;
     buyer: CustomerKind | null;
     type: OrderType | null;
+    division: string | null;
   }>(
     db,
     sql`select relief_kind as kind, relief_id_no as "idNo", relief_name as name, lead_id::int as lead,
-        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer, order_type as type
+        (select c.kind from customer c where c.id = sales_order.customer_id) as buyer, order_type as type, division
       from sales_order where id = ${id}`,
   );
   const relief =
@@ -3404,6 +3475,7 @@ export async function reviseOrder(
     new Map(kept.map(({ medicineId, ...line }) => [medicineId, line])),
     patientPrices ? "patient" : (stored?.buyer ?? null),
     patientPrices,
+    division ?? stored?.division ?? null,
   );
   await db.transaction(async (tx) => {
     // Changed: its checks are looked at afresh (19 Nov).
@@ -3547,8 +3619,8 @@ export async function reviseOrder(
     await tx.execute(sql`delete from order_item where order_id = ${id}`);
     for (const line of lines)
       await tx.execute(
-        sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price, price_reason, relief, free, offer_id)
-          values (${id}, ${line.medicineId}, ${line.qty}, ${line.priceKind}, ${line.listPrice}, ${line.unitPrice}, ${line.reason}, ${line.relief}, ${line.free}, ${line.offerId ?? null})`,
+        sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price, price_reason, relief, free, offer_id, bundle_id)
+          values (${id}, ${line.medicineId}, ${line.qty}, ${line.priceKind}, ${line.listPrice}, ${line.unitPrice}, ${line.reason}, ${line.relief}, ${line.free}, ${line.offerId ?? null}, ${line.bundleId ?? null})`,
       );
     await tx.execute(
       sql`update sales_order set relief_kind = ${relief?.kind ?? null}, relief_id_no = ${relief?.idNo ?? null}, relief_name = ${relief?.name ?? null} where id = ${id}`,

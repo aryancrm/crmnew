@@ -537,6 +537,7 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
       { to: "/invoices", label: "Invoices", icon: FileText },
       { to: "/books/creditnotes", label: "Credit notes", icon: FileText },
       { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
+      { to: "/finance/promos", label: "Promos & bundles", icon: Gift, short: "Promos" },
       { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
       { to: "/customers", label: "Customers", icon: Users },
     ],

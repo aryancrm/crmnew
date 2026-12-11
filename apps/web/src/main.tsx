@@ -101,6 +101,7 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
+import { PromosPage } from "./finance/promos";
 import { FinanceHome } from "./finance/home";
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
@@ -406,6 +407,7 @@ createRoot(root).render(
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
+            <Route path="finance/promos" element={<PromosPage />} />
             <Route path="finance/reimbursements" element={<ReimbursementsPage />} />
             <Route path="finance/payroll" element={<PayrollGlPage />} />
             <Route path="finance/mine" element={<MyConfirmations />} />

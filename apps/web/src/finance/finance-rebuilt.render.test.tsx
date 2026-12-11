@@ -84,6 +84,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
       ["Invoices", "/invoices", null],
       ["Credit notes", "/books/creditnotes", null],
       ["Guarantee letters", "/finance/gl", null],
+      ["Promos & bundles", "/finance/promos", null],
       ["Refunds & returns", "/returns", "refunds"],
       ["Customers", "/customers", null],
     ]);

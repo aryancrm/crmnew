@@ -15,7 +15,6 @@ import {
   ORDER_TYPE_HINT,
   ORDER_TYPE_LABEL,
   type OrderTypeKey,
-  orderTypesFor,
   PAP_DIVISIONS,
   PAP_PROGRAMS,
   PAYMENT_TERMS,
@@ -32,6 +31,7 @@ import type {
   BuyerType,
   Catalogue,
   DoctorHq,
+  CatalogueBundle,
   CatalogueRow,
   CustomerDetail,
   CustomerKind,
@@ -47,6 +47,7 @@ import type {
   OrderAssignment,
   QuotationDetail,
 } from "@2mg/api/types";
+import { bundleShares, forDivision, promoPrice } from "@2mg/api/promo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Accessibility,
@@ -176,6 +177,12 @@ function Label({ text, needed }: { text: string; needed?: boolean }) {
 const HELP = "text-[11px] text-ink-2";
 
 /** Each order type's look: an icon and a colour that mean the same everywhere on the form. */
+/** The order types a customer's kind can have (12 Dec): a patient's own, or a business's PO or none.
+ *  A guarantee letter is a tick on a patient's order, not a choice of its own. */
+function typesFor(kind: string): OrderTypeKey[] {
+  return kind === "patient" ? ["patient", "senior_pwd"] : ["po", "no_po"];
+}
+
 const TYPE_LOOK: Record<OrderTypeKey, { icon: typeof Pill; tone: string }> = {
   po: { icon: ReceiptText, tone: "bg-emerald-50 text-emerald-700" },
   no_po: { icon: Building2, tone: "bg-slate-100 text-slate-600" },
@@ -282,6 +289,8 @@ type Line = {
   /** Added before the customer was picked (the medicines come first, 12 Dec): its price is
    *  the customer's own kind once they are picked. */
   beforeBuyer?: boolean;
+  /** Sold in one of Finance's bundles (12 Dec): its share of the set's price. */
+  bundleId?: number;
 };
 
 type Relief = { kind: "senior" | "pwd"; idNo: string; name: string };
@@ -662,12 +671,20 @@ export function OrderNew({
     setHeadquarter(null);
     if (orderType === "gl" && !PAP_DIVISIONS.includes(name)) setOrderType(null);
   };
+  // A customer picked: the order type follows their kind (12 Dec). A patient starts as Patient; a
+  // business picks With their PO or No PO. An order being fixed or approved keeps its own.
+  useEffect(() => {
+    if (!picked || fixId || management) return;
+    if (picked.kind === "patient" ? !isPatientType(orderType) : isPatientType(orderType)) {
+      setOrderType(picked.kind === "patient" ? "patient" : null);
+      setRelief(null);
+      setProgram("");
+    }
+  }, [picked?.id, picked?.kind]);
   // The customers shown: the Division's usual buyers, unless every customer is asked for.
   const divisionKinds = DIVISION_BUYERS[pickedDivision] ?? null;
   // A business's order type never lists patients (19 Nov).
-  const allCustomerRows = (customers.data?.rows ?? []).filter(
-    (row) => !orderType || isPatientType(orderType) || row.kind !== "patient",
-  );
+  const allCustomerRows = customers.data?.rows ?? [];
   const kindRows =
     divisionKinds && !everyKind
       ? allCustomerRows.filter((row) => divisionKinds.includes(row.kind))
@@ -750,14 +767,16 @@ export function OrderNew({
         medicineId: item.medicineId,
         priceKind: item.priceKind,
         qty: item.qty,
-        lower: !item.free && !item.relief && item.unitPrice !== item.listPrice,
+        // A bundle's line keeps its bundle: its price is the set's share, not typed (12 Dec).
+        lower: !item.free && !item.relief && !item.bundleId && item.unitPrice !== item.listPrice,
         given:
-          !item.free && !item.relief && item.unitPrice !== item.listPrice
+          !item.free && !item.relief && !item.bundleId && item.unitPrice !== item.listPrice
             ? priceText(item.unitPrice)
             : "",
-        reason: item.relief ? "" : (item.reason ?? ""),
+        reason: item.relief || item.bundleId ? "" : (item.reason ?? ""),
         free: item.free,
         ...(item.relief ? { kept: item.unitPrice } : {}),
+        ...(item.bundleId ? { bundleId: item.bundleId } : {}),
       })),
     );
     setRelief(
@@ -1032,17 +1051,23 @@ export function OrderNew({
   const buyerKind: string | null = patientPrices ? "patient" : (picked?.kind ?? null);
   /** The offer running for this buyer on a medicine: one for their kind first, else every
    *  buyer's (the server picks the same). */
-  const offerOf = (row: CatalogueRow) =>
-    (row.offers ?? []).find((one) => buyerKind && one.buyerKind === buyerKind) ??
-    (row.offers ?? []).find((one) => one.buyerKind === null) ??
-    null;
+  // Only Finance's promos given to this order's Division, or to every Division (12 Dec).
+  const offerOf = (row: CatalogueRow) => {
+    const here = (row.offers ?? []).filter((one) => forDivision(one.divisions, pickedDivision));
+    return here.find((one) => buyerKind && one.buyerKind === buyerKind) ?? here.find((one) => one.buyerKind === null) ?? null;
+  };
+  /** The buyer's own price of a medicine: what a % or ₱ off promo and a bundle's share start from. */
+  const ownPriceOf = (row: CatalogueRow) => {
+    const kind = patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient");
+    return (row.prices as Record<string, number | undefined>)[kind] ?? row.prices.patient;
+  };
   const pricesOf = (row: CatalogueRow) => {
     const usual = patientPrices ? "patient" : picked ? USUAL[picked.kind] : "";
     const offer = offerOf(row);
     const options = [
       // An offer's own price (the Christmas offers' "customer pays") comes first.
-      ...(offer && offer.price !== null
-        ? [{ kind: "offer", label: offer.name, amount: offer.price }]
+      ...(offer && promoPrice(offer, ownPriceOf(row)) !== null
+        ? [{ kind: "offer", label: offer.name, amount: promoPrice(offer, ownPriceOf(row)) as number }]
         : []),
       ...(catalogue.data?.buyerTypes ?? [])
         .filter(
@@ -1076,9 +1101,60 @@ export function OrderNew({
     );
   };
   const listOf = (line: Line) => {
+    if (line.priceKind === "bundle") return bundleEach(line);
     const row = byId.get(line.medicineId);
     return row ? (pricesOf(row).find((option) => option.kind === line.priceKind)?.amount ?? 0) : 0;
   };
+  // Finance's bundles running for this Division (12 Dec), and a bundle line's share of the set's
+  // price, worked out as the server does (orders/promo-price.ts).
+  const bundlesHere = (catalogue.data?.bundles ?? []).filter((bundle) => forDivision(bundle.divisions, pickedDivision));
+  const bundleEach = (line: Line) => {
+    const bundle = catalogue.data?.bundles.find((one) => one.id === line.bundleId);
+    if (!bundle) return 0;
+    const shares = bundleShares(
+      bundle.price,
+      bundle.items.map((item) => {
+        const row = byId.get(item.medicineId);
+        return (row ? (ownPriceOf(row) ?? 0) : 0) * item.qty;
+      }),
+    );
+    const at = bundle.items.findIndex((item) => item.medicineId === line.medicineId);
+    const item = bundle.items[at];
+    return item ? Math.round(((shares[at] ?? 0) / item.qty) * 10_000) / 10_000 : 0;
+  };
+  /** Adds a bundle: its medicines, one set, in place of any line of them already on the order. */
+  function addBundle(bundle: CatalogueBundle) {
+    setLines((all) => {
+      const kept = all.filter((line) => !bundle.items.some((item) => item.medicineId === line.medicineId));
+      let key = Math.max(0, ...all.map((line) => line.key));
+      return [
+        ...kept,
+        ...bundle.items.map((item) => ({
+          key: ++key,
+          medicineId: item.medicineId,
+          priceKind: "bundle",
+          qty: item.qty,
+          lower: false,
+          given: "",
+          reason: "",
+          bundleId: bundle.id,
+        })),
+      ];
+    });
+  }
+  /** A bundle's sets on the order: one more or one less, for all its medicines together. */
+  function bundleSets(line: Line, more: boolean) {
+    const bundle = catalogue.data?.bundles.find((one) => one.id === line.bundleId);
+    const item = bundle?.items.find((one) => one.medicineId === line.medicineId);
+    if (!bundle || !item) return;
+    const sets = Math.max(1, Math.round(line.qty / item.qty) + (more ? 1 : -1));
+    setLines((all) =>
+      all.map((one) => {
+        const part = one.bundleId === bundle.id ? bundle.items.find((it) => it.medicineId === one.medicineId) : undefined;
+        return part ? { ...one, qty: part.qty * sets } : one;
+      }),
+    );
+  }
   // A line at a price no longer offered (the order became a patient's after its medicines were
   // added): it moves to the first one offered, the patient's price (29 Nov, decision 11).
   // biome-ignore lint/correctness/useExhaustiveDependencies: when whose prices they are changes
@@ -1089,7 +1165,7 @@ export function OrderNew({
       const now = all.map((line) => {
         const row = byId.get(line.medicineId);
         const options = row ? pricesOf(row) : [];
-        if (!row || !options.length || options.some((option) => option.kind === line.priceKind)) return line;
+        if (line.priceKind === "bundle" || !row || !options.length || options.some((option) => option.kind === line.priceKind)) return line;
         moved = true;
         return { ...line, priceKind: options[0]?.kind ?? line.priceKind };
       });
@@ -1148,21 +1224,6 @@ export function OrderNew({
   const change = (key: number, changes: Partial<Line>) =>
     setLines((all) => all.map((line) => (line.key === key ? { ...line, ...changes } : line)));
 
-  /** A free line of the same medicine (a Buy 1 Take 1): the same quantity at ₱0, under the paid one. */
-  function addFree(paid: Line) {
-    setLines((all) => {
-      const at = all.findIndex((line) => line.key === paid.key);
-      const free: Line = {
-        ...paid,
-        key: Math.max(0, ...all.map((line) => line.key)) + 1,
-        lower: false,
-        given: "",
-        reason: "Buy 1 Take 1",
-        free: true,
-      };
-      return [...all.slice(0, at + 1), free, ...all.slice(at + 1)];
-    });
-  }
   function addMedicine(row: CatalogueRow) {
     const first = pricesOf(row)[0];
     setLines((all) => [
@@ -1477,10 +1538,11 @@ export function OrderNew({
         medicineId: line.medicineId,
         qty: line.qty,
         priceKind: line.priceKind,
-        // An SC/PWD line sends the price it keeps (or none): the API works the rest out.
-        unitPrice: withRelief ? (line.free ? 0 : line.kept) : eachOf(line),
+        // An SC/PWD line sends the price it keeps (or none), a bundle's none: the API works the rest out.
+        unitPrice: withRelief ? (line.free ? 0 : line.kept) : line.priceKind === "bundle" ? null : eachOf(line),
         reason: line.free ? line.reason || "Free" : !withRelief && line.lower ? line.reason : null,
         free: Boolean(line.free),
+        ...(line.bundleId ? { bundleId: line.bundleId } : {}),
       })),
       relief: withRelief && relief
         ? { kind: relief.kind, idNo: relief.idNo.trim() || null, name: relief.name.trim() || null }
@@ -1895,6 +1957,23 @@ export function OrderNew({
             </span>
           )}
         />
+        {/* Finance's bundles for this Division (12 Dec, as ovio has them): one press adds the set. */}
+        {bundlesHere.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-semibold text-slate-600">Bundles for {pickedDivision || "this order"}:</span>
+            {bundlesHere.map((bundle) => (
+              <button
+                key={bundle.id}
+                type="button"
+                onClick={() => addBundle(bundle)}
+                title={bundle.items.map((item) => `${item.qty} × ${byId.get(item.medicineId)?.name ?? "a medicine"}`).join(", ")}
+                className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-800 hover:border-slate-500"
+              >
+                + {bundle.name} · {peso(bundle.price)}
+              </button>
+            ))}
+          </div>
+        )}
         <div>
         <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
           <span>Medicine</span>
@@ -2031,7 +2110,11 @@ export function OrderNew({
                 </div>
                 {row.generic && <div className="truncate text-[11px] text-slate-500">{row.generic}</div>}
                 </div>
-                {pricesOf(row).length === 0 ? (
+                {line.priceKind === "bundle" ? (
+                  <span className="truncate text-[13px] text-slate-700" title="Its share of the bundle's price, set by Finance">
+                    {catalogue.data?.bundles.find((one) => one.id === line.bundleId)?.name ?? "Bundle"} · {peso(eachOf(line))}
+                  </span>
+                ) : pricesOf(row).length === 0 ? (
                   <span className="text-xs text-rose-700">No price set yet. Ask Management.</span>
                 ) : (
                   <select
@@ -2066,7 +2149,7 @@ export function OrderNew({
                   <button
                     type="button"
                     aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} less of ${row.name}`}
-                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, false) })}
+                    onClick={() => (line.bundleId ? bundleSets(line, false) : change(line.key, { qty: packStep(line.qty, row.packSize, false) }))}
                     className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
                   >
                     <span aria-hidden="true" className="text-lg leading-none">−</span>
@@ -2075,6 +2158,8 @@ export function OrderNew({
                     aria-label={`How many ${row.unit ?? "pieces"} of ${row.name}`}
                     inputMode="numeric"
                     value={line.qty}
+                    // A bundle's pieces go by whole sets (− and +).
+                    readOnly={Boolean(line.bundleId)}
                     onChange={(event) =>
                       change(line.key, {
                         qty: Math.max(0, Number(event.target.value.replace(/\D/g, "")) || 0),
@@ -2085,7 +2170,7 @@ export function OrderNew({
                   <button
                     type="button"
                     aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} more of ${row.name}`}
-                    onClick={() => change(line.key, { qty: packStep(line.qty, row.packSize, true) })}
+                    onClick={() => (line.bundleId ? bundleSets(line, true) : change(line.key, { qty: packStep(line.qty, row.packSize, true) }))}
                     className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
                   >
                     <span aria-hidden="true" className="text-lg leading-none">+</span>
@@ -2095,21 +2180,14 @@ export function OrderNew({
                   {peso(lineAmount(line.qty, each))}
                 </span>
                 <div className="flex items-center justify-end gap-1">
-                {!offerTakes(line.medicineId) &&
-                  !lines.some((other) => other.free && other.medicineId === line.medicineId) && (
-                    <button
-                      type="button"
-                      onClick={() => addFree(line)}
-                      title="A free one: a sample, a deal"
-                      className="whitespace-nowrap text-xs font-medium text-slate-600 hover:underline"
-                    >
-                      + Free
-                    </button>
-                  )}
                 <button
                   type="button"
-                  aria-label={`Remove ${row.name}`}
-                  onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
+                  aria-label={line.bundleId ? `Remove the bundle with ${row.name}` : `Remove ${row.name}`}
+                  onClick={() =>
+                    setLines((all) =>
+                      all.filter((other) => (line.bundleId ? other.bundleId !== line.bundleId : other.key !== line.key)),
+                    )
+                  }
                   className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <span aria-hidden="true">×</span>
@@ -2273,285 +2351,6 @@ export function OrderNew({
 
       {/* Short as the hub's (Aryan, 23 Nov: "he went to take an order, not to sit an exam"): the
           day and the MedRep on the part's header, the Division one small list. */}
-      <Part
-        number={1}
-        title="General"
-      >
-        {/* Whose order it is, first (28 Nov, Aryan's "Yes, start"): a lead or head sets the person
-            before anything else and the Division and HQ below follow at once; it was asked in
-            part 2 only once a customer was picked, so he scrolled down for it and back up. Left
-            alone it still becomes the customer's own MedRep once the customer is picked, as before;
-            from a person's page (?for=) it starts as theirs. A MedRep's starts as their own and can be a
-            colleague's they cover (9 Dec, as the old hub). */}
-        {/* One row: whose order, the Division, its Sub-division and the HQ (9 Dec: no field alone on
-            a whole row); what "whose" means under the row, so the fields stay level. */}
-        {/* The order's Division: the sales tracker's eight channels (Aryan, 19 Nov: "we have 8
-            channels"), their own marked, any other one pick away; the sub-division, the order
-            types, the customer list and the papers follow it. */}
-        <div
-          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-            [
-              "",
-              "",
-              "lg:grid-cols-2",
-              "lg:grid-cols-3",
-              "lg:grid-cols-4",
-            ][(forWhom.data?.can && !fixId ? 1 : 0) + 2 + (noSub ? 0 : 1)]
-          }`}
-        >
-          {forWhom.data?.can && !fixId && (
-            <label className="flex flex-col gap-1">
-              <Label text="Whose order is it?" />
-            <select
-              aria-label="Whose order is it?"
-              value={medrepId ?? ""}
-              onChange={(event) => {
-                setMedrepTouched(true);
-                setMedrepId(event.target.value ? Number(event.target.value) : null);
-              }}
-              className={SELECT}
-            >
-              <option value="">{me?.role === "medrep" ? "Mine" : "Mine (no MedRep: an empty seat's customer)"}</option>
-              {forWhom.data.medreps.map((rep) => (
-                <option key={rep.id} value={rep.id}>
-                  {rep.name}
-                  {rep.login ? ` · ${rep.login}` : ""}
-                  {/* Their HQ as the map names it, as the part's header does (never the Zoho-era "RX | TAFT"). */}
-                  {rep.area ? ` · ${hqName(rep.area, rep.name)}` : ""}
-                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
-                </option>
-              ))}
-            </select>
-            </label>
-          )}
-          <label className="flex flex-col gap-1">
-            <Label text="Division" needed />
-            {pickedAssignment && assignments.length > 1 ? (
-              // Several held: only those, searchable; the Sub-division follows the pick.
-              <AssignmentPicker
-                options={assignments}
-                value={assignmentKey(pickedAssignment)}
-                className={FIELD}
-                onPick={(one) => {
-                  setDivision(one.division);
-                  setSubDivision(one.subDivision);
-                  setHeadquarter(null);
-                  if (orderType === "gl" && !PAP_DIVISIONS.includes(one.division)) setOrderType(null);
-                }}
-              />
-            ) : lockedDivisions && (assignments.length === 1 || ownDivisions.length === 1) ? (
-              // The account's own, as it is: another Division's order comes from that Division's account.
-              <div className={FIXED} title="Your account's Division. For another Division, switch to an account of that Division.">
-                {pickedDivision}
-                {fixId ? "" : forRep ? " · theirs" : " · yours"}
-              </div>
-            ) : (
-              <select
-                aria-label="Division"
-                value={pickedDivision}
-                disabled={Boolean(fixId)}
-                onChange={(event) => event.target.value && divisionPicked(event.target.value)}
-                className={SELECT}
-              >
-                {!pickedDivision && <option value="">-- Pick the Division --</option>}
-                {(lockedDivisions ? ownDivisions : DIVISIONS).map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                    {ownChips.includes(name) ? (forRep ? " · theirs" : " · yours") : ""}
-                  </option>
-                ))}
-              </select>
-            )}
-          </label>
-            {!noSub && (
-            <label className="flex flex-col gap-1">
-              <Label text="Sub-division" />
-              {rule?.sub ? (
-                // Fixed by the Division (the hub's rule).
-                <div className={FIXED}>{rule.sub}</div>
-              ) : accountSub ? (
-                // The account's own.
-                <div className={FIXED} title="Your account's Sub-division.">
-                  {accountSub}
-                </div>
-              ) : rule?.subOptions ? (
-                <select value={sentSub} onChange={(event) => setSubDivision(event.target.value)} className={SELECT}>
-                  <option value="">-- Not set --</option>
-                  {rule.subOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              ) : (SUB_DIVISIONS[pickedDivision] ?? []).length > 0 ? (
-                <select
-                  value={pickedSubDivision}
-                  onChange={(event) => setSubDivision(event.target.value)}
-                  className={SELECT}
-                >
-                  <option value="">-- Not set --</option>
-                  {[
-                    ...(pickedSubDivision &&
-                    !(SUB_DIVISIONS[pickedDivision] ?? []).includes(pickedSubDivision)
-                      ? [pickedSubDivision]
-                      : []),
-                    ...(SUB_DIVISIONS[pickedDivision] ?? []),
-                  ].map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  value={pickedSubDivision}
-                  onChange={(event) => setSubDivision(event.target.value.toUpperCase())}
-                  className={FIELD}
-                  placeholder="The area within the Division"
-                />
-              )}
-            </label>
-            )}
-            <label className="flex flex-col gap-1">
-              <Label text="Headquarter" />
-              {doctorHqShown ? (
-                // An order through a doctor counts for his HQ's person, whoever takes it (30 Nov):
-                // the box says so, as the server records it (4 Dec, the team's feedback: the box
-                // offered every place, or a blank to type in).
-                <div className={FIXED} title="The doctor's HQ: the order counts for its person.">
-                  {doctorHqShown}
-                </div>
-              ) : ownHq ? (
-                // The MedRep's own HQ: it follows where the head puts them (Headquarters).
-                <div className={FIXED} title={forRep ? "Their HQ: the order counts for it." : "Your HQ: the order counts for it."}>
-                  {ownHq}
-                  {forRep ? " · theirs" : " · yours"}
-                </div>
-              ) : rule?.hqOptions ? (
-                <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={SELECT}>
-                  <option value="">-- Pick the location --</option>
-                  {[...(shownHq && !rule.hqOptions.includes(shownHq) ? [shownHq] : []), ...rule.hqOptions].map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              ) : rxDivision ? (
-                // A prescription Division's HQ is a seat's, never typed (4 Dec, the team's feedback:
-                // "exclusive to the MedRep's area"): a lead picks whose order it is above and their
-                // HQ follows; a seat with none yet waits for its head to give it one.
-                <div className={`${FIXED} text-slate-500`}>
-                  {forWhom.data?.can ? "Pick whose order it is: their HQ follows" : "Your seat has no HQ yet"}
-                </div>
-              ) : (
-                <input
-                  value={shownHq}
-                  onChange={(event) => setHeadquarter(event.target.value.toUpperCase())}
-                  className={FIELD}
-                  placeholder="Optional"
-                />
-              )}
-            </label>
-        </div>
-        {forWhom.data?.can && !fixId && (
-          <span className={HELP}>
-              {medrepId
-                ? "For a colleague: it counts for their sales and target. You stay on it as who raised it, and you both see it."
-                : me?.role === "medrep"
-                  ? "Covering a colleague? Pick them: the order becomes theirs."
-                  : "The order counts for this MedRep's sales and target, and they follow it like their own."}
-          </span>
-        )}
-        {!pickedDivision && (
-          <span className="text-[12px] text-amber-700">Pick the Division this order counts for.</span>
-        )}
-        {pickedDivision && ownChips.length > 0 && !ownChips.includes(pickedDivision) && (
-          <span className={HELP}>
-            Another Division's order: its fields and papers are {pickedDivision}'s; it still counts for{" "}
-            {forRep ? "them" : "you"} and goes to {forRep ? "their" : "your"} own team lead and head.
-          </span>
-        )}
-        {/* The order's type, first (Aryan, 19 Nov): whose order it is; its papers follow. */}
-        <div className="flex flex-col gap-1.5">
-          <Label text="Order type" needed />
-          <div
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]"
-            role="radiogroup"
-            aria-label="Order type"
-          >
-            {orderTypesFor(pickedDivision)
-              .filter((key) => key !== "gl" || PAP_DIVISIONS.includes(pickedDivision))
-              .map((key) => (
-                <ChoiceTile
-                  key={key}
-                  on={orderType === key}
-                  disabled={management}
-                  icon={TYPE_LOOK[key].icon}
-                  tone={TYPE_LOOK[key].tone}
-                  title={ORDER_TYPE_LABEL[key]}
-                  hint={ORDER_TYPE_HINT[key]}
-                  stacked
-                  onPick={() => {
-                    setOrderType(key);
-                    // Only a Senior / PWD order has their price.
-                    if (key !== "senior_pwd") setRelief(null);
-                    if ((key === "gl") !== (orderType === "gl")) setHeadquarter(null);
-                    if (key !== "gl") setProgram("");
-                  }}
-                />
-              ))}
-          </div>
-          {!orderType && (
-            <span className="text-[12px] text-amber-700">Pick the order type: the papers it needs follow.</span>
-          )}
-        </div>
-        {/* A guarantee letter's order: its programme, as the hub's Patient Assistance Program; it
-            is the order's Source, and the Sub-division and Headquarter become Telesales. */}
-        {pap && !handsToPap && (
-          <div className="flex flex-col gap-1.5">
-            <Label text="Programme" needed />
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="Programme">
-              {programChoices.map((name) => (
-                <ChoiceTile
-                  key={name}
-                  on={program === name}
-                  disabled={management}
-                  icon={PROGRAM_LOOK[name] ?? CircleEllipsis}
-                  tone="bg-amber-50 text-amber-700"
-                  title={name}
-                  onPick={() => {
-                    setProgram(name);
-                    if (sourceChoices.includes(name)) setSource(name);
-                  }}
-                />
-              ))}
-            </div>
-            <span className={HELP}>
-              {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
-              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
-            </span>
-            {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
-                here when the letter is already in, else on the order when it comes. */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <Label text="Letter number (when it is in)" />
-                <input value={glNumber} onChange={(event) => setGlNumber(event.target.value)} className={FIELD} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <Label text="Amount on the letter, ₱ (when it is in)" />
-                <input
-                  inputMode="decimal"
-                  value={glAmount}
-                  onChange={(event) => setGlAmount(event.target.value)}
-                  className={FIELD}
-                  placeholder="What the agency approves"
-                />
-              </label>
-            </div>
-          </div>
-        )}
-      </Part>
-
       {/* 2 · Customer details: who buys, where it goes, how they pay (the hub's second part) */}
       <Part number={2} title="Customer details">
         {picked ? (
@@ -2888,6 +2687,104 @@ export function OrderNew({
             </ul>
           </div>
         )}
+        {/* The order's type follows the customer (12 Dec, the developer): a patient's order is
+            Patient or Senior / PWD, with "Guarantee letter" a tick of its own; a business's is With
+            their PO or No PO. Nothing to pick before the customer. */}
+        {picked && (
+        <div className="flex flex-col gap-1.5">
+          <Label text="Order type" needed />
+          <div
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]"
+            role="radiogroup"
+            aria-label="Order type"
+          >
+            {typesFor(picked.kind)
+              .map((key) => (
+                <ChoiceTile
+                  key={key}
+                  on={orderType === key || (key === "patient" && orderType === "gl")}
+                  disabled={management}
+                  icon={TYPE_LOOK[key].icon}
+                  tone={TYPE_LOOK[key].tone}
+                  title={ORDER_TYPE_LABEL[key]}
+                  hint={ORDER_TYPE_HINT[key]}
+                  stacked
+                  onPick={() => {
+                    setOrderType(key);
+                    // Only a Senior / PWD order has their price.
+                    if (key !== "senior_pwd") setRelief(null);
+                    if ((key === "gl") !== (orderType === "gl")) setHeadquarter(null);
+                    if (key !== "gl") setProgram("");
+                  }}
+                />
+              ))}
+          </div>
+          {picked.kind === "patient" && PAP_DIVISIONS.includes(pickedDivision) && (
+            <label className="flex items-center gap-2 text-[13px] text-slate-800">
+              <input
+                type="checkbox"
+                checked={orderType === "gl"}
+                disabled={management}
+                onChange={(event) => {
+                  setOrderType(event.target.checked ? "gl" : "patient");
+                  setRelief(null);
+                  setHeadquarter(null);
+                  if (!event.target.checked) setProgram("");
+                }}
+              />
+              Guarantee letter: an agency pays for it
+            </label>
+          )}
+          {!orderType && (
+            <span className="text-[12px] text-amber-700">Pick the order type: the papers it needs follow.</span>
+          )}
+        </div>
+        )}
+        {/* A guarantee letter's order: its programme, as the hub's Patient Assistance Program; it
+            is the order's Source, and the Sub-division and Headquarter become Telesales. */}
+        {pap && !handsToPap && (
+          <div className="flex flex-col gap-1.5">
+            <Label text="Programme" needed />
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="Programme">
+              {programChoices.map((name) => (
+                <ChoiceTile
+                  key={name}
+                  on={program === name}
+                  disabled={management}
+                  icon={PROGRAM_LOOK[name] ?? CircleEllipsis}
+                  tone="bg-amber-50 text-amber-700"
+                  title={name}
+                  onPick={() => {
+                    setProgram(name);
+                    if (sourceChoices.includes(name)) setSource(name);
+                  }}
+                />
+              ))}
+            </div>
+            <span className={HELP}>
+              {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
+              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
+            </span>
+            {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
+                here when the letter is already in, else on the order when it comes. */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <Label text="Letter number (when it is in)" />
+                <input value={glNumber} onChange={(event) => setGlNumber(event.target.value)} className={FIELD} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <Label text="Amount on the letter, ₱ (when it is in)" />
+                <input
+                  inputMode="decimal"
+                  value={glAmount}
+                  onChange={(event) => setGlAmount(event.target.value)}
+                  className={FIELD}
+                  placeholder="What the agency approves"
+                />
+              </label>
+            </div>
+          </div>
+        )}
         {!handsToPap && (
         <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <SubHead icon={Truck}>Delivery</SubHead>
@@ -3188,6 +3085,207 @@ export function OrderNew({
         </div>
         )}
       </Part>
+
+      <Part
+        number={1}
+        title="General"
+      >
+        {/* Whose order it is, first (28 Nov, Aryan's "Yes, start"): a lead or head sets the person
+            before anything else and the Division and HQ below follow at once; it was asked in
+            part 2 only once a customer was picked, so he scrolled down for it and back up. Left
+            alone it still becomes the customer's own MedRep once the customer is picked, as before;
+            from a person's page (?for=) it starts as theirs. A MedRep's starts as their own and can be a
+            colleague's they cover (9 Dec, as the old hub). */}
+        {/* One row: whose order, the Division, its Sub-division and the HQ (9 Dec: no field alone on
+            a whole row); what "whose" means under the row, so the fields stay level. */}
+        {/* The order's Division: the sales tracker's eight channels (Aryan, 19 Nov: "we have 8
+            channels"), their own marked, any other one pick away; the sub-division, the order
+            types, the customer list and the papers follow it. */}
+        <div
+          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+            [
+              "",
+              "",
+              "lg:grid-cols-2",
+              "lg:grid-cols-3",
+              "lg:grid-cols-4",
+            ][(forWhom.data?.can && !fixId ? 1 : 0) + 2 + (noSub ? 0 : 1)]
+          }`}
+        >
+          {forWhom.data?.can && !fixId && (
+            <label className="flex flex-col gap-1">
+              <Label text="Whose order is it?" />
+            <select
+              aria-label="Whose order is it?"
+              value={medrepId ?? ""}
+              onChange={(event) => {
+                setMedrepTouched(true);
+                setMedrepId(event.target.value ? Number(event.target.value) : null);
+              }}
+              className={SELECT}
+            >
+              <option value="">{me?.role === "medrep" ? "Mine" : "Mine (no MedRep: an empty seat's customer)"}</option>
+              {forWhom.data.medreps.map((rep) => (
+                <option key={rep.id} value={rep.id}>
+                  {rep.name}
+                  {rep.login ? ` · ${rep.login}` : ""}
+                  {/* Their HQ as the map names it, as the part's header does (never the Zoho-era "RX | TAFT"). */}
+                  {rep.area ? ` · ${hqName(rep.area, rep.name)}` : ""}
+                  {rep.id === forWhom.data?.suggested ? " (this customer's MedRep)" : ""}
+                </option>
+              ))}
+            </select>
+            </label>
+          )}
+          <label className="flex flex-col gap-1">
+            <Label text="Division" needed />
+            {pickedAssignment && assignments.length > 1 ? (
+              // Several held: only those, searchable; the Sub-division follows the pick.
+              <AssignmentPicker
+                options={assignments}
+                value={assignmentKey(pickedAssignment)}
+                className={FIELD}
+                onPick={(one) => {
+                  setDivision(one.division);
+                  setSubDivision(one.subDivision);
+                  setHeadquarter(null);
+                  if (orderType === "gl" && !PAP_DIVISIONS.includes(one.division)) setOrderType(null);
+                }}
+              />
+            ) : lockedDivisions && (assignments.length === 1 || ownDivisions.length === 1) ? (
+              // The account's own, as it is: another Division's order comes from that Division's account.
+              <div className={FIXED} title="Your account's Division. For another Division, switch to an account of that Division.">
+                {pickedDivision}
+                {fixId ? "" : forRep ? " · theirs" : " · yours"}
+              </div>
+            ) : (
+              <select
+                aria-label="Division"
+                value={pickedDivision}
+                disabled={Boolean(fixId)}
+                onChange={(event) => event.target.value && divisionPicked(event.target.value)}
+                className={SELECT}
+              >
+                {!pickedDivision && <option value="">-- Pick the Division --</option>}
+                {(lockedDivisions ? ownDivisions : DIVISIONS).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                    {ownChips.includes(name) ? (forRep ? " · theirs" : " · yours") : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </label>
+            {!noSub && (
+            <label className="flex flex-col gap-1">
+              <Label text="Sub-division" />
+              {rule?.sub ? (
+                // Fixed by the Division (the hub's rule).
+                <div className={FIXED}>{rule.sub}</div>
+              ) : accountSub ? (
+                // The account's own.
+                <div className={FIXED} title="Your account's Sub-division.">
+                  {accountSub}
+                </div>
+              ) : rule?.subOptions ? (
+                <select value={sentSub} onChange={(event) => setSubDivision(event.target.value)} className={SELECT}>
+                  <option value="">-- Not set --</option>
+                  {rule.subOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              ) : (SUB_DIVISIONS[pickedDivision] ?? []).length > 0 ? (
+                <select
+                  value={pickedSubDivision}
+                  onChange={(event) => setSubDivision(event.target.value)}
+                  className={SELECT}
+                >
+                  <option value="">-- Not set --</option>
+                  {[
+                    ...(pickedSubDivision &&
+                    !(SUB_DIVISIONS[pickedDivision] ?? []).includes(pickedSubDivision)
+                      ? [pickedSubDivision]
+                      : []),
+                    ...(SUB_DIVISIONS[pickedDivision] ?? []),
+                  ].map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={pickedSubDivision}
+                  onChange={(event) => setSubDivision(event.target.value.toUpperCase())}
+                  className={FIELD}
+                  placeholder="The area within the Division"
+                />
+              )}
+            </label>
+            )}
+            <label className="flex flex-col gap-1">
+              <Label text="Headquarter" />
+              {doctorHqShown ? (
+                // An order through a doctor counts for his HQ's person, whoever takes it (30 Nov):
+                // the box says so, as the server records it (4 Dec, the team's feedback: the box
+                // offered every place, or a blank to type in).
+                <div className={FIXED} title="The doctor's HQ: the order counts for its person.">
+                  {doctorHqShown}
+                </div>
+              ) : ownHq ? (
+                // The MedRep's own HQ: it follows where the head puts them (Headquarters).
+                <div className={FIXED} title={forRep ? "Their HQ: the order counts for it." : "Your HQ: the order counts for it."}>
+                  {ownHq}
+                  {forRep ? " · theirs" : " · yours"}
+                </div>
+              ) : rule?.hqOptions ? (
+                <select value={shownHq} onChange={(event) => setHeadquarter(event.target.value)} className={SELECT}>
+                  <option value="">-- Pick the location --</option>
+                  {[...(shownHq && !rule.hqOptions.includes(shownHq) ? [shownHq] : []), ...rule.hqOptions].map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              ) : rxDivision ? (
+                // A prescription Division's HQ is a seat's, never typed (4 Dec, the team's feedback:
+                // "exclusive to the MedRep's area"): a lead picks whose order it is above and their
+                // HQ follows; a seat with none yet waits for its head to give it one.
+                <div className={`${FIXED} text-slate-500`}>
+                  {forWhom.data?.can ? "Pick whose order it is: their HQ follows" : "Your seat has no HQ yet"}
+                </div>
+              ) : (
+                <input
+                  value={shownHq}
+                  onChange={(event) => setHeadquarter(event.target.value.toUpperCase())}
+                  className={FIELD}
+                  placeholder="Optional"
+                />
+              )}
+            </label>
+        </div>
+        {forWhom.data?.can && !fixId && (
+          <span className={HELP}>
+              {medrepId
+                ? "For a colleague: it counts for their sales and target. You stay on it as who raised it, and you both see it."
+                : me?.role === "medrep"
+                  ? "Covering a colleague? Pick them: the order becomes theirs."
+                  : "The order counts for this MedRep's sales and target, and they follow it like their own."}
+          </span>
+        )}
+        {!pickedDivision && (
+          <span className="text-[12px] text-amber-700">Pick the Division this order counts for.</span>
+        )}
+        {pickedDivision && ownChips.length > 0 && !ownChips.includes(pickedDivision) && (
+          <span className={HELP}>
+            Another Division's order: its fields and papers are {pickedDivision}'s; it still counts for{" "}
+            {forRep ? "them" : "you"} and goes to {forRep ? "their" : "your"} own team lead and head.
+          </span>
+        )}
+      </Part>
+
 
       {handsToPap && (
         <HandOverCard

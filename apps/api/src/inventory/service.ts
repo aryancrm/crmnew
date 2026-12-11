@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
+import { runningBundles } from "./bundles";
 import { offersOf, runningOffers } from "./offers";
 import type {
   BuyerType,
@@ -292,7 +293,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
   const categories = [
     ...new Set(list.map((row) => row.category).filter((value): value is string => Boolean(value))),
   ].sort();
-  return { can, today, buyerTypes: BUYER_TYPES, categories, rows: list };
+  return { can, today, buyerTypes: BUYER_TYPES, categories, rows: list, bundles: await runningBundles(db, today) };
 }
 
 // ---------------------------------------------------------------- one medicine

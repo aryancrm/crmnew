@@ -334,8 +334,9 @@ describe("all medicines", () => {
   it("lists every medicine with its details, every price, the promo and its stock", async () => {
     const response = await get("ryan", "/api/inventory/medicines");
     expect(response.status).toBe(200);
-    // The catalogue's reads, plus one of what placed orders have promised and one of the offers.
-    expect(queries(response)).toBe(7);
+    // The catalogue's reads, plus one of what placed orders have promised, one of the offers and
+    // one of the bundles running.
+    expect(queries(response)).toBe(8);
     const page = (await response.json()) as import("../types").Catalogue;
     const anastrozole = page.rows.find((row) => row.name === "Anastrozole");
     expect(anastrozole).toMatchObject({

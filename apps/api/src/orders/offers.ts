@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { rows } from "../db/index";
 import type { Runner } from "../inventory/service";
 import type { CustomerKind } from "../types";
+import type { PromoKind } from "./promo-price";
 
 export type ActiveOffer = {
   id: number;
@@ -18,6 +19,9 @@ export type ActiveOffer = {
   name: string;
   /** The day it ends, if one was set; none: until someone ends it. */
   endsOn: string | null;
+  kind: PromoKind;
+  percentBp: number | null;
+  amountOff: number | null;
 };
 
 /** What an offer is, in the words of the offers file. */
@@ -31,13 +35,15 @@ export async function activeOffers(
   medicineIds: number[],
   buyer: CustomerKind | null,
   today: string,
+  /** The order's Division: a promo given to some Divisions runs only in those (12 Dec). */
+  division: string | null = null,
 ): Promise<Map<number, ActiveOffer>> {
   if (medicineIds.length === 0) return new Map();
   const found = await rows<ActiveOffer>(
     db,
     sql`select distinct on (o.medicine_id) o.id::int as id, o.medicine_id::int as "medicineId",
         o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::int as price, o.name,
-        to_char(o.ends_on, 'YYYY-MM-DD') as "endsOn"
+        to_char(o.ends_on, 'YYYY-MM-DD') as "endsOn", o.kind, o.percent_bp::int as "percentBp", o.amount_off::int as "amountOff"
       from offer o
       where o.medicine_id in (${sql.join(
         medicineIds.map((id) => sql`${id}`),
@@ -45,6 +51,7 @@ export async function activeOffers(
       )})
         and o.ended_at is null and o.starts_on <= ${today}::date and (o.ends_on is null or o.ends_on >= ${today}::date)
         and (o.buyer_kind is null or o.buyer_kind = ${buyer})
+        and (cardinality(o.divisions) = 0 or ${division}::text = any(o.divisions))
       order by o.medicine_id, (o.buyer_kind is null), o.created_at desc`,
   );
   return new Map(found.map((offer) => [offer.medicineId, offer]));

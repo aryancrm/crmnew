@@ -239,6 +239,34 @@ export type CatalogueOffer = {
   name: string;
   /** None: it runs until someone ends it. */
   endsOn: string | null;
+  /** Finance's promo kinds (12 Dec): Buy X Take Y, a special price, % off, ₱ off each piece. */
+  kind: "free_goods" | "special_price" | "percent" | "amount_off";
+  /** Hundredths of a percent off (1000 = 10%), for "percent". */
+  percentBp: number | null;
+  /** Centavos off each piece, for "amount_off". */
+  amountOff: number | null;
+  /** The Divisions it is for; none: every Division. */
+  divisions: string[];
+};
+
+/** Medicines sold together at one price for the set (Finance's bundles, 12 Dec), for its Divisions. */
+export type CatalogueBundle = {
+  id: number;
+  name: string;
+  /** Centavos for one set. */
+  price: number;
+  divisions: string[];
+  endsOn: string | null;
+  items: { medicineId: number; qty: number }[];
+};
+
+/** Finance's Promos & bundles page: every promo and bundle running, coming, or ended in 90 days. */
+export type PromoBoard = {
+  can: { edit: boolean };
+  today: string;
+  divisions: string[];
+  promos: (MedicineOffer & { medicineId: number; medicine: string })[];
+  bundles: (Omit<CatalogueBundle, "items"> & { startsOn: string; note: string | null; state: "now" | "later" | "ended"; by: string; items: { medicineId: number; qty: number; medicine: string }[] })[];
 };
 
 export type MedicineOffer = CatalogueOffer & {
@@ -250,6 +278,10 @@ export type MedicineOffer = CatalogueOffer & {
 };
 
 export type OfferInput = {
+  kind?: "free_goods" | "special_price" | "percent" | "amount_off";
+  percentBp?: number | null;
+  amountOff?: number | null;
+  divisions?: string[];
   buyerKind: CustomerKind | null;
   buy: number;
   take: number;
@@ -266,6 +298,8 @@ export type Catalogue = {
   buyerTypes: { key: BuyerType; label: string }[];
   categories: string[];
   rows: CatalogueRow[];
+  /** The bundles running today (each for its Divisions). */
+  bundles: CatalogueBundle[];
 };
 
 export type MedicineInput = {
@@ -1301,6 +1335,8 @@ export type OrderItemInput = {
   reason?: string | null;
   /** A free line: the same medicine again at no charge (a Buy 1 Take 1, a sample). */
   free?: boolean;
+  /** Sold as part of a bundle (priceKind "bundle"): its share of the set's price, worked out by the server. */
+  bundleId?: number | null;
 };
 
 export type OrderInput = {
@@ -1661,6 +1697,8 @@ export type OrderDetail = {
     rx: boolean;
     /** Priced by an offer, or the free pieces an offer added (worked out by the system). */
     offerId: number | null;
+    /** Sold as part of a bundle (Finance's, 12 Dec): its share of the set's price. */
+    bundleId: number | null;
     /** Kept cold from the shelf to the customer (Inventory's cold-chain mark): packed cold. */
     cold: boolean;
     /** A cold-chain box (styro): its price is what Management typed on this order. */
