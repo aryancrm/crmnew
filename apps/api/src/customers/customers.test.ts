@@ -361,6 +361,10 @@ describe("adding a customer", () => {
       { name: "Davao Doctors Hospital", why: "name", mine: false },
     ]);
     expect(await check("ryan", "name=da")).toEqual([]);
+    // Spelled a little wrong: still found, so a typo isn't added as someone new (12 Dec).
+    expect(await check("ryan", "name=Davao%20Doctrs%20Hospitl")).toMatchObject([{ name: "Davao Doctors Hospital" }]);
+    expect(await check("ryan", "name=Rosaro%20Santos")).toMatchObject([{ name: "Rosario Santos", why: "name" }]);
+    expect(await check("ryan", "name=Zzyzx%20Qwerty")).toEqual([]);
   });
 });
 

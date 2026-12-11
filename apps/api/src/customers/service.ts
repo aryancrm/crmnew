@@ -780,6 +780,25 @@ export async function readCustomerPaper(
   return { name: paper.name, mime: paper.mime, bytes: await bytesOf(paper) };
 }
 
+/** A name's letters and digits alone, lower case: "Dela Cruz, Juan" and "dela cruz juan" match. */
+function lettersOf(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** How many letters differ between two names (added, dropped or changed): "Jonh" is 2 from "John". */
+export function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 12) return 99;
+  let before = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= b.length; j++) {
+      now[j] = Math.min(before[j]! + 1, now[j - 1]! + 1, before[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    before = now;
+  }
+  return before[b.length]!;
+}
+
 /**
  * Is this someone we already know? Looks at EVERY customer, whoever looks after it, by the
  * phone number or the name, and answers just enough to recognise them.
@@ -794,10 +813,21 @@ export async function checkCustomer(
   // A doctor's PRC licence number: the doctor already on file shows as soon as it is typed.
   const prc = input.kind === "doctor" ? prcKey(input.licence) : null;
   if (!key && !prc && name.length < 3) return [];
-  const like = `%${name.replace(/[%_\\]/g, "\\$&")}%`;
+  const esc = (text: string) => text.replace(/[%_\\]/g, "\\$&");
+  const like = `%${esc(name)}%`;
   const byPhone = key ? sql`c.phone_key = ${key}` : sql`false`;
   const byLicence = prc ? sql`(c.kind = 'doctor' and ${prcOf(sql`c.licence_no`)} = ${prc})` : sql`false`;
-  const byName = name.length >= 3 ? sql`lower(c.name) like ${like}` : sql`false`;
+  // A name spelled a little differently is caught too (12 Dec, the developer: "maybe it's just a
+  // typo"): any name sharing the first three letters of a typed word comes back, then only those
+  // close enough in spelling are kept below.
+  const starts = [...new Set(name.split(/[^a-z0-9]+/).filter((word) => word.length >= 3).map((word) => word.slice(0, 3)))];
+  const byName =
+    name.length >= 3
+      ? sql`(lower(c.name) like ${like} or ${sql.join(
+          starts.length ? starts.map((start) => sql`lower(c.name) like ${`%${esc(start)}%`}`) : [sql`false`],
+          sql` or `,
+        )})`
+      : sql`false`;
   const found = await rows<Omit<CustomerMatch, "why"> & { phoneHit: boolean; licenceHit: boolean }>(
     db,
     sql`${team(me)}
@@ -806,9 +836,23 @@ export async function checkCustomer(
         from customer c
         where c.active and (${byPhone} or ${byLicence} or ${byName})
         order by "licenceHit" desc, "phoneHit" desc, (c.kind = ${input.kind ?? ""}::text) desc, lower(c.name)
-        limit 8`,
+        limit 300`,
   );
-  return found.map(({ phoneHit, licenceHit, phone, ...match }) => ({
+  const typed = lettersOf(name);
+  const near = (other: string) => {
+    const them = lettersOf(other);
+    if (!typed || them.includes(typed) || typed.includes(them)) return 0;
+    // Also against the start of their name: "Mercry Drug" is near "Mercury Drug Taft".
+    return Math.min(editDistance(typed, them), editDistance(typed, them.slice(0, typed.length + 1)));
+  };
+  const allowed = Math.max(2, Math.floor(typed.length * 0.3));
+  const kept = found
+    .map((row) => ({ row, distance: row.phoneHit || row.licenceHit ? -1 : near(row.name) }))
+    .filter(({ distance }) => distance <= allowed)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 8)
+    .map(({ row }) => row);
+  return kept.map(({ phoneHit, licenceHit, phone, ...match }) => ({
     ...match,
     phone: maskPhone(phone),
     why: licenceHit ? "licence" : phoneHit ? "phone" : "name",

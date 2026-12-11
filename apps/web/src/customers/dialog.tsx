@@ -356,7 +356,7 @@ export function CustomerDialog(props: {
 
         {matches.length > 0 && (
           <Notice icon={UserCheck} title="Already on file?">
-            Check before adding again.
+            Check before adding again: a name spelled a little differently may be the same customer.
             <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
             {matches.map((match) => (
               <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">

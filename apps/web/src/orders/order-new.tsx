@@ -2565,127 +2565,26 @@ export function OrderNew({
         {picked ? null : customerId ? (
           <PageState query={customer} what="the customer" />
         ) : (
-          <div className="flex flex-col gap-2">
-            {/* Most orders from the field are for someone new: adding them comes first. */}
-            {customers.data?.can.add && (
-              <button
-                type="button"
-                onClick={() => setAdding(true)}
-                className="flex min-h-16 items-center gap-3 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-left text-slate-900 transition hover:border-slate-400 hover:bg-slate-50"
-              >
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">+ New customer</span>
-                  <span className="block text-[11px] text-slate-500">
-                    A hospital, doctor or patient not in the CRM yet. Their phone number is checked
-                    first.
-                  </span>
-                </span>
-              </button>
-            )}
-            <div className="flex items-center gap-2 px-1 pt-1 text-[12.5px] font-semibold text-slate-500">
-              <span className="h-px flex-1 bg-slate-200" />
-              {findCustomer.trim() ? "Found" : "Or one you ordered for lately"}
-              <span className="h-px flex-1 bg-slate-200" />
-            </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-400" />
-              <input
-                aria-label="Search a customer"
-                placeholder="Search by name, phone number or city"
-                value={findCustomer}
-                onChange={(event) => setFindCustomer(event.target.value)}
-                className={`${FIELD} pl-9`}
-              />
-            </div>
-            {action.at("customerId") && (
-              <div className="text-xs text-rose-700">{action.at("customerId")}</div>
-            )}
-            {divisionKinds && (
-              <div className="flex flex-wrap items-center gap-1.5 px-1" role="radiogroup" aria-label="Which customers">
-                {(
-                  [
-                    [false, `${pickedDivision}: ${divisionKinds.map((kind) => BUYER_WORDS[kind] ?? kind).join(" & ")}`],
-                    [true, "Every customer"],
-                  ] as const
-                ).map(([every, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="radio"
-                    aria-checked={everyKind === every}
-                    onClick={() => setEveryKind(every)}
-                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${
-                      everyKind === every
-                        ? "bg-slate-900 text-white ring-slate-900"
-                        : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <ul className="flex max-h-72 flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white">
-              {(findCustomer.trim()
+          <CustomerCombo
+            find={findCustomer}
+            onFind={setFindCustomer}
+            rows={
+              findCustomer.trim()
                 ? kindRows.slice(0, 12)
                 : [...kindRows]
                     .filter((row) => row.lastOrderAt)
                     .sort((a, b) => (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? ""))
-                    .slice(0, 5)
-              ).map((row) => (
-                <li key={row.id} className="border-b border-slate-100 last:border-b-0">
-                  <button
-                    type="button"
-                    onClick={() => setCustomerId(row.id)}
-                    className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-slate-50"
-                  >
-                    <span
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold text-white"
-                    >
-                      {initials(row.name)}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-semibold text-slate-900">
-                        {row.name}
-                      </span>
-                      <span className="block truncate text-[11px] text-slate-500">
-                        {[
-                          row.kind !== "patient" ? row.code : null,
-                          customers.data?.kinds.find((kind) => kind.key === row.kind)?.label,
-                          row.city,
-                          row.phone,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {customers.data && findCustomer.trim() && kindRows.length === 0 && otherKinds === 0 && (
-                <li className="px-3.5 py-3 text-xs text-slate-500">
-                  No customer matches: add them as a New customer above.
-                </li>
-              )}
-              {customers.data && otherKinds > 0 && !everyKind && (findCustomer.trim() || kindRows.length === 0) && (
-                <li className="px-3.5 py-2.5">
-                  <button type="button" onClick={() => setEveryKind(true)} className="text-xs font-semibold text-brand hover:underline">
-                    {otherKinds} more of other kinds: show every customer
-                  </button>
-                </li>
-              )}
-              {customers.data &&
-                !findCustomer.trim() &&
-                !kindRows.some((row) => row.lastOrderAt) && (
-                  <li className="px-3.5 py-3 text-xs text-slate-500">
-                    Type a name, phone number or city to find one.
-                  </li>
-                )}
-              {customers.isPending && (
-                <li className="px-3.5 py-3 text-xs text-slate-500">Searching…</li>
-              )}
-            </ul>
-          </div>
+                    .slice(0, 6)
+            }
+            kindLabel={(kind) => customers.data?.kinds.find((one) => one.key === kind)?.label}
+            loading={customers.isPending}
+            otherKinds={!everyKind ? otherKinds : 0}
+            onEveryKind={() => setEveryKind(true)}
+            canAdd={Boolean(customers.data?.can.add)}
+            error={action.at("customerId")}
+            onPick={(id) => setCustomerId(id)}
+            onAdd={() => setAdding(true)}
+          />
         )}
         {/* The order's type follows the customer (12 Dec, the developer): a patient's order is
             Patient or Senior / PWD, with "Guarantee letter" a tick of its own; a business's is With
@@ -3730,6 +3629,7 @@ export function OrderNew({
           kinds={customers.data.kinds}
           // A new customer starts as the Division's usual buyer (a hospital for HOS, a drugstore for B2B).
           kind={(divisionKinds?.[0] as CustomerKind | undefined) ?? undefined}
+          name={findCustomer.trim()}
           onClose={() => setAdding(false)}
           onSaved={(id) => setCustomerId(id)}
           onPick={(id) => setCustomerId(id)}
@@ -3976,5 +3876,133 @@ function DoctorHqPick({ hqs, picked, onPick }: { hqs: DoctorHq[]; picked: number
       </select>
       <span className="text-xs text-slate-500">The order counts for that HQ's person.</span>
     </label>
+  );
+}
+
+/** The customer box (12 Dec, the developer: "merge it in one, a search box combo box with a
+ *  dropdown"): one box to type in; the list drops under it (the latest ones before anything is
+ *  typed), and its last line adds what was typed as a new customer. The new-customer window opens
+ *  with the name filled in and shows anyone already on file with a name close to it, so a typo
+ *  isn't added twice. Arrows move, Enter picks, Esc closes. */
+function CustomerCombo(props: {
+  find: string;
+  onFind: (text: string) => void;
+  rows: { id: number; name: string; kind: string; code?: string | null; city?: string | null; phone?: string | null }[];
+  kindLabel: (kind: string) => string | undefined;
+  loading: boolean;
+  otherKinds: number;
+  onEveryKind: () => void;
+  canAdd: boolean;
+  error?: string;
+  onPick: (id: number) => void;
+  onAdd: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const typed = props.find.trim();
+  const options = props.rows.length + (props.canAdd ? 1 : 0);
+  const choose = (at: number) => {
+    const row = props.rows[at];
+    setOpen(false);
+    if (row) props.onPick(row.id);
+    else if (props.canAdd) props.onAdd();
+  };
+  return (
+    <div className="relative flex flex-col gap-1">
+      <Label text="Customer" needed />
+      <input
+        role="combobox"
+        aria-label="Customer"
+        aria-expanded={open}
+        aria-controls="customer-options"
+        aria-activedescendant={open ? `customer-option-${active}` : undefined}
+        autoComplete="off"
+        placeholder="Type a name, phone number or city"
+        value={props.find}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(event) => {
+          props.onFind(event.target.value);
+          setActive(0);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+            setActive((at) => Math.min(at + 1, options - 1));
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setActive((at) => Math.max(at - 1, 0));
+          } else if (event.key === "Enter" && open && options > 0) {
+            event.preventDefault();
+            choose(active);
+          } else if (event.key === "Escape") setOpen(false);
+        }}
+        className={FIELD}
+      />
+      {props.error && <div className="text-xs text-rose-700">{props.error}</div>}
+      {open && (
+        <ul
+          id="customer-options"
+          role="listbox"
+          className="absolute top-full right-0 left-0 z-20 mt-1 flex max-h-80 flex-col overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-lg"
+        >
+          {!typed && props.rows.length > 0 && (
+            <li className="px-3.5 pt-2 pb-1 text-[11px] font-semibold text-slate-500">Ordered for lately</li>
+          )}
+          {props.rows.map((row, at) => (
+            <li
+              key={row.id}
+              id={`customer-option-${at}`}
+              role="option"
+              aria-selected={active === at}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActive(at)}
+              onClick={() => choose(at)}
+              className={`cursor-pointer border-b border-slate-100 px-3.5 py-2 ${active === at ? "bg-slate-100" : ""}`}
+            >
+              <span className="block truncate text-[13px] font-semibold text-slate-900">{row.name}</span>
+              <span className="block truncate text-[11px] text-slate-500">
+                {[row.kind !== "patient" ? row.code : null, props.kindLabel(row.kind), row.city, row.phone]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </li>
+          ))}
+          {props.loading && <li className="px-3.5 py-2 text-xs text-slate-500">Searching…</li>}
+          {!props.loading && typed && props.rows.length === 0 && (
+            <li className="px-3.5 py-2 text-xs text-slate-500">No customer by that name.</li>
+          )}
+          {props.otherKinds > 0 && (typed || props.rows.length === 0) && (
+            <li className="px-3.5 py-2">
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={props.onEveryKind}
+                className="text-xs font-semibold text-slate-900 underline-offset-2 hover:underline"
+              >
+                {props.otherKinds} more of other kinds: show every customer
+              </button>
+            </li>
+          )}
+          {props.canAdd && (
+            <li
+              id={`customer-option-${props.rows.length}`}
+              role="option"
+              aria-selected={active === props.rows.length}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActive(props.rows.length)}
+              onClick={() => choose(props.rows.length)}
+              className={`cursor-pointer px-3.5 py-2.5 text-[13px] font-semibold text-slate-900 ${
+                active === props.rows.length ? "bg-slate-100" : ""
+              }`}
+            >
+              {typed ? `+ Add "${typed}" as a new customer` : "+ New customer"}
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
