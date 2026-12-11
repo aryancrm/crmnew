@@ -162,6 +162,10 @@ describe("a marketing activity from filing to closing", () => {
     // Daniel is told in the app and by email, with a one-time link.
     expect(sent.some((one) => one.to === "daniel@2mg.test" && one.text.includes("/approve/mktg/"))).toBe(true);
     expect((await read<MaList>("daniel", "/api/marketing")).counts.toApprove).toBe(1);
+    // The count beside the menu's link: Daniel's to approve; nothing for Vanessa yet.
+    const badge = async (who: string) => ((await read<{ attention: { marketing?: number } }>(who, "/api/orders/dashboard")).attention.marketing ?? 0);
+    expect(await badge("daniel")).toBe(1);
+    expect(await badge("vanessa")).toBe(0);
     // Helen (HR) has nothing to do with it.
     expect((await get("helen", `/api/marketing/${id}`)).status).toBe(404);
     // Vanessa can't decide before Daniel.
@@ -194,6 +198,7 @@ describe("a marketing activity from filing to closing", () => {
     expect([detail.fundRequested, detail.fundApproved]).toEqual([1_000_000, 800_000]);
     expect(detail.clients.reduce((sum, one) => sum + one.target, 0)).toBe(8_000_000);
     expect(detail.can.release).toBe(true);
+    expect((await read<{ attention: { marketing?: number } }>("fiona", "/api/orders/dashboard")).attention.marketing).toBe(1);
   });
 
   it("Finance releases it with a journal in our books for the approved amount", async () => {

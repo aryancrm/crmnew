@@ -3738,6 +3738,37 @@ the highest seller role held; My team; the team's leave in the portal; old links
 there so none is lost. Office MedReps (the Online channel) and PAP people need their landing app named in step 1.
 People used to their own door need a short note on the day of the switch.
 
+## 48. Marketing activities (MKTG), from the old Getmeds system (11 Dec 2026, built)
+
+The old system's Marketing Activity form and process (docs/FROM-GETMEDS-SYSTEM.md 1), rebuilt on our
+own parts: a seller asks for a fund for a breakfast, a dine out or a sponsorship; it is approved up the
+line; Finance releases it with a journal in our books; the seller liquidates it with the receipts.
+
+- **Who**: MedReps, team leads and heads file (and Management and the Admin); Finance, Management, the
+  CEO and the Admin see every request. The link is in Sales Hub's Sell section after Quotations, in
+  Finance's Expenses & Payroll folder, and in Management's and the Admin's menus; its count is what
+  waits on the person (their approvals, Finance's queue, their own returned or overdue requests).
+- **The form** (`/marketing/new`): the department (filled in from the team when the Admin tied one),
+  the types of activity (the old 16, and Other), the title, purpose, description, target client and
+  place, attendees, the dates, the fund; the clients tagged with their sales targets, which must add up
+  to the fund × 10 (Split evenly), each with its commitment date (the end date + the department's
+  months); the products expected to sell (the expected sales and ROMI); what the fund is for (cash
+  advance, reimbursement with the receipt and the bank details, sponsorship with the organiser's
+  acknowledgement letter); the papers.
+- **The approval line**: the requester's Team Lead, then their Head (a step is skipped when nobody fits
+  or it is the requester), each told in the app and by an emailed one-time link (7 days, no sign-in,
+  `/approve/mktg/<link>`). Approve, return for revision (resubmitted, it starts again from step 1) or
+  reject. Only the Head's step (or the last one, with no Head step) approves another amount, with a
+  reason; the clients' targets follow. The Admin changes the line for everyone or a team's own, and
+  the departments (`/marketing/settings`).
+- **Finance**: returns it, or releases it with a journal (the debits equal the approved amount,
+  reference MKTG-0001). A reimbursement closes there; a sponsorship paid to the organiser waits for the
+  official receipt; a cash advance waits for the liquidation (LIQ-0001), which Finance returns or posts
+  with its own journal, then it closes.
+- **Not built yet**: the Head editing the request while reviewing, the clients' targets page with the
+  sales against them, the hourly reminders, Finance's "Record actual sales", the Head's assistants, the
+  printed form, and journal accounts filled in for Finance (which accounts: to ask).
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5720,3 +5751,4 @@ People used to their own door need a short note on the day of the switch.
 - 11 Dec (413), the developer: on this computer's practice copy only, **everyone's sign-in says their job and place** (`apps/api/scripts/practice-logins.ts`): `medrep.hosp-pasay@2mginc.com`, `teamlead.hosp-ncr-1@…`, `head.rx-prescription-business@…`, `finance.finance-coachee@…`, `office.it-division@getmeds.ph` and so on, two alike numbered, and their names say the same ("MedRep HOSP Pasay", "Finance Coachee 2"); the System admins and the samples keep theirs; all with the practice password from `apps/api/.env`. 138 people, each checked to sign in.
 - 11 Dec (414), the developer: **B2B and RX have MedReps in the office and in the field** (and PAP too), with different screens, so on the practice copy their sign-in and name say which (`medrep.b2b-office-new-business-development@…`, `medrep.rx-field-taft@getmeds.ph`, "MedRep RX Field Taft"; a word is no longer said twice). Today's data has B2B all office and RX all field, so two more samples show the other kind in each company: `sample.b2b-field@…` and `sample.rx-office@…` (21 each). 180 accounts, each checked to sign in.
 - 11 Dec (415), the developer: **PAP is ours, not every company's**: a switch per company on our control panel (`/control`, a company's ⋯ → Switch PAP on/off; `company.features` in `bishnoi_control`, `migrations-control/0006`). Every company on the list keeps PAP; a company added from now starts without it. Without PAP: nobody is the PAP person, so guarantee-letter cases stay on the Online desk and sellers place the letter's order themselves; Hand to PAP is refused and hidden; the PAP pages, the PAP section of Sales Hub and the Admin's PAP app are gone from the menus; nothing is deleted. `/api/me` carries the company's extras (`features`).
+- 11 Dec (416), the developer ("finish both"): **Marketing activities (MKTG)** from the old Getmeds system (48): the form, the approval line with the emailed one-time link, another amount at the Head's step, Finance's release and the liquidation as journals in our books, the Admin's departments and lines; in Sales Hub, Finance, Management and the Admin's menus, with a count of what waits on the person.

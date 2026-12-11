@@ -1246,6 +1246,8 @@ export type OrderDashboard = {
     sentBack: number;
     /** Quotations waiting on our side (the Quotations page's "To do" tab). */
     quotations?: number;
+    /** Marketing activities waiting on this person. */
+    marketing?: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
     /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */

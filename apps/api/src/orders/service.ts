@@ -124,6 +124,7 @@ import { activeOffers, withOfferLines } from "./offers";
 import { aheadOf, shortLines, shortWords } from "./stock-wait";
 import { hqOf } from "../team/hq-name";
 import { quotationForOrder, quotationOfOrder, quotationsToDo, tieQuotationToOrder } from "../quotations/link";
+import { marketingToDo } from "../marketing/service";
 import { lineAmount } from "./price";
 
 const PAGE = 25;
@@ -525,6 +526,8 @@ export async function orderDashboard(db: Database, me: Me): Promise<OrderDashboa
       sentBack: of("draft"),
       // Quotations waiting on our side (docs/PLAN.md 38): the count beside the menu's link.
       quotations: await quotationsToDo(db, me),
+      // Marketing activities waiting on this person (their approvals, Finance's queue, their own).
+      marketing: await marketingToDo(db, me),
       requests: requests[0]?.n ?? 0,
       samplesToIssue: samples[0]?.n ?? 0,
       samplesToDecide: samples[0]?.waiting ?? 0,

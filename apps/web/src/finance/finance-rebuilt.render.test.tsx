@@ -98,6 +98,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
     expect(space.groups[0]?.items[3]?.children?.map((one) => one.label)).toEqual([
       "Operating expenses",
       "MedRep reimbursements",
+      "Marketing activities",
       "Payroll to Books",
     ]);
     expect(space.groups[0]?.items[4]?.children?.map((one) => one.label)).toEqual([

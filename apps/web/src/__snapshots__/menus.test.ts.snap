@@ -32,6 +32,13 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "Gift",
           "label": "My samples & gifts",
           "to": "/me/samples",
@@ -308,6 +315,13 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "HandCoins",
           "label": "Collections",
           "to": "/collections",
@@ -486,6 +500,13 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "children": [
@@ -684,6 +705,13 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "TrendingUp",
@@ -886,6 +914,13 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "HandCoins",
           "label": "Collections",
           "to": "/collections",
@@ -1031,6 +1066,13 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "HandCoins",
@@ -1302,6 +1344,13 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "HandCoins",
@@ -1621,6 +1670,13 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "HandCoins",
           "label": "Collections",
           "to": "/collections",
@@ -1811,6 +1867,13 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
           "to": "/orders",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "children": [
             {
               "icon": "Gauge",
@@ -1948,6 +2011,13 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "Gift",
@@ -2211,6 +2281,13 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
           "to": "/orders",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "Gift",
           "label": "Points",
           "to": "/points",
@@ -2350,6 +2427,13 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
           "label": "My orders",
           "short": "Orders",
           "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "Gift",
@@ -2583,6 +2667,13 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "label": "My orders",
           "short": "Orders",
           "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "Gift",

@@ -955,6 +955,24 @@ export async function maFile(db: Database, me: Me, id: number, fileId: number): 
   return { name: file.name, mime: file.mime, bytes: await bytesOf(file) };
 }
 
+/** What waits on this person, for the menu's count: their approvals, Finance's queue, their own
+ *  returned requests and liquidations past due. */
+export async function marketingToDo(db: Database, me: Me): Promise<number> {
+  if (!permits(me, MA_FILE_ROLES, "file a marketing activity") && !permits(me, MA_ALL_ROLES, "see every marketing activity")) return 0;
+  const mgmt = decidesForManagement(me);
+  const finance = permits(me, MA_FINANCE_ROLES, "release a marketing activity");
+  const [found] = await rows<{ n: number }>(
+    db,
+    sql`select count(*)::int as n from ma_request r
+      where (r.status = 'pending_approval' and exists (select 1 from ma_step s where s.request_id = r.id and s.round = r.round and s.status = 'pending'
+          and ((s.kind = 'management' and ${mgmt}) or s.person_id = ${me.id})))
+        or (${finance} and r.status in ('for_finance', 'liquidation_submitted'))
+        or (r.requester_id = ${me.id} and (r.status = 'returned'
+          or (r.status = 'advance_posted' and r.end_date < (now() at time zone 'Asia/Manila')::date)))`,
+  );
+  return found?.n ?? 0;
+}
+
 export async function maList(db: Database, me: Me): Promise<MaList> {
   const all = permits(me, MA_ALL_ROLES, "see every marketing activity");
   const mgmt = decidesForManagement(me);

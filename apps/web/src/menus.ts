@@ -132,7 +132,9 @@ export type Badge =
   | "returnsToApprove"
   | "returnsToCredit"
   // A business's quotations waiting on the seller (docs/PLAN.md 38): the page's "To do" tab.
-  | "quotations";
+  | "quotations"
+  // Marketing activities waiting on the person (approvals, Finance's queue, their own to fix).
+  | "marketing";
 export type MenuItem = {
   to: string;
   label: string;
@@ -284,6 +286,24 @@ const quotes = (me: Me) =>
   !officeMedrep(me) &&
   !["RX", "PAP", "ONLINE"].includes(me.channel?.code ?? "") &&
   !(me.channel?.code === "TS" && me.business === "RX");
+/** Marketing activities (MKTG, from the old Getmeds system): breakfasts, dine outs and
+ *  sponsorships asked for by the sellers, approved up the line, released and posted by Finance;
+ *  Management and the Admin see all of them. The count is what waits on this person. */
+const marketingLink: MenuItem = { to: "/marketing", label: "Marketing activities", icon: HandCoins, badge: "marketing", short: "Marketing" };
+const MARKETING_ROLES: Role[] = ["medrep", "team_lead", "manager", "management", "admin", "finance", "ceo"];
+export const readsMarketing = (me: Pick<Me, "role">): boolean => MARKETING_ROLES.includes(me.role);
+/** The Marketing activities link in the person's own desk: after Quotations (or the orders), else
+ *  at the end of the first group. */
+function withMarketing(me: Me, space: Space): Space {
+  if (!readsMarketing(me) || space.groups.some((group) => allItems(group.items).some((item) => item.to === marketingLink.to))) return space;
+  const [first, ...rest] = space.groups;
+  if (!first) return space;
+  const items = first.items;
+  const after = [quotationsLink.to, "/orders"].map((to) => items.findIndex((item) => item.to === to || Boolean(item.children?.some((child) => child.to === to)))).find((at) => at >= 0);
+  const placed = after === undefined ? [...items, marketingLink] : [...items.slice(0, after + 1), marketingLink, ...items.slice(after + 1)];
+  return { ...space, groups: [{ ...first, items: placed }, ...rest] };
+}
+
 /** The Quotations link right after the orders link (or the orders folder), where there is one. */
 function withQuotations(me: Me, items: MenuItem[]): MenuItem[] {
   if (!quotes(me) || allItems(items).some((item) => item.to === quotationsLink.to)) return items;
@@ -541,6 +561,8 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
     [
       { to: "/books/expenses", label: "Operating expenses", icon: Receipt },
       { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
+      // Marketing activities to release and liquidations to post (MKTG).
+      marketingLink,
       { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
     ],
     "Expenses",
@@ -2507,7 +2529,7 @@ function appSpaceFor(me: Me, pathname: string): Space {
   // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
   if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
   // A seller's Sales Hub: their menu in sections (PLAN 47).
-  const desk = SELLER_ROLES.includes(me.role) ? salesHub(me, deskFor(me)) : deskFor(me);
+  const desk = SELLER_ROLES.includes(me.role) ? salesHub(me, withMarketing(me, deskFor(me))) : withMarketing(me, deskFor(me));
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;

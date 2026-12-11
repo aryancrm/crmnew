@@ -1,5 +1,5 @@
 import { MedicineRequestsPage } from "./inventory/requests";
-import { hasPap } from "./menus";
+import { hasPap, readsMarketing } from "./menus";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -86,6 +86,11 @@ import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
 import { NotBuilt, OnlyFor } from "./home/not-built";
 import { Order } from "./orders/order";
+import { MarketingApproveLink } from "./marketing/approve-link";
+import { MarketingDetail } from "./marketing/detail";
+import { MarketingForm } from "./marketing/form";
+import { MarketingList } from "./marketing/list";
+import { MarketingSettings } from "./marketing/settings";
 import { QuotationPage } from "./quotations/quotation";
 import { QuotationForm } from "./quotations/quotation-form";
 import { QuotationPrintPage } from "./quotations/quotation-print";
@@ -258,6 +263,8 @@ createRoot(root).render(
           <Route path="/hr/print/leave/:id" element={<PrintPage key="leave" of="leave" />} />
           <Route path="/hr/print/form/:id" element={<PrintPage key="form" of="form" />} />
           <Route path="/hr/documents/:id" element={<DocumentPaperPage />} />
+          {/* A marketing activity's emailed approval link: no sign-in, the link is its key. */}
+          <Route path="/approve/mktg/:token" element={<MarketingApproveLink />} />
           <Route element={<Shell />}>
             {/* All Books & BIR screens now render natively inside the CRM Shell (zero dark Zoho sidebar). */}
             <Route path="books" element={<BooksShell />}>
@@ -357,6 +364,12 @@ createRoot(root).render(
             <Route path="orders/:id/sales-order" element={<SalesOrderPage />} />
             <Route path="orders/:id/purchase-order" element={<CustomerPoPage />} />
             <Route path="orders/:id" element={<Order />} />
+            {/* Marketing activities (MKTG, from the old Getmeds system): asked, approved up the line, released, liquidated. */}
+            <Route path="marketing" element={<OnlyFor allow={readsMarketing}><MarketingList /></OnlyFor>} />
+            <Route path="marketing/new" element={<OnlyFor allow={readsMarketing}><MarketingForm key="new" /></OnlyFor>} />
+            <Route path="marketing/settings" element={<OnlyFor allow={(me) => me.role === "admin"}><MarketingSettings /></OnlyFor>} />
+            <Route path="marketing/:id" element={<OnlyFor allow={readsMarketing}><MarketingDetail /></OnlyFor>} />
+            <Route path="marketing/:id/resubmit" element={<OnlyFor allow={readsMarketing}><MarketingForm key="resubmit" /></OnlyFor>} />
             {/* A business's quotations (PLAN 38): written, answered, made into a sales order. */}
             <Route path="quotations" element={<OnlyFor allow={readsQuotations}><QuotationsPage /></OnlyFor>} />
             <Route path="quotations/new" element={<OnlyFor allow={placesOrders}><QuotationForm key="new" mode="new" /></OnlyFor>} />
