@@ -321,6 +321,7 @@ type Draft = {
   paymentTerm?: string;
   source?: string;
   orderType?: OrderTypeKey | null;
+  glSenior?: boolean;
 };
 const draftKey = (personId: number) => `crm:draft:order:${personId}`;
 const readDraft = (personId: number): Draft | null => {
@@ -551,6 +552,10 @@ export function OrderNew({
   // A senior citizen's or PWD's ID shown (RA 9994, RA 10754), on any order: 20% off and no VAT,
   // or a promo without VAT when lower, never both. Their OSCA / PWD ID number goes on the invoice.
   const [relief, setRelief] = useState<Relief | null>(null);
+  // A guarantee letter's order may be a senior citizen's or PWD's too (12 Dec, the developer): the
+  // letter is a tick, Patient or Senior / PWD stays picked beside it.
+  const [glSenior, setGlSenior] = useState(false);
+  const seniorOrder = orderType === "senior_pwd" || (orderType === "gl" && glSenior);
   // An advance order without its slip says why (the hub's rule): Finance reads it.
   const [noProof, setNoProof] = useState<NoProofReason | "">("");
   const [noProofNote, setNoProofNote] = useState("");
@@ -746,6 +751,7 @@ export function OrderNew({
     }
     if (draft.source !== undefined) setSource(draft.source);
     if (draft.orderType !== undefined) setOrderType(draft.orderType);
+    if (draft.glSenior !== undefined) setGlSenior(draft.glSenior);
     setInvoiceFrom(draft.invoiceFrom);
     setDoctor(draft.doctor);
     restoredAddress.current = draft.address;
@@ -819,6 +825,7 @@ export function OrderNew({
               ? "po"
               : "no_po"),
     );
+    setGlSenior(order.type === "gl" && Boolean(order.relief));
     setPatientName(order.patientName ?? "");
     // Cash on delivery's "on payment terms" is what the form fills by itself now: left to it, so the
     // fix form says "Not needed · pays on delivery" as the new form does (29 Nov).
@@ -889,6 +896,7 @@ export function OrderNew({
       paymentTerm,
       source,
       orderType,
+      glSenior,
     };
     try {
       localStorage.setItem(draftKey(me.id), JSON.stringify(draft));
@@ -1007,7 +1015,7 @@ export function OrderNew({
   // team's feedback), the law's price on the lines as when Senior or PWD is pressed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the type and their ID are known
   useEffect(() => {
-    if (fixId || management || !picked || orderType !== "senior_pwd" || relief || !reliefOnFile) return;
+    if (fixId || management || !picked || !seniorOrder || relief || !reliefOnFile) return;
     setRelief({ kind: reliefOnFile.kind, idNo: reliefOnFile.idNo, name: reliefOnFile.name || (picked.kind === "patient" ? picked.name : patientName) });
     setLines((all) => all.map((line) => (line.free ? line : { ...line, lower: false, given: "", reason: "" })));
   }, [orderType, picked?.id, reliefOnFile?.idNo]);
@@ -1373,7 +1381,7 @@ export function OrderNew({
     // ID"): its own slot, not under "+ Another paper" (29 Nov, the walk: Management sent one back
     // for the ID the form never showed).
     (kind === "valid_id" && orderType === "patient") ||
-    (kind === "senior_id" && orderType === "senior_pwd") ||
+    (kind === "senior_id" && seniorOrder) ||
     (kind === "gl" && orderType === "gl") ||
     (kind === "po" && orderType === "po") ||
     // What Management sent the order back for shows first on the fix form (29 Nov, the walk's ideas).
@@ -1440,7 +1448,7 @@ export function OrderNew({
         ...(orderType && !isPatientType(orderType) && picked?.kind === "patient"
           ? ["A patient's order type (Patient, Senior / PWD or Guarantee letter)"]
           : []),
-        ...(orderType === "senior_pwd" && !relief ? ["Senior citizen or PWD"] : []),
+        ...(seniorOrder && !relief ? ["Senior citizen or PWD"] : []),
         ...(orderType === "po" && !customerPo.trim() ? ["Their PO number"] : []),
         // A guarantee letter's order: its programme and the letter itself (the hub's PAP rule).
         ...(pap && !program ? ["Programme (DSWD, PCSO…)"] : []),
@@ -1821,113 +1829,6 @@ export function OrderNew({
               setFindMedicine("");
             }}
           />
-        )}
-        {picked && (orderType === "senior_pwd" || relief) && (
-          // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
-          // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
-          // PWD order picks which (19 Nov); no other type has it.
-          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[13px] font-semibold text-slate-900">
-                Senior citizen or PWD?
-              </span>
-              <span className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
-                {(
-                  [
-                    { kind: null, label: "No" },
-                    { kind: "senior", label: "Senior citizen" },
-                    { kind: "pwd", label: "PWD" },
-                  ] as const
-                )
-                  .filter((choice) => !(orderType === "senior_pwd" && choice.kind === null))
-                  .map((choice) => {
-                  const on = (relief?.kind ?? null) === choice.kind;
-                  return (
-                    <button
-                      key={choice.label}
-                      type="button"
-                      disabled={management}
-                      aria-pressed={on}
-                      onClick={() => {
-                        setRelief(
-                          choice.kind
-                            ? {
-                                kind: choice.kind,
-                                idNo: relief?.idNo ?? (reliefOnFile?.kind === choice.kind ? reliefOnFile.idNo : ""),
-                                name:
-                                  relief?.name ??
-                                  (reliefOnFile?.kind === choice.kind && reliefOnFile.name
-                                    ? reliefOnFile.name
-                                    : picked.kind === "patient"
-                                      ? picked.name
-                                      : patientName),
-                              }
-                            : null,
-                        );
-                        // The law's price replaces any other price typed on the lines.
-                        if (choice.kind)
-                          setLines((all) =>
-                            all.map((line) =>
-                              line.free ? line : { ...line, lower: false, given: "", reason: "" },
-                            ),
-                          );
-                      }}
-                      className={`rounded-md px-3 py-1.5 disabled:cursor-not-allowed ${on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
-                    >
-                      {choice.label}
-                    </button>
-                  );
-                })}
-              </span>
-            </div>
-            {relief && (
-              <div className="flex flex-wrap gap-3">
-                <label className="flex min-w-40 flex-1 flex-col gap-1">
-                  <span className={FIELD_LABEL}>
-                    {relief.kind === "senior" ? "OSCA ID number" : "PWD ID number"}
-                  </span>
-                  <input
-                    value={relief.idNo}
-                    disabled={management}
-                    onChange={(event) => setRelief({ ...relief, idNo: event.target.value })}
-                    className={FIELD}
-                    placeholder="As on their ID"
-                  />
-                </label>
-                <label className="flex min-w-48 flex-1 flex-col gap-1">
-                  <span className={FIELD_LABEL}>Name on the ID</span>
-                  <input
-                    value={relief.name}
-                    disabled={management}
-                    onChange={(event) => setRelief({ ...relief, name: event.target.value })}
-                    className={FIELD}
-                  />
-                </label>
-              </div>
-            )}
-            {(action.at("relief.idNo") ?? action.at("relief")) && (
-              <div className="text-xs text-rose-700">
-                {action.at("relief.idNo") ?? action.at("relief")}
-              </div>
-            )}
-            {relief && !management && reliefOnFile && relief.kind === reliefOnFile.kind && relief.idNo === reliefOnFile.idNo && (
-              <span className="text-[11px] font-medium text-emerald-700">
-                Their ID number is from their order {reliefOnFile.from}: change it if they show another.
-              </span>
-            )}
-            {relief && (
-              <span className="text-[11px] text-slate-500">
-                {management
-                  ? "As the MedRep placed it. "
-                  : ""}
-                Every paid medicine at its patient price without VAT and 20% off, or its promo
-                without VAT when lower (never both).{" "}
-                {customer.data?.papers.some((paper) => paper.kind === "senior_id")
-                  ? "Their ID's photo is on their file: Management checks it."
-                  : "Attach a photo of their ID under Papers: Management checks it."}
-              </span>
-            )}
-          </div>
         )}
         {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
         {/* The medicine search first (12 Dec, the developer), then the lines as an invoice, as ovio's
@@ -2601,7 +2502,7 @@ export function OrderNew({
               .map((key) => (
                 <ChoiceTile
                   key={key}
-                  on={orderType === key || (key === "patient" && orderType === "gl")}
+                  on={orderType === "gl" ? (key === "senior_pwd") === glSenior : orderType === key}
                   disabled={management}
                   icon={TYPE_LOOK[key].icon}
                   tone={TYPE_LOOK[key].tone}
@@ -2609,11 +2510,15 @@ export function OrderNew({
                   hint={ORDER_TYPE_HINT[key]}
                   stacked
                   onPick={() => {
+                    if (orderType === "gl") {
+                      // The letter stays ticked: only Patient or Senior / PWD changes.
+                      setGlSenior(key === "senior_pwd");
+                      if (key !== "senior_pwd") setRelief(null);
+                      return;
+                    }
                     setOrderType(key);
                     // Only a Senior / PWD order has their price.
                     if (key !== "senior_pwd") setRelief(null);
-                    if ((key === "gl") !== (orderType === "gl")) setHeadquarter(null);
-                    if (key !== "gl") setProgram("");
                   }}
                 />
               ))}
@@ -2625,13 +2530,139 @@ export function OrderNew({
                 checked={orderType === "gl"}
                 disabled={management}
                 onChange={(event) => {
-                  setOrderType(event.target.checked ? "gl" : "patient");
-                  setRelief(null);
+                  if (event.target.checked) {
+                    setGlSenior(orderType === "senior_pwd");
+                    setOrderType("gl");
+                  } else {
+                    setOrderType(glSenior ? "senior_pwd" : "patient");
+                    setProgram("");
+                  }
                   setHeadquarter(null);
-                  if (!event.target.checked) setProgram("");
                 }}
               />
               Guarantee letter: an agency pays for it
+            </label>
+          )}
+          {picked.kind === "patient" && (seniorOrder || relief) ? (
+          // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
+          // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
+          // PWD order picks which (19 Nov); no other type has it.
+          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[13px] font-semibold text-slate-900">
+                Senior citizen or PWD?
+              </span>
+              <span className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-semibold">
+                {(
+                  [
+                    { kind: null, label: "No" },
+                    { kind: "senior", label: "Senior citizen" },
+                    { kind: "pwd", label: "PWD" },
+                  ] as const
+                )
+                  .filter((choice) => !(seniorOrder && choice.kind === null))
+                  .map((choice) => {
+                  const on = (relief?.kind ?? null) === choice.kind;
+                  return (
+                    <button
+                      key={choice.label}
+                      type="button"
+                      disabled={management}
+                      aria-pressed={on}
+                      onClick={() => {
+                        setRelief(
+                          choice.kind
+                            ? {
+                                kind: choice.kind,
+                                idNo: relief?.idNo ?? (reliefOnFile?.kind === choice.kind ? reliefOnFile.idNo : ""),
+                                name:
+                                  relief?.name ??
+                                  (reliefOnFile?.kind === choice.kind && reliefOnFile.name
+                                    ? reliefOnFile.name
+                                    : picked.kind === "patient"
+                                      ? picked.name
+                                      : patientName),
+                              }
+                            : null,
+                        );
+                        // The law's price replaces any other price typed on the lines.
+                        if (choice.kind)
+                          setLines((all) =>
+                            all.map((line) =>
+                              line.free ? line : { ...line, lower: false, given: "", reason: "" },
+                            ),
+                          );
+                      }}
+                      className={`rounded-md px-3 py-1.5 disabled:cursor-not-allowed ${on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+            {relief && (
+              <div className="flex flex-wrap gap-3">
+                <label className="flex min-w-40 flex-1 flex-col gap-1">
+                  <span className={FIELD_LABEL}>
+                    {relief.kind === "senior" ? "OSCA ID number" : "PWD ID number"}
+                  </span>
+                  <input
+                    value={relief.idNo}
+                    disabled={management}
+                    onChange={(event) => setRelief({ ...relief, idNo: event.target.value })}
+                    className={FIELD}
+                    placeholder="As on their ID"
+                  />
+                </label>
+                <label className="flex min-w-48 flex-1 flex-col gap-1">
+                  <span className={FIELD_LABEL}>Name on the ID</span>
+                  <input
+                    value={relief.name}
+                    disabled={management}
+                    onChange={(event) => setRelief({ ...relief, name: event.target.value })}
+                    className={FIELD}
+                  />
+                </label>
+              </div>
+            )}
+            {(action.at("relief.idNo") ?? action.at("relief")) && (
+              <div className="text-xs text-rose-700">
+                {action.at("relief.idNo") ?? action.at("relief")}
+              </div>
+            )}
+            {relief && !management && reliefOnFile && relief.kind === reliefOnFile.kind && relief.idNo === reliefOnFile.idNo && (
+              <span className="text-[11px] font-medium text-emerald-700">
+                Their ID number is from their order {reliefOnFile.from}: change it if they show another.
+              </span>
+            )}
+            {relief && (
+              <span className="text-[11px] text-slate-500">
+                {management
+                  ? "As the MedRep placed it. "
+                  : ""}
+                Every paid medicine at its patient price without VAT and 20% off, or its promo
+                without VAT when lower (never both).{" "}
+                {customer.data?.papers.some((paper) => paper.kind === "senior_id")
+                  ? "Their ID's photo is on their file: Management checks it."
+                  : "Attach a photo of their ID under Papers: Management checks it."}
+              </span>
+            )}
+          </div>
+        ) : null}
+          {/* Their PO number: asked on an order with their PO, never on a patient's own (19 Nov). */}
+          {orderType === "po" && (
+            <label className="flex max-w-md flex-col gap-1">
+              <Label
+                text={picked?.kind === "hospital" ? "Hospital PO number" : "Customer's PO number"}
+                needed={orderType === "po"}
+              />
+              <input
+                value={customerPo}
+                onChange={(event) => setCustomerPo(event.target.value)}
+                className={FIELD}
+              />
+              {orderType === "po" && <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>}
             </label>
           )}
           {!orderType && (
@@ -2845,21 +2876,6 @@ export function OrderNew({
             </select>
             {action.at("source") && <span className="text-xs text-rose-700">{action.at("source")}</span>}
           </label>
-          {/* Their PO number: asked on an order with their PO, never on a patient's own (19 Nov). */}
-          {(orderType === "po" || patientOrder || customerPo || (!orderType && picked?.kind !== "patient")) && (
-            <label className="flex flex-col gap-1">
-              <Label
-                text={picked?.kind === "hospital" ? "Hospital PO number" : "Customer's PO number"}
-                needed={orderType === "po"}
-              />
-              <input
-                value={customerPo}
-                onChange={(event) => setCustomerPo(event.target.value)}
-                className={FIELD}
-              />
-              {orderType === "po" && <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>}
-            </label>
-          )}
           {shown("expectedOn") && (
           <label className="flex flex-col gap-1">
             <Label text="Date needed" needed={asked("expectedOn")} />
@@ -3243,7 +3259,7 @@ export function OrderNew({
                 ? // A hospital's or doctor's PO may come with one patient's order; the SC/PWD ID
                   // and the guarantee letter with their own types (19 Nov).
                   (!paper.business || (paper.kind === "po" && patientOrder)) &&
-                  (paper.kind !== "senior_id" || orderType === "senior_pwd" || withRelief) &&
+                  (paper.kind !== "senior_id" || seniorOrder || withRelief) &&
                   (paper.kind !== "gl" || orderType === "gl" || !orderType)
                 : !paper.patient ||
                   paper.kind === "prescription" ||
