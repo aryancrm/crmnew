@@ -12,7 +12,7 @@ import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
 import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
-import { startOf } from "../menus";
+import { startOf, APP_HOME } from "../menus";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
 import { DepartmentCollage } from "../portal/department-collage";
@@ -43,9 +43,9 @@ function Launcher() {
   // The tile pressed opens its department's page, the sign-in below it (the login decides what
   // opens inside, as always).
   // Its address is /login/<key>. The older /login?dept=<key> is still read, then rewritten.
-  // The old seller doors (MedReps, Team leads, Heads) open Sales Hub now (PLAN 47).
+  // The old seller doors (MedReps, Team leads, Heads, and CRM and PAP of 10 Dec) open Sales Hub now (PLAN 47).
   const typed = (dept ?? params.get("dept"))?.toLowerCase();
-  const asked = typed && ["sales", "leads", "heads"].includes(typed) ? "saleshub" : typed;
+  const asked = typed && ["sales", "leads", "heads", "crm", "pap"].includes(typed) ? "saleshub" : typed;
   const picked = WORKSPACES.find((one) => one.key === asked) ?? null;
   const address = loginPath(picked?.key);
   // Where the dev-only demo-user picker shows: in the top bar, after "Wrong department?".
@@ -180,11 +180,11 @@ const HOME_LINK =
 const landing = (role: string, picked: Workspace | null, from: string) =>
   picked?.key === "books" && ["finance", "ceo", "admin"].includes(role)
     ? "/books/home"
-    : picked?.key === "bidding" && (from === "/" || !from)
+    : picked?.key === "bidding" && (from === "/" || from === APP_HOME || !from)
       ? role === "management"
         ? "/tenders/finder"
         : "/bidding"
-      : from;
+      : from === "/" ? APP_HOME : from;
 
 /** The sign-in, the same for every department: login ID and password, as always. With no
  *  department (the navbar's Sign in, Aryan 26 Nov: "first the company's ID and password, then its
@@ -230,7 +230,7 @@ export function SignIn({
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(workspace ? landing(signedIn.role, workspace, "/") : startOf(signedIn));
+      window.location.assign(workspace ? landing(signedIn.role, workspace, APP_HOME) : startOf(signedIn));
       return;
     }
     const back = returnTo(signedIn.id, from);
@@ -240,7 +240,7 @@ export function SignIn({
     // An app picked (10 Dec 2026, the user: "when I picked an app and I have access on it, direct me
     // to that app"): that app; "Not sure where to go": their portal (4 Dec 2026). A page waiting for
     // them comes first either way.
-    const to = back === "/" ? (picked ? "/" : startOf(signedIn)) : back;
+    const to = back === "/" ? (picked ? APP_HOME : startOf(signedIn)) : back;
     navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };

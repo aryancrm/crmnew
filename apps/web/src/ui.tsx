@@ -546,7 +546,7 @@ export function PageState({
       <Card className="mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
         <div className="font-semibold">Not part of your desk</div>
         <div className="text-ink-2">{query.error.message}</div>
-        <a href="/" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">
+        <a href="/home" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">
           Back to my Home
         </a>
       </Card>

@@ -10,7 +10,7 @@ import { signInPath, type Workspace, WORKSPACES } from "../workspaces";
 import { Alert, Heading, Labelled, MAIN_BUTTON, Select, SplitPage, TextField } from "./public-page";
 
 /** The jobs one asks to join as: the sellers still say which one (MedRep, team lead, head), though
- *  they all open Sales Hub and CRM (PLAN 47); then the other departments. */
+ *  they all open Sales Hub (PLAN 47); then the other departments. */
 const SELLER_JOBS: Workspace[] = [
   { key: "sales", label: "MedReps", about: "Visits, orders, your customers", roles: ["medrep"], group: "selling" },
   { key: "leads", label: "Team leads", about: "Your team's orders and figures", roles: ["team_lead"], group: "selling" },
@@ -18,7 +18,7 @@ const SELLER_JOBS: Workspace[] = [
 ];
 const DEPARTMENTS = [
   ...SELLER_JOBS,
-  ...WORKSPACES.filter((one) => !["ceo", "admin", "books", "bidding", "saleshub", "crm", "pap"].includes(one.key)),
+  ...WORKSPACES.filter((one) => !["ceo", "admin", "books", "bidding", "saleshub"].includes(one.key)),
 ];
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 /** A Philippine mobile number as it is typed: digits only, 11 at most, shown as 0917 555 0101.

@@ -305,6 +305,8 @@ createRoot(root).render(
               <Route path=":list/:id" element={<BookListPage />} />
             </Route>
             <Route index element={<Home />} />
+            {/* A person's own Home (11 Dec 2026): "/" is the company's home page, for everyone. */}
+            <Route path="home" element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />

@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { ME, useMe } from "../auth";
+import { APP_HOME } from "../menus";
 
 export function ChangePassword() {
   const me = useMe().data;
@@ -29,7 +30,7 @@ export function ChangePassword() {
       await api("/api/auth/password", { body: { current, next } });
       await queries.invalidateQueries({ queryKey: ME });
       // The first password of their own: straight on to their work.
-      if (first) return navigate("/", { replace: true });
+      if (first) return navigate(APP_HOME, { replace: true });
       setAgain("");
       setDone(true);
       setCurrent("");

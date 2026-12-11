@@ -96,8 +96,8 @@ describe("the menus say what their pages say", () => {
   it("the MD Telesales coach reads her teams' patients' refills from her menu, as the Country Mentor does", () => {
     expect(menuLabel(coach, "/to-call?kind=patient")).toBe("Patients' refills");
     expect(menuLabel(mentor, "/to-call?kind=patient")).toBe("Patients' refills");
-    // Her own refills list (the doctors and businesses) stays, with its count, in CRM (PLAN 47).
-    const items = allItems(spaceFor({ ...coach, workspace: "crm" } as Me, "/").groups.flatMap((group) => group.items));
+    // Her own refills list (the doctors and businesses) stays, with its count.
+    const items = allItems(spaceFor(coach, "/").groups.flatMap((group) => group.items));
     expect(items.find((item) => item.to === "/to-call")).toMatchObject({ label: "Refills due", badge: "refills" });
     expect(items.find((item) => item.to === "/to-call?kind=patient")?.badge).toBeUndefined();
   });

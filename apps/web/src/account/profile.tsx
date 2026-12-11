@@ -15,6 +15,7 @@ import { Button, dayLabel, Field, PageState, Problem, useAction } from "../ui";
 import { Avatar } from "./avatar";
 import { PROFILE, Section } from "./profile-parts";
 import { ProfileSecurity } from "./profile-security";
+import { APP_HOME } from "../menus";
 
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 
@@ -26,7 +27,7 @@ export function ProfilePage() {
     queryFn: () => api<Profile>("/api/me/profile"),
     enabled: Boolean(me && !me.viewedBy),
   });
-  if (!me || me.viewedBy) return <Navigate to="/" replace />;
+  if (!me || me.viewedBy) return <Navigate to={APP_HOME} replace />;
   if (section && section !== "security") return <Navigate to="/profile" replace />;
   const data = query.data;
   if (!data) return <PageState query={query} what="your profile" />;

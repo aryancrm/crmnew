@@ -224,7 +224,10 @@ const INVENTORY_PATHS = [
 const under = (pathname: string, paths: string[]) =>
   paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
-const home: MenuItem = { to: "/", label: "Home", icon: House };
+/** The app's own Home (11 Dec 2026: the address "/" is the company's home page for everyone, signed
+ *  in or not; a person's dashboard is here). */
+export const APP_HOME = "/home";
+const home: MenuItem = { to: APP_HOME, label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
 /** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
  *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
@@ -849,7 +852,7 @@ function deskFor(me: Me): Space {
       ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
       : [];
   // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
-  const homeAt = work.findIndex((item) => item.to === "/");
+  const homeAt = work.findIndex((item) => item.to === APP_HOME);
   const withMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
   // Quotations right under the orders (PLAN 38); the phone's bottom bar keeps the links it had.
   const workWithMap = withQuotations(me, withMap);
@@ -873,18 +876,17 @@ function deskFor(me: Me): Space {
   };
 }
 
-// ------------------------------------------------------------------ Sales Hub, CRM and PAP
+// ------------------------------------------------------------------ Sales Hub
 
-/** The seller roles: they open Sales Hub and CRM in place of the MedReps, Team leads and Heads
- *  doors (PLAN 47, 10 Dec 2026). */
+/** The seller roles: they all open Sales Hub, in place of the MedReps, Team leads and Heads doors
+ *  (PLAN 47, 10 Dec 2026). */
 export const SELLER_ROLES: Role[] = ["medrep", "team_lead", "manager"];
-export type SellerApp = "saleshub" | "crm" | "pap";
-/** The PAP channel's people: PAP's own app is theirs (PLAN 47, option A). */
+/** The PAP channel's people: the PAP section of Sales Hub is theirs. */
 export const papPerson = (me: Pick<Me, "channel">): boolean => me.channel?.code === "PAP";
 
-/** CRM: the customers, doctors, hospitals, visits, the map, leads and enquiries, calls (PLAN 47).
- *  Everything else a seller has is Sales Hub's (orders, quotations, refills of orders, numbers). */
-const CRM_PATHS = [
+/** The Customers section: the customers, doctors, hospitals, visits, the map, leads and enquiries,
+ *  calls (what was CRM's own app for a day, 10 Dec 2026). */
+const CUSTOMER_PATHS = [
   "/customers",
   "/my/area",
   "/hospital-board",
@@ -906,7 +908,7 @@ const CRM_PATHS = [
   "/headquarters",
   "/huddle",
 ];
-/** PAP's own app: the cases and the guarantee letters' money. */
+/** The PAP section: the cases and the guarantee letters' money. */
 const PAP_PATHS = ["/pap", "/finance/gl"];
 /** A lead's team attendance and leave: their approvals sit in the portal (PLAN 47, step 5). */
 const TEAM_PORTAL_PATHS = ["/hr/attendance", "/hr/leave"];
@@ -917,84 +919,61 @@ const underAny = (to: string, paths: string[]) => {
   return paths.some((one) => path === one || path.startsWith(`${one}/`));
 };
 
-/** Which seller app a page belongs to; Home and the messages are in every one. */
-export function sellerAppOf(me: Pick<Me, "channel">, to: string): SellerApp | "portal" | "all" {
+export type SellerSection = "sell" | "customers" | "pap";
+/** Where a seller's page sits: Sell, Customers or PAP in Sales Hub, or the portal; Home and the
+ *  messages where they always were. */
+export function sellerSectionOf(me: Pick<Me, "channel">, to: string): SellerSection | "portal" | "all" {
   const path = pathOf(to);
-  if (path === "/" || path === "/messages") return "all";
+  if (path === APP_HOME || path === "/messages") return "all";
   if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
-  // PAP's people work the cases in PAP; any other seller follows their patients with PAP from
-  // Sales Hub (read only, the order form's "Hand to PAP").
-  if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "saleshub";
-  if (underAny(to, CRM_PATHS)) return "crm";
-  return "saleshub";
+  // PAP's people work the cases in their own section; any other seller follows their patients with
+  // PAP from Sell (read only, the order form's "Hand to PAP").
+  if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "sell";
+  if (underAny(to, CUSTOMER_PATHS)) return "customers";
+  return "sell";
 }
 
-/** The app a seller's session is in: the one they opened (an old seller door is Sales Hub). */
-export const sellerAppNow = (me: Pick<Me, "workspace" | "channel">): SellerApp =>
-  me.workspace === "crm" ? "crm" : me.workspace === "pap" && papPerson(me) ? "pap" : "saleshub";
-
-/** A seller's whole menu before it is split into Sales Hub, CRM and PAP: every page their role and
- *  channel have (the tests check no page is lost in the split). */
+/** A seller's whole menu, as their role and channel make it: Sales Hub puts it in sections (the
+ *  tests check no page is lost). */
 export const wholeSellerMenu = (me: Me): Space => deskFor(me);
 
-/** Whether a menu lists the page open (its own path or one under it; Home only on Home). */
-const lists = (space: Space, pathname: string) =>
-  space.groups.some((group) =>
-    allItems(group.items).some((item) => {
-      const path = pathOf(item.to);
-      return path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`);
-    }),
-  );
-
-/** The seller's menu on a page: the app this sign-in opened, unless the page is another one's
- *  (an order's customer opened from Sales Hub shows CRM's menu): the menu always names the page. */
-export function sellerSpaceAt(me: Me, pathname: string): Space {
-  const desk = deskFor(me);
-  const now = sellerApp(me, desk, sellerAppNow(me));
-  if (lists(now, pathname)) return now;
-  for (const app of ["saleshub", "crm", "pap"] as SellerApp[]) {
-    if (app === "pap" && !papPerson(me)) continue;
-    const other = sellerApp(me, desk, app);
-    if (lists(other, pathname)) return other;
-  }
-  return now;
-}
-
-const APP_LOOK: Record<SellerApp, { label: string; icon: LucideIcon; tone: string }> = {
-  saleshub: { label: "Sales Hub", icon: ClipboardList, tone: "bg-brand text-white" },
-  crm: { label: "CRM", icon: Users, tone: "bg-emerald-600 text-white" },
-  pap: { label: "PAP", icon: HeartHandshake, tone: "bg-rose-600 text-white" },
-};
-
-/** A seller's menu as one app (PLAN 47): their own role's and channel's links, the ones of this
- *  app only, so no channel's page is lost, only moved to its app. A lead's team links are "My team". */
-export function sellerApp(me: Me, space: Space, app: SellerApp): Space {
-  const keep = (item: MenuItem): MenuItem[] => {
-    if (item.children) {
-      const children = item.children.flatMap(keep);
-      if (!children.length) return [];
-      // A folder left with one page in this app is that page, as a plain link.
-      if (children.length === 1 && item.children.length > 1) return children;
-      return [{ ...item, to: children[0]?.to ?? item.to, children }];
-    }
-    const of = sellerAppOf(me, item.to);
-    return of === "all" || of === app ? [item] : [];
+/** Sales Hub (PLAN 47; 11 Dec 2026, the developer: one app, not Sales Hub, CRM and PAP): the
+ *  seller's own menu, its work in three sections, Sell first (orders, quotations, collections, the
+ *  numbers), then Customers, then PAP for PAP's people. My team (leads and heads) and Look up as
+ *  they were; a lead's team leave and attendance in the portal instead. */
+export function salesHub(me: Me, space: Space): Space {
+  const pick = (section: SellerSection | "all-but-portal") => {
+    const keep = (item: MenuItem): MenuItem[] => {
+      if (item.children) {
+        const children = item.children.flatMap(keep);
+        if (!children.length) return [];
+        // A folder left with one page in this section is that page, as a plain link.
+        if (children.length === 1 && item.children.length > 1) return children;
+        return [{ ...item, to: children[0]?.to ?? item.to, children }];
+      }
+      const of = sellerSectionOf(me, item.to);
+      if (section === "all-but-portal") return of === "portal" ? [] : [item];
+      return of === section || (section === "sell" && of === "all") ? [item] : [];
+    };
+    return keep;
   };
-  const groups = space.groups
-    .map((group) => ({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(keep) }));
-  const look = APP_LOOK[app];
-  const orders = app === "saleshub";
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: group.items.flatMap(pick("sell")) });
+      groups.push({ title: "Customers", items: group.items.flatMap(pick("customers")) });
+      groups.push({ title: "PAP", items: group.items.flatMap(pick("pap")) });
+      return;
+    }
+    groups.push({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(pick("all-but-portal")) });
+  });
   return {
     ...space,
-    key: app,
-    label: look.label,
-    icon: look.icon,
-    tone: look.tone,
+    key: "saleshub",
+    label: "Sales Hub",
+    icon: ClipboardList,
     groups: groups.filter((group) => group.items.length > 0),
-    ...(space.tabs ? { tabs: space.tabs.flatMap(keep).slice(0, 5) } : {}),
-    // Every order starts in Sales Hub; PAP starts its cases; CRM's own action is the visit.
-    cta: app === "pap" ? { to: "/pap?new=1", label: "New PAP case", short: "New case" } : orders ? space.cta : undefined,
-    cta2: app === "crm" ? space.cta2 : undefined,
+    ...(space.tabs ? { tabs: space.tabs.flatMap(pick("all-but-portal")).slice(0, 5) } : {}),
   };
 }
 
@@ -1876,7 +1855,7 @@ function ownDesk(me: Me): Space {
         icon: HandCoins,
         tone: "bg-brand text-white",
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
           { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
           { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
@@ -1885,7 +1864,7 @@ function ownDesk(me: Me): Space {
         groups: [
           {
             items: [
-              ...financeClusters("/", true),
+              ...financeClusters(APP_HOME, true),
               { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
             ],
           },
@@ -1913,8 +1892,8 @@ function ownDesk(me: Me): Space {
             // then the holds and the returns. Home holds the three, one tab each.
             items: [
               { ...home, label: "To pack & ship", icon: PackageCheck, badge: "dispatch", short: "Pack" },
-              { to: "/?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
-              { to: "/?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
+              { to: "/home?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
+              { to: "/home?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
               {
                 to: "/dispatch/hold",
                 label: "On hold",
@@ -1948,7 +1927,7 @@ function ownDesk(me: Me): Space {
         tone: "bg-brand text-white",
         // A phone's bottom bar: HR's daily pages.
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/hr/people", label: "People", icon: Users },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
@@ -2240,7 +2219,7 @@ function adminPanel(me: Me): Space {
       {
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
-          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: APP_HOME, label: "Overview", icon: LayoutDashboard },
           // Users: each login and its sign-in security.
           { to: "/admin/accounts", label: "Users", icon: KeyRound },
           // The structure is HR's to build; here it is read (the org chart).
@@ -2398,7 +2377,7 @@ export const inPortal = (path: string): boolean =>
 export const hasPortal = (me: Pick<Me, "role">): boolean => me.role !== "admin";
 
 /** Where a sign-in opens: the person's portal; the Admin, their app. */
-export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : "/");
+export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : APP_HOME);
 
 /** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
 export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
@@ -2438,16 +2417,8 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const here = workspaceOf(me).key;
   const roleApps = me.roleApps ?? [];
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
-  // A seller's own apps are Sales Hub and CRM, and PAP for PAP's people (PLAN 47): each opens this
-  // sign-in there, the one open now goes home.
-  const ownKeys = SELLER_ROLES.includes(seatRole) ? (["saleshub", "crm", ...(papPerson(me) ? ["pap"] : [])] as string[]) : [own.key];
-  const given = [...new Set(me.apps ?? [])].filter((key) => !ownKeys.includes(key) && (key !== "books" || roleApps.includes(key)));
-  const owned = SELLER_ROLES.includes(seatRole)
-    ? ownKeys.flatMap((key) => {
-        const one = tile(key);
-        return one ? [{ key, to: key === here && !me.seatRole ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }] : [];
-      })
-    : [{ key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }];
+  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
+  const owned = [{ key: own.key, to: me.seatRole ? `/open/${own.key}` : APP_HOME, label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }];
   return [
     // Their own desk; from an app worked in another role, it takes them back to their seat's.
     ...owned,
@@ -2457,7 +2428,7 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
     ...given.flatMap((key) => {
       const one = tile(key);
       if (!one) return [];
-      if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      if (roleApps.includes(key)) return [{ key, to: key === here ? APP_HOME : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
       if (key === "bidding") return [{ key, to: "/bidding", label: one.label, icon: logoIcon(key), about: one.about }];
       const app = GIVEN_DOORS[key]?.(me);
       const to = app?.groups[0]?.items[0]?.to;
@@ -2485,7 +2456,7 @@ export function portalSpace(me: Me): Space {
   const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
   const teamLinks = seller
     ? allItems(deskFor(me).groups.flatMap((group) => group.items))
-        .filter((item) => !item.children && sellerAppOf(me, item.to) === "portal")
+        .filter((item) => !item.children && sellerSectionOf(me, item.to) === "portal")
         .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
     : [];
   return {
@@ -2510,10 +2481,8 @@ function appSpaceFor(me: Me, pathname: string): Space {
   if (me.workspace === "bidding") return biddingSpace(me);
   // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
   if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
-  // Sales Hub, CRM or PAP, the one this sign-in opened (PLAN 47).
-  // A page of the other one (an order's customer, a link from a message) shows its own app's menu:
-  // the menu always names the page open.
-  const desk = SELLER_ROLES.includes(me.role) ? sellerSpaceAt(me, pathname) : deskFor(me);
+  // A seller's Sales Hub: their menu in sections (PLAN 47).
+  const desk = SELLER_ROLES.includes(me.role) ? salesHub(me, deskFor(me)) : deskFor(me);
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
@@ -2524,12 +2493,12 @@ function appSpaceFor(me: Me, pathname: string): Space {
   const listed = desk.groups.some((group) =>
     allItems(group.items).some((item) => {
       const path = item.to.split("?")[0] ?? "";
-      return path !== "/" && (pathname === path || pathname.startsWith(`${path}/`));
+      return path !== APP_HOME && (pathname === path || pathname.startsWith(`${path}/`));
     }),
   );
   if (listed) return desk;
   if (me.role === "management" && under(pathname, INVENTORY_PATHS))
-    return { ...inventoryApp(me), back: { to: "/", label: `Back to ${me.roleLabel}` } };
+    return { ...inventoryApp(me), back: { to: APP_HOME, label: `Back to ${me.roleLabel}` } };
   return desk;
 }
 
@@ -2565,7 +2534,7 @@ export function folderOpen(
     });
   return allItems(item.children ?? [item]).some((one) => {
     const [path = "", query] = one.to.split("?");
-    if (path === "/") return false;
+    if (path === APP_HOME) return false;
     if (query) return location.pathname === path && asked(query);
     if (location.pathname === path) return !filteredElsewhere(path);
     return location.pathname.startsWith(`${path}/`) && !deeperElsewhere(path);

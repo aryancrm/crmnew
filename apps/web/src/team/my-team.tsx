@@ -1434,9 +1434,9 @@ export function TeamSeatPage() {
     if (params.get(key)) keep.set(key, params.get(key) as string);
   const elsewhere = from && !from.startsWith("/my-team") ? from : null;
   const back = elsewhere ?? `/my-team${keep.size ? `?${keep}` : ""}`;
-  // The Home's own address is "/" (with its month, maybe): "Home", not "Back".
+  // The Home's own address is /home (with its month, maybe): "Home", not "Back".
   const backWord = elsewhere
-    ? elsewhere.split("?")[0] === "/"
+    ? ["/", "/home"].includes(elsewhere.split("?")[0] ?? "")
       ? "Home"
       : (BACK_WORDS.find(([path]) => elsewhere.startsWith(path))?.[1] ?? "Back")
     : null;

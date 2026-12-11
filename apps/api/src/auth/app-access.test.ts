@@ -107,14 +107,14 @@ describe("app access", () => {
     expect((await login("marco", "finance")).status).toBe(200);
   });
 
-  it("a seller role given on top works in Sales Hub and CRM in that role (PLAN 47)", async () => {
+  it("a seller role given on top works in Sales Hub in that role (PLAN 47)", async () => {
     const ryan = await personId("ryan");
     const read = async () => ((await (await call("ryan", "GET", "/api/me")).json()) as { me: Me }).me;
     expect((await call("ryan", "POST", "/api/auth/workspace", { workspace: "saleshub" })).status).toBe(200);
     expect((await read()).role).toBe("medrep");
     const given = await call("admin", "POST", `/api/access/people/${ryan}/roles`, { role: "manager", reason: "Covering for the head", scope: { kind: "company" } });
     expect(given.status, await given.clone().text()).toBe(200);
-    // The highest seller role held, in either app: the head's work comes on top of his own.
+    // The highest seller role held: the head's work comes on top of his own (an old CRM link too).
     for (const workspace of ["saleshub", "crm"]) {
       expect((await call("ryan", "POST", "/api/auth/workspace", { workspace })).status).toBe(200);
       const now = await read();

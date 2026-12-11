@@ -2,10 +2,8 @@
  *  public/system-logos. The order is the hero's, row by row. Also used by the home page's
  *  "Every department, one connected platform" section. */
 export const HERO_LOGOS: Record<string, string> = {
-  // Sales Hub, CRM and PAP (PLAN 47): the old seller doors' logos until their own are made.
+  // Sales Hub (PLAN 47): the MedReps logo until its own is made.
   saleshub: "medreps",
-  crm: "teamleads",
-  pap: "heads",
   sales: "medreps",
   leads: "teamleads",
   heads: "heads",

@@ -78,7 +78,7 @@ export type HomeTab = (typeof HOME_TABS)[number];
 export const tabOf = (asked: string | null): HomeTab => HOME_TABS.find((one) => one === asked) ?? "sales";
 
 /** The Home's address for a month and a tab: "/?month=2026-10&tab=team". This month (no month) and
- *  the Sales tab are the Home's own, so neither is written: "/" is this month's Sales. */
+ *  the Sales tab are the Home's own, so neither is written: "/home" is this month's Sales. */
 export function homeAddress(pathname: string, month: string | null, tab: string | null): string {
   const next = new URLSearchParams();
   if (month) next.set("month", month);

@@ -8,8 +8,6 @@ import type { Role } from "../people/roles";
 
 export type WorkspaceKey =
   | "saleshub"
-  | "crm"
-  | "pap"
   | "management"
   | "finance"
   | "dispatch"
@@ -28,18 +26,16 @@ export type WorkspaceAccess = {
   label: string;
   roles: Role[];
   /** The role alone isn't enough: only the Government Bidding team of those roles signs in here
-   *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in); PAP's own app, only the
-   *  people of the PAP channel (inPapTeam). */
-  team?: "bidding" | "pap";
+   *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in). */
+  team?: "bidding";
 };
 
 // In the order line's order (Aryan, 19 Nov). Books last, so a person's own department stays theirs.
 export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
-  // Everyone who sells opens the same two apps (PLAN 47, 10 Dec 2026: in place of the MedReps,
-  // Team leads and Heads doors); what they see inside follows their role and the server's scope.
-  // Sales Hub first: a seller's own app.
+  // Everyone who sells opens the same one app (PLAN 47, 10 Dec 2026, in place of the MedReps, Team
+  // leads and Heads doors; 11 Dec: CRM and PAP folded into it as sections); what they see inside
+  // follows their role and the server's scope.
   { key: "saleshub", label: "Sales Hub", roles: ["medrep", "team_lead", "manager"] },
-  { key: "crm", label: "CRM", roles: ["medrep", "team_lead", "manager"] },
   { key: "management", label: "Management", roles: ["management"] },
   { key: "finance", label: "Finance", roles: ["finance"] },
   { key: "dispatch", label: "Dispatch", roles: ["dispatch"] },
@@ -55,15 +51,13 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   // company's papers. Its coachees, its Admin and its Sales Admin, each still with their own
   // department too; never anyone's first, so it is listed after the others.
   { key: "bidding", label: "Bidding", roles: ["medrep", "team_lead", "management"], team: "bidding" },
-  // PAP keeps its own app (PLAN 47, option A): the cases, the guarantee letters, their money. For
-  // the PAP channel's people; its orders are made in Sales Hub.
-  { key: "pap", label: "PAP", roles: ["medrep", "team_lead", "manager"], team: "pap" },
 ];
 
-/** The three seller doors before Sales Hub and CRM (PLAN 47): an old link, a bookmark or a session
- *  opened there still works, in Sales Hub. */
-export const OLD_SELLER_DOORS = ["sales", "leads", "heads"] as const;
-export const SELLER_APPS: WorkspaceKey[] = ["saleshub", "crm", "pap"];
+/** The seller doors before Sales Hub (PLAN 47): the MedReps, Team leads and Heads doors, and CRM and
+ *  PAP (their own apps for a day, 10 Dec 2026). An old link, a bookmark or a session opened there
+ *  still works, in Sales Hub. */
+export const OLD_SELLER_DOORS = ["sales", "leads", "heads", "crm", "pap"] as const;
+export const SELLER_APPS: WorkspaceKey[] = ["saleshub"];
 /** A door's key as it is now: an old seller door is Sales Hub. */
 export const doorKey = (key: string): string => ((OLD_SELLER_DOORS as readonly string[]).includes(key) ? "saleshub" : key);
 
@@ -84,7 +78,7 @@ export const workspaceAllows = (key: WorkspaceKey, role: Role): boolean =>
 /** The apps the Admin may give on top of a person's own (PLAN 45, app access): those with pages of
  *  their own. A role's own desk (MedReps, Team leads, Heads, Office staff…) and the CEO's and the
  *  Admin's places are never given: they are the role itself. */
-export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding", "pap"];
+export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding"];
 
 /** The apps a person has on top of their own (PLAN 45): the app of each role given on top (Head
  *  brings Heads; never Admin), and the apps given by name that may be given. One reading for the

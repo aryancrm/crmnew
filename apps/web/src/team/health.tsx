@@ -117,7 +117,7 @@ export function MonthsCard({ month = "" }: { month?: string }) {
           ) : (
             <Link
               key={one.month}
-              to={one.month === current ? "/" : `/?month=${one.month}`}
+              to={one.month === current ? "/home" : `/home?month=${one.month}`}
               className={column}
               aria-label={`${monthName(one.month)}: its orders by way`}
             >
@@ -379,7 +379,7 @@ const STANDS: Record<TeamOnlineCase["stands"], { word: string; tone: string }> =
 export function OnlineDeskPage() {
   const [params, setParams] = useSearchParams();
   // Its one way back (28 Nov): where it was opened from, else the Home whose tile and card open it.
-  const from = (useLocation().state as { from?: string } | null)?.from ?? "/";
+  const from = (useLocation().state as { from?: string } | null)?.from ?? "/home";
   const query = useQuery({ queryKey: ["team", "online-month"], queryFn: () => api<TeamOnlineMonth>("/api/team/online-month") });
   const data = query.data;
   if (!data) return <PageState query={query} what="the Online desk's enquiries" />;
