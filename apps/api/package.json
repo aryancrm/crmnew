@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./types": "./src/types.ts",
+    "./marketing": "./src/marketing/shared.ts",
     "./landed": "./src/purchases/landed.ts",
     "./journey": "./src/online/journey.ts",
     "./divisions": "./src/orders/divisions.ts",

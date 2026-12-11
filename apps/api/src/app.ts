@@ -1,5 +1,6 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { marketingRoutes } from "./marketing/routes";
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
 import { companyFeatures, companyNow, otherCompanies } from "./companies/context";
@@ -889,6 +890,7 @@ export function createApp(db: Database, options: AppOptions) {
   checkRoutes(app, db, signedIn);
   // Before the orders' own, as every address of theirs is /api/quotations.
   quotationRoutes(app, db, signedIn);
+  marketingRoutes(app, db, signedIn);
   reportRoutes(app, db, signedIn);
   orderRoutes(app, db, signedIn);
   financeRoutes(app, db, signedIn);
