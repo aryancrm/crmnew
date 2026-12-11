@@ -3572,41 +3572,14 @@ export function OrderNew({
       )}
       </Part>
 
-      <div className="sticky bottom-[var(--bottom-nav,4rem)] z-10 -mx-4 flex items-center gap-4 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-2 md:mx-0 md:rounded-2xl md:border md:border-slate-200/90">
-        <div className="flex flex-col">
-          <span className="text-[11px] text-slate-500">
-            Total{lines.length > 0 ? ` · ${lines.length} ${lines.length === 1 ? "medicine" : "medicines"}` : ""}
-          </span>
-          <span className="text-xl font-semibold tracking-tight tabular-nums">{peso(total)}</span>
-        </div>
-        {!management && (
-          <button
-            type="button"
-            onClick={() => {
-              const first = missing[0];
-              if (first) document.getElementById(`part-${partOf(first)}`)?.scrollIntoView({ block: "start" });
-            }}
-            className={`hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold sm:flex ${
-              missing.length ? "bg-rose-600 text-white hover:bg-rose-700" : "bg-emerald-600 text-white"
-            }`}
-            title={missing.length ? `Missing: ${missing.join(", ")}` : undefined}
-          >
-            {missing.length ? (
-              <>
-                <TriangleAlert className="size-3.5" aria-hidden="true" /> {missing.length} to fill
-              </>
-            ) : (
-              <>
-                <Check className="size-3.5" aria-hidden="true" /> Ready
-              </>
-            )}
-          </button>
-        )}
+      {/* The button alone at the bottom right, a normal size (11 Dec, the developer): no total and
+          no count beside it; each part's heading says what is left. */}
+      <div className="flex justify-end pt-1">
         <button
           type="submit"
           disabled={action.busy || missing.length > 0}
           title={missing.length ? `Missing: ${missing.join(", ")}` : undefined}
-          className="h-12 flex-1 rounded-2xl bg-brand text-base font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark disabled:opacity-50"
+          className="h-10 rounded-lg bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
         >
           {action.busy
             ? fixId
