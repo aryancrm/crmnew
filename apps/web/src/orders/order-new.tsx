@@ -196,7 +196,7 @@ function Part({
       <div className="flex items-center gap-3 rounded-t-2xl border-b border-slate-100 bg-white px-4 py-2.5 sm:px-5">
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-semibold tracking-tight text-ink">
-            {number}. {title}
+            {title}
             {done && <span className="ml-2 text-[12px] font-normal text-slate-500">done</span>}
           </h2>
           {sub && <p className="hidden truncate text-[12px] text-slate-500 lg:block">{sub}</p>}
