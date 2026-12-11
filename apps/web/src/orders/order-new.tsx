@@ -133,6 +133,8 @@ const USUAL: Record<CustomerKind, string> = {
 /** The lead page's boxes and fields (frontend/components/case-start-dialog.tsx), so the order
  *  form reads like the case. */
 const BOX = "rounded-2xl border border-slate-200/90 bg-white p-4";
+/** The medicine lines' columns, as ovio's quotation lines (12 Dec): medicine, price, qty, total, actions. */
+const LINE_GRID = "sm:grid-cols-[minmax(0,2.6fr)_minmax(0,1.5fr)_8.5rem_6.5rem_5.5rem]";
 const FIELD =
   "h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[14px] text-slate-900 transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none";
 /** A dropdown: the field, with our arrow 12px in from the right (styles.css select-arrow). */
@@ -1748,31 +1750,6 @@ export function OrderNew({
             ))}
           </datalist>
 
-        <MedicineFinder
-          id="order-medicine"
-          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
-          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
-          catalogue={{ ...catalogue.data, rows: medicines }}
-          taken={lines.map((line) => line.medicineId)}
-          takenWhy="Already on the order"
-          onPick={addMedicine}
-          missing={(text) => (
-            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
-            <span className="flex items-center justify-between gap-3">
-              <span>"{text}" isn't in our list.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setFindMedicine(text);
-                  setAskingMedicine(true);
-                }}
-                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
-              >
-                Ask Inventory for it
-              </button>
-            </span>
-          )}
-        />
         {askingMedicine && catalogue.data && (
           <MedicineRequestDialog
             catalogue={catalogue.data}
@@ -1891,12 +1868,19 @@ export function OrderNew({
           </div>
         )}
         {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
+        {/* The lines as an invoice, as ovio's quotation sets them out (12 Dec, the developer): the
+            columns named once, one ruled row per medicine, and the medicine search under them. */}
+        <div>
+        <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
+          <span>Medicine</span>
+          <span>Price</span>
+          <span className="text-center">Qty</span>
+          <span className="text-right">Total</span>
+          <span />
+        </div>
+        <ul className="divide-y divide-slate-200 border-b border-slate-200">
         {lines.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300">
-            <EmptyState small title="Search a medicine above to add it.">
-              The medicines on this order show here.
-            </EmptyState>
-          </div>
+          <li className="py-4 text-[13px] text-slate-500">No medicines yet. Find one below to add it.</li>
         )}
         {lines.map((line, index) => {
           const row = byId.get(line.medicineId);
@@ -1905,10 +1889,7 @@ export function OrderNew({
           if (line.free && offerTakes(line.medicineId)) return null;
           if (line.free)
             return (
-              <div
-                key={line.key}
-                className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4"
-              >
+              <li key={line.key} className="flex flex-col gap-2 bg-emerald-50/70 px-3 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <span className="mr-2 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
@@ -1960,7 +1941,7 @@ export function OrderNew({
                 {lineError(index, "qty") && (
                   <div className="text-xs text-rose-700">{lineError(index, "qty")}</div>
                 )}
-              </div>
+              </li>
             );
           const held = stockOf(row.id);
           const short = line.qty > row.free;
@@ -1971,11 +1952,12 @@ export function OrderNew({
           // A patient's order (not SC/PWD's: the law sets that price) offers "Other price" (decision 11).
           const otherTile = patientPrices && !withRelief;
           return (
-            <div key={line.key} className={`${BOX} flex flex-col gap-2 py-3`}>
+            <li key={line.key} className="flex flex-col gap-2 py-3">
               {/* One line per medicine (12 Dec, the developer): name with an "i" for the details on
                   hover, the price, how many, the amount, + Free and remove. */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <div className={`grid items-center gap-x-3 gap-y-2 ${LINE_GRID}`}>
+                <div className="min-w-0">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-sm font-semibold tracking-tight text-slate-900">
                     {medicineLabel(row.name, row.strength)}
                   </span>
@@ -2022,6 +2004,8 @@ export function OrderNew({
                     </span>
                   )}
                 </div>
+                {row.generic && <div className="truncate text-[11px] text-slate-500">{row.generic}</div>}
+                </div>
                 {pricesOf(row).length === 0 ? (
                   <span className="text-xs text-rose-700">No price set yet. Ask Management.</span>
                 ) : (
@@ -2039,7 +2023,7 @@ export function OrderNew({
                         });
                       else change(line.key, { priceKind: value, lower: false, given: "", reason: "" });
                     }}
-                    className="h-10 w-52 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums"
+                    className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums"
                   >
                     {pricesOf(row).map((item) => (
                       <option key={item.kind} value={item.kind}>
@@ -2053,7 +2037,7 @@ export function OrderNew({
                 )}
                 {/* + and − move by the pack (29 Nov, the walk's flow ideas: a box of 30 went to 31);
                     below one pack, by a piece. Any number can still be typed. */}
-                <div className="flex items-center rounded-lg border border-slate-200 bg-white">
+                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white">
                   <button
                     type="button"
                     aria-label={`One ${row.packSize > 1 ? packWord(row).split(" ")[0] || "pack" : (row.unit ?? "piece")} less of ${row.name}`}
@@ -2082,16 +2066,17 @@ export function OrderNew({
                     <span aria-hidden="true" className="text-lg leading-none">+</span>
                   </button>
                 </div>
-                <span className="w-24 text-right text-sm font-semibold text-slate-900 tabular-nums">
+                <span className="text-right text-sm font-semibold text-slate-900 tabular-nums">
                   {peso(lineAmount(line.qty, each))}
                 </span>
+                <div className="flex items-center justify-end gap-1">
                 {!offerTakes(line.medicineId) &&
                   !lines.some((other) => other.free && other.medicineId === line.medicineId) && (
                     <button
                       type="button"
                       onClick={() => addFree(line)}
                       title="A free one: a sample, a deal"
-                      className="text-xs font-medium text-slate-600 hover:underline"
+                      className="whitespace-nowrap text-xs font-medium text-slate-600 hover:underline"
                     >
                       + Free
                     </button>
@@ -2104,6 +2089,7 @@ export function OrderNew({
                 >
                   <span aria-hidden="true">×</span>
                 </button>
+                </div>
               </div>
               {lineError(index, "priceKind") && (
                 <div className="text-xs text-rose-700">{lineError(index, "priceKind")}</div>
@@ -2186,9 +2172,38 @@ export function OrderNew({
                     : ""}
                 </div>
               )}
-            </div>
+            </li>
           );
         })}
+        </ul>
+        <div className="mt-3 flex flex-col gap-1">
+        <MedicineFinder
+          id="order-medicine"
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
+          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
+          catalogue={{ ...catalogue.data, rows: medicines }}
+          taken={lines.map((line) => line.medicineId)}
+          takenWhy="Already on the order"
+          onPick={addMedicine}
+          missing={(text) => (
+            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
+            <span className="flex items-center justify-between gap-3">
+              <span>"{text}" isn't in our list.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindMedicine(text);
+                  setAskingMedicine(true);
+                }}
+                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
+              >
+                Ask Inventory for it
+              </button>
+            </span>
+          )}
+        />
+        </div>
+        </div>
         {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
             the order; keep it manual in the MedRep's order too"): the case's own question, in its
             words, empty until the seller types it. Optional. */}
