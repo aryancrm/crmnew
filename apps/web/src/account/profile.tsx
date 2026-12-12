@@ -16,6 +16,7 @@ import { Avatar } from "./avatar";
 import { PROFILE, Section } from "./profile-parts";
 import { ProfileSecurity } from "./profile-security";
 import { APP_HOME } from "../menus";
+import { PhoneInput } from "../phone-input";
 
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 
@@ -194,6 +195,14 @@ function Input({
   );
 }
 
+function PhoneField({ label, error, value, onValue }: { label: string; error?: string; value: string; onValue: (value: string) => void }) {
+  return (
+    <Field label={label} error={error}>
+      {(props) => <PhoneInput {...props} value={value} onValue={onValue} className="field" />}
+    </Field>
+  );
+}
+
 function SaveBar({ changed, busy, saved }: { changed: boolean; busy: boolean; saved: boolean }) {
   return (
     <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
@@ -292,7 +301,7 @@ function Contact({ saved }: { saved: ProfileContact }) {
     <Section title="Contact details" note="Seen only by you, HR, the CEO and the Admin. Your lead also sees your mobile number.">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <div className="grid items-start gap-4 sm:grid-cols-2">
-          <Input label="Mobile number" type="tel" autoComplete="tel" maxLength={30} {...field("mobile")} />
+          <PhoneField label="Mobile number" {...field("mobile")} />
           <Input label="Personal email" type="email" autoComplete="email" maxLength={200} {...field("personalEmail")} />
           <div className="min-w-0 sm:col-span-2">
             <Input label="Home address" autoComplete="street-address" maxLength={400} {...field("address")} />
@@ -304,7 +313,7 @@ function Contact({ saved }: { saved: ProfileContact }) {
           </h3>
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <Input label="Contact's name" autoComplete="off" maxLength={120} {...field("emergencyName")} />
-            <Input label="Contact's number" type="tel" autoComplete="off" maxLength={30} {...field("emergencyPhone")} />
+            <PhoneField label="Contact's number" {...field("emergencyPhone")} />
             <Input label="Relationship" autoComplete="off" maxLength={60} {...field("emergencyRelation")} />
           </div>
         </div>

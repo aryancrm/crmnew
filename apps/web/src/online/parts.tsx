@@ -1,7 +1,6 @@
 // What the Online desk's screens share: the roads and sources in words, the road's badge, and
 // the New lead dialog.
 
-import { formatPhone } from "@2mg/api/phone";
 import type {
   CustomerMatch,
   GlAgency,
@@ -20,6 +19,7 @@ import { PlacePicker } from "../places/place-picker";
 import { onlineDesk, useMe } from "../auth";
 import { smaller } from "../photo";
 import { Button, Dialog, Problem, useAction } from "../ui";
+import { PhoneInput } from "../phone-input";
 
 export const SOURCES: { key: LeadSource; label: string }[] = [
   { key: "messenger", label: "Messenger" },
@@ -257,17 +257,7 @@ export function LeadForm({
         )}
         <label className={LABEL}>
           Phone
-          <input
-            name="phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="off"
-            placeholder="0917 123 4567"
-            className={`${BOX} font-mono`}
-            value={value.phone ?? ""}
-            onChange={(event) => set({ phone: event.target.value })}
-            onBlur={(event) => set({ phone: formatPhone(event.target.value) })}
-          />
+          <PhoneInput name="phone" className={BOX} value={value.phone ?? ""} onValue={(phone) => set({ phone: phone || null })} />
           <Err message={at("phone")} />
         </label>
         <div>

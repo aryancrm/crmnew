@@ -7,7 +7,8 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAction } from "../ui";
 import { signInPath, type Workspace, WORKSPACES } from "../workspaces";
-import { Alert, Heading, Labelled, MAIN_BUTTON, Select, SplitPage, TextField } from "./public-page";
+import { PhoneInput } from "../phone-input";
+import { Alert, CONTROL, Heading, Labelled, MAIN_BUTTON, Select, SplitPage, TextField } from "./public-page";
 
 /** The jobs one asks to join as: the sellers still say which one (MedRep, team lead, head), though
  *  they all open Sales Hub (PLAN 47); then the other departments. */
@@ -21,15 +22,6 @@ const DEPARTMENTS = [
   ...WORKSPACES.filter((one) => !["ceo", "admin", "books", "bidding", "saleshub"].includes(one.key)),
 ];
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
-/** A Philippine mobile number as it is typed: digits only, 11 at most, shown as 0917 555 0101.
- *  A +63 or 63 in front becomes the 0 (so a pasted +63 917 555 0101 still fits). */
-function phMobile(typed: string) {
-  let digits = typed.replace(/\D/g, "");
-  if (digits.startsWith("63")) digits = `0${digits.slice(2)}`;
-  else if (digits.startsWith("9")) digits = `0${digits}`;
-  digits = digits.slice(0, 11);
-  return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7)].filter(Boolean).join(" ");
-}
 
 const FIELDS = ["firstName", "middleName", "lastName", "suffix", "email", "phone", "department"];
 
@@ -132,17 +124,11 @@ export function SignUp() {
         </div>
         <TextField label="Email" type="email" autoComplete="email" maxLength={120} required placeholder="you@example.com" {...field("email")} />
         <div className="grid grid-cols-2 items-start gap-3">
-          <TextField
-            label="Mobile number"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            maxLength={13}
-            required
-            placeholder="0917 555 0101"
-            {...field("phone")}
-            onValue={(value) => field("phone").onValue(phMobile(value))}
-          />
+          <Labelled label="Mobile number" error={field("phone").error}>
+            {(props) => (
+              <PhoneInput {...props} required autoComplete="tel-national" value={field("phone").value} onValue={field("phone").onValue} className={CONTROL} />
+            )}
+          </Labelled>
           <Labelled label="Department" error={field("department").error}>
             {(props) => (
               <Select {...props} required value={form.department} onChange={(event) => field("department").onValue(event.target.value)}>

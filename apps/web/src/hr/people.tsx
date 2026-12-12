@@ -66,6 +66,7 @@ import {
 } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
 import { Notice } from "../notice";
+import { PhoneInput } from "../phone-input";
 
 
 const CLASS: Record<Classification, string> = {
@@ -466,13 +467,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
               />
             </Label>
             <Label text="Mobile *" error={at("mobile")}>
-              <input
-                value={values.mobile}
-                onChange={(event) => set({ mobile: event.target.value })}
-                className={FIELD}
-                inputMode="tel"
-                placeholder="0917 555 0101"
-              />
+              <PhoneInput aria-label="Mobile" value={values.mobile} onValue={(mobile) => set({ mobile })} className={FIELD} />
             </Label>
           </div>
         </Section>

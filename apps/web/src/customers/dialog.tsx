@@ -2,7 +2,6 @@
 // is someone already on file, so the same hospital or patient isn't added twice.
 
 import { DIVISION_BUYERS, divisionOf } from "@2mg/api/divisions";
-import { formatPhone } from "@2mg/api/phone";
 import type {
   CustomerCan,
   CustomerDetail,
@@ -25,6 +24,7 @@ import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
+import { PhoneInput } from "../phone-input";
 
 /** The kinds that buy with a licence to operate: the hub asked them for it and three papers. */
 const LICENSED: CustomerKind[] = ["hospital", "distributor", "drugstore"];
@@ -371,16 +371,7 @@ export function CustomerDialog(props: {
           )}
           <Field label="Phone" error={action.at("phone")}>
             {(field) => (
-              <input
-                {...field}
-                className={`${INPUT} font-mono`}
-                type="tel"
-                inputMode="tel"
-                placeholder="0917 123 4567"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                onBlur={(event) => setPhone(formatPhone(event.target.value) ?? "")}
-              />
+              <PhoneInput {...field} className={INPUT} value={phone} onValue={setPhone} />
             )}
           </Field>
         </div>
@@ -600,15 +591,7 @@ export function CustomerDialog(props: {
             </Field>
             <Field label="Their phone" error={action.at("contactPhone")}>
               {(field) => (
-                <input
-                  {...field}
-                  className={`${INPUT} font-mono`}
-                  type="tel"
-                  inputMode="tel"
-                  value={contactPhone}
-                  onChange={(event) => setContactPhone(event.target.value)}
-                  onBlur={(event) => setContactPhone(formatPhone(event.target.value) ?? "")}
-                />
+                <PhoneInput {...field} className={INPUT} value={contactPhone} onValue={setContactPhone} />
               )}
             </Field>
           </div>

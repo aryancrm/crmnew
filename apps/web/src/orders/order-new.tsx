@@ -25,7 +25,6 @@ import {
   termsOfLabel,
 } from "@2mg/api/divisions";
 import { DEFAULT_SCHEDULE, type WorkSchedule } from "@2mg/api/work-time";
-import { formatPhone } from "@2mg/api/phone";
 import { hqName } from "../team/hq-name";
 import type {
   BuyerType,
@@ -110,6 +109,7 @@ import { LESS } from "./money";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
 import { readRules } from "@2mg/api/app-settings";
 import { choicesOf, useAppConfig } from "../settings/app-config";
+import { PhoneInput } from "../phone-input";
 
 /** The price a kind of customer usually gets. */
 
@@ -2759,13 +2759,7 @@ export function OrderNew({
           {shown("receiverPhone") && (
           <label className="flex flex-col gap-1">
             <Label text="Receiver contact no." needed={asked("receiverPhone")} />
-            <input
-              type="tel"
-              value={receiverPhone}
-              onChange={(event) => setReceiverPhone(event.target.value)}
-              onBlur={(event) => setReceiverPhone(formatPhone(event.target.value) ?? "")}
-              className={FIELD}
-            />
+            <PhoneInput aria-label="Receiver contact no." value={receiverPhone} onValue={setReceiverPhone} className={FIELD} />
           </label>
           )}
           <SubHead icon={CalendarClock}>Payment and timing</SubHead>
@@ -3740,7 +3734,7 @@ function HandToPapDialog({
         </label>
         <label>
           <span className={label}>Phone</span>
-          <input className={field} value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" />
+          <PhoneInput aria-label="Phone" className={field} value={phone} onValue={setPhone} />
         </label>
         <label>
           <span className={label}>Agency that gives the letter *</span>
