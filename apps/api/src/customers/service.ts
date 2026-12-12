@@ -785,6 +785,11 @@ export async function readCustomerPaper(
   return { name: paper.name, mime: paper.mime, bytes: await bytesOf(paper) };
 }
 
+/** A name without the title in front (Dr., Dra., Mr., Ms., Mrs.). */
+function withoutTitle(name: string): string {
+  return name.replace(/^(dr|dra|mr|ms|mrs)\.?\s+/i, "");
+}
+
 /** A name's letters and digits alone, lower case: "Dela Cruz, Juan" and "dela cruz juan" match. */
 function lettersOf(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -814,7 +819,9 @@ export async function checkCustomer(
   input: { name?: string; phone?: string; kind?: CustomerKind; licence?: string },
 ): Promise<CustomerMatch[]> {
   const key = phoneKey(input.phone);
-  const name = (input.name ?? "").trim().toLowerCase();
+  // A title isn't part of who they are: "Dr. Ana Lim" is checked as "ana lim" (12 Dec: "Dr." alone
+  // matched every doctor on file).
+  const name = withoutTitle((input.name ?? "").trim().toLowerCase());
   // A doctor's PRC licence number: the doctor already on file shows as soon as it is typed.
   const prc = input.kind === "doctor" ? prcKey(input.licence) : null;
   if (!key && !prc && name.length < 3) return [];
@@ -843,19 +850,24 @@ export async function checkCustomer(
         order by "licenceHit" desc, "phoneHit" desc, (c.kind = ${input.kind ?? ""}::text) desc, lower(c.name)
         limit 300`,
   );
+  // Only the same customer, or one a typo away (12 Dec, the developer: "a notice that this one is
+  // there, not a list"): the whole name, or most of it typed, a few letters off at most. Too short a
+  // name says nothing; the phone or PRC number still finds them at once.
   const typed = lettersOf(name);
+  const allowed = typed.length < 5 ? -1 : Math.max(1, Math.floor(typed.length * 0.2));
   const near = (other: string) => {
-    const them = lettersOf(other);
-    if (!typed || them.includes(typed) || typed.includes(them)) return 0;
-    // Also against the start of their name: "Mercry Drug" is near "Mercury Drug Taft".
-    return Math.min(editDistance(typed, them), editDistance(typed, them.slice(0, typed.length + 1)));
+    const them = lettersOf(withoutTitle(other.toLowerCase()));
+    if (typed === them) return 0;
+    const whole = editDistance(typed, them);
+    // Most of their name typed: "Davao Doctors Hosp" is Davao Doctors Hospital.
+    const start = typed.length >= them.length * 0.75 ? editDistance(typed, them.slice(0, typed.length)) : 99;
+    return Math.min(whole, start);
   };
-  const allowed = Math.max(2, Math.floor(typed.length * 0.3));
   const kept = found
     .map((row) => ({ row, distance: row.phoneHit || row.licenceHit ? -1 : near(row.name) }))
     .filter(({ distance }) => distance <= allowed)
     .sort((a, b) => a.distance - b.distance)
-    .slice(0, 8)
+    .slice(0, 3)
     .map(({ row }) => row);
   return kept.map(({ phoneHit, licenceHit, phone, ...match }) => ({
     ...match,

@@ -357,7 +357,7 @@ describe("adding a customer", () => {
       { name: "Rosario Santos", kind: "patient", why: "phone", phone: "•••• 0142", mine: true },
     ]);
     // Davao isn't Ryan's: he learns it exists, not its details, and can't open it.
-    expect(await check("ryan", "name=davao%20doc")).toMatchObject([
+    expect(await check("ryan", "name=davao%20doctors%20hosp")).toMatchObject([
       { name: "Davao Doctors Hospital", why: "name", mine: false },
     ]);
     expect(await check("ryan", "name=da")).toEqual([]);
@@ -365,6 +365,9 @@ describe("adding a customer", () => {
     expect(await check("ryan", "name=Davao%20Doctrs%20Hospitl")).toMatchObject([{ name: "Davao Doctors Hospital" }]);
     expect(await check("ryan", "name=Rosaro%20Santos")).toMatchObject([{ name: "Rosario Santos", why: "name" }]);
     expect(await check("ryan", "name=Zzyzx%20Qwerty")).toEqual([]);
+    // A title or a first name alone isn't a match: no list of every doctor (12 Dec).
+    expect(await check("ryan", "name=Dr.%20Ros")).toEqual([]);
+    expect(await check("ryan", "name=Dr.%20Rosario%20Santos")).toMatchObject([{ name: "Rosario Santos" }]);
   });
 });
 

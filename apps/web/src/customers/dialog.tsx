@@ -191,7 +191,17 @@ export function CustomerDialog(props: {
     !props.can.manage &&
     lacking.length > 0 &&
     (kind === "hospital" || !followUp);
-  const typed = useSettled({ name: fullName, phone: phone.trim(), kind, licence: kind === "doctor" ? licenceNo.trim() : "" });
+  // The name is checked only once it is whole (12 Dec, the developer): a person's first and last
+  // name, a business's name of 5 letters or more. "Dr. A" alone no longer lists every doctor.
+  const nameWhole = person
+    ? firstName.trim().length >= 2 && lastName.trim().length >= 2
+    : name.trim().length >= 5;
+  const typed = useSettled({
+    name: nameWhole ? fullName : "",
+    phone: phone.trim(),
+    kind,
+    licence: kind === "doctor" ? licenceNo.trim() : "",
+  });
   const check = useQuery({
     queryKey: ["customers", "check", typed],
     queryFn: async () =>
@@ -202,7 +212,7 @@ export function CustomerDialog(props: {
       ).matches,
     enabled:
       !now &&
-      (typed.name.length >= 3 || typed.phone.replace(/\D/g, "").length >= 7 || typed.licence.replace(/\D/g, "").length >= 4),
+      (typed.name.length > 0 || typed.phone.replace(/\D/g, "").length >= 7 || typed.licence.replace(/\D/g, "").length >= 4),
   });
   const matches = now ? [] : (check.data ?? []);
 
@@ -449,48 +459,44 @@ export function CustomerDialog(props: {
           </div>
         )}
 
-        {matches.length > 0 && (
-          <Notice icon={UserCheck} title="Already on file?">
-            Check before adding again: a name spelled a little differently may be the same customer.
-            <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
-            {matches.map((match) => (
-              <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{match.name}</span>
-                <span>
-                  {props.kinds.find((entry) => entry.key === match.kind)?.label}
-                  {match.city ? ` · ${match.city}` : ""}
-                  {match.phone ? ` · ${match.phone}` : ""}
-                  {match.medrep ? ` · looked after by ${match.medrep}` : ""}
-                  {match.why === "phone" ? " · same number" : match.why === "licence" ? " · same PRC number" : ""}
+        {matches[0] && (() => {
+          const match = matches[0];
+          const others = matches.length - 1;
+          return (
+            <Notice icon={UserCheck} title={`${match.name} is already on file`}>
+              <span className="text-xs text-slate-800">
+                {props.kinds.find((entry) => entry.key === match.kind)?.label}
+                {match.city ? ` · ${match.city}` : ""}
+                {match.medrep ? ` · looked after by ${match.medrep}` : ""}
+                {match.why === "phone" ? " · same phone number" : match.why === "licence" ? " · same PRC number" : ""}
+              </span>
+              {/* A doctor already on file may be named on an order whoever looks after him: the
+                  order only says who sent the patient. */}
+              {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
+                (props.onPick ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      props.onPick?.(match.id, match.name);
+                      props.onClose();
+                    }}
+                    className="ml-2 text-xs font-semibold text-brand-dark underline-offset-2 hover:underline"
+                  >
+                    Use this one
+                  </button>
+                ) : (
+                  <Link to={`/customers/${match.id}`} onClick={props.onClose} className="ml-2 text-xs font-semibold text-brand-dark">
+                    Open
+                  </Link>
+                ))}
+              {others > 0 && (
+                <span className="mt-1 block text-xs text-slate-600">
+                  Also close: {matches.slice(1).map((m) => m.name).join(", ")}.
                 </span>
-                {/* A doctor already on file may be named on an order whoever looks after him: the
-                    order only says who sent the patient. */}
-                {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
-                  (props.onPick ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        props.onPick?.(match.id, match.name);
-                        props.onClose();
-                      }}
-                      className="font-semibold text-brand-dark underline-offset-2 hover:underline"
-                    >
-                      Use this one
-                    </button>
-                  ) : (
-                    <Link
-                      to={`/customers/${match.id}`}
-                      onClick={props.onClose}
-                      className="font-semibold text-brand-dark"
-                    >
-                      Open
-                    </Link>
-                  ))}
-              </div>
-            ))}
-            </div>
-          </Notice>
-        )}
+              )}
+            </Notice>
+          );
+        })()}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
