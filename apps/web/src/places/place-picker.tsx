@@ -108,7 +108,20 @@ export function PlacePicker({
                 {...field}
                 className={INPUT}
                 value={typed}
+                // The browser's own saved addresses must not cover our list (12 Dec, the developer:
+                // Brave showed "Lasam, Cagayan" over it): a search box that is our own list, named so
+                // no browser or password keeper reads it as an address field.
+                type="search"
+                name="place-search"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={open && typed.trim().length >= 2}
                 autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-form-type="other"
                 placeholder="Type the city or town, then pick it"
                 onChange={(event) => {
                   setTyped(event.target.value);
