@@ -645,8 +645,9 @@ function findingsOf(
     papers: PaperKind[];
     /** An order for one patient through a hospital or a doctor. */
     patientOrder?: boolean;
-    /** It came from a website (13 Dec): the website took what it sells with (a prescription for
-     *  a prescription medicine, an ID for a discount), so nothing more is asked here. */
+    /** A plain order that came from a website (13 Dec; no discount, no guarantee letter): the
+     *  website took what it sells with (a prescription for a prescription medicine), so nothing
+     *  more is asked here. A senior citizen's, PWD's or letter's order keeps its papers. */
     website?: boolean;
     /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
     returning?: boolean;
@@ -870,7 +871,7 @@ async function findingsOfOrder(db: Runner, orderId: number) {
     website: boolean;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", o.website,
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
@@ -980,7 +981,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         terms,
         papers: papers.get(row.id) ?? [],
         patientOrder: row.patientOrder,
-        website: row.website,
+        website: row.website && row.orderType === "patient",
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
     );
@@ -1223,7 +1224,7 @@ async function toCards(
         terms: row.paymentTerms,
         days: row.paymentDays,
         patient: row.customerKind === "patient" || row.patientOrder,
-        website: row.website,
+        website: row.website && row.orderType === "patient",
         rx,
         source: row.source ?? null,
         type: row.orderType,
@@ -1248,7 +1249,7 @@ async function toCards(
             terms: row.paymentTerms,
             papers: onFile,
             patientOrder: row.patientOrder,
-            website: row.website,
+            website: row.website && row.orderType === "patient",
             returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
@@ -1955,7 +1956,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       terms: order.paymentTerms,
       papers: onFile,
       patientOrder: order.patientOrder,
-      website: order.website,
+      website: order.website && order.type === "patient",
       returning,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
@@ -2005,7 +2006,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         terms: order.paymentTerms,
         days: order.paymentDays,
         patient: order.customerKind === "patient" || order.patientOrder,
-        website: order.website,
+        website: order.website && order.type === "patient",
         rx: items.some((item) => item.rx),
         source: order.source,
         type: order.type,

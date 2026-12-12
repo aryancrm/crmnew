@@ -737,6 +737,8 @@ type CatalogueRow = {
   vat: Vat;
   rx: boolean;
   price: number | null;
+  /** Its price on the Website list, when it has one. */
+  websitePrice?: number | null;
 };
 
 /** The amounts ("500 mg") and volumes ("0.5 ml") a text names. */
@@ -793,12 +795,16 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   const catalogue = await rows<CatalogueRow>(
     tx,
     sql`select m.id::int as id, m.name, m.strength, m.brand, m.sku, m.pack_size::int as "packSize", m.vat, m.rx,
-        -- The Website list's price where the medicine has one (13 Dec), else the patient's.
-        coalesce((select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website'),
-          (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient')) as price
+        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price,
+        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website') as "websitePrice"
       from medicine m where m.active`,
   );
   const { road, agency } = roadOf(order.benefit, order.assistance);
+  // A plain order is read against the Website list where the medicine has a price on it (13 Dec);
+  // a senior citizen's, a PWD's and a guarantee letter's are worked out from the patient's price,
+  // as the law and the agencies' quotations have it.
+  if (road === "regular")
+    for (const medicine of catalogue) medicine.price = medicine.websitePrice ?? medicine.price;
   // A commercial discount (a coupon, an offer) comes off the lines; a senior / PWD benefit is
   // worked out again by the CRM from the road.
   const commercial = road === "senior" || road === "pwd" ? 0 : (order.money.discount ?? 0);

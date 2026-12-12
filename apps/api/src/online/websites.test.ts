@@ -530,6 +530,15 @@ describe("a website order", () => {
         offer: { name: "Website Christmas offer", buy: 1, take: 1 },
       });
       expect((await post("sarla", `/api/inventory/offers/${websiteOffer}/end`)).status).toBe(200);
+
+      // A senior citizen's website order keeps to the patient's price (the law's discount is
+      // worked out from it) and still needs the ID; only a plain order reads the Website list.
+      expect(
+        (await call("order.created", { ...data("2MG-100072"), benefit: { type: "senior", status: "pending" } })).status,
+      ).toBe(200);
+      const senior = await read<LeadCase>("jane", `/api/leads/${(await caseOfRef("2MG-100072")) as number}`);
+      expect(senior.quote.lines).toEqual([expect.objectContaining({ listPrice: 140000 })]);
+      expect(senior.step.value).toBe("papers");
     } finally {
       await post("sarla", `/api/inventory/offers/${patientsOffer}/end`);
       await post("sarla", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: null } });

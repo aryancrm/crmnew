@@ -270,7 +270,7 @@ function factsOf(row: LeadRow): CaseFacts {
         row.quoteLines.length > 0 &&
         row.quoteLines.every((line) => !line.rx)
       ),
-    website: row.caseType === "website_order",
+    website: row.caseType === "website_order" && row.road === "regular",
     files: new Set(row.kinds),
     glApplied: Boolean(row.glAppliedOn),
     glLetter: Boolean(row.glLetterNo) || row.kinds.includes("gl_letter"),
@@ -1668,11 +1668,11 @@ export async function saveQuote(
   // Priced from the buyer's own list: the patient price, or a business's (a drugstore's).
   const [buying] = await rows<{ buyer: BuyerBusiness | null; website: boolean }>(
     db,
-    sql`select buyer_kind as buyer, case_type = 'website_order' as website from lead where id = ${id}`,
+    sql`select buyer_kind as buyer, (case_type = 'website_order' and road = 'regular') as website from lead where id = ${id}`,
   );
   const buyer = buying?.buyer ?? null;
   const list = priceListOf(buyer);
-  // A website order's case is priced from the Website list where the medicine has one (13 Dec).
+  // A plain website order's case is priced from the Website list where the medicine has one (13 Dec).
   const website = Boolean(buying?.website) && !buyer;
   const medicines = await rows<{
     id: number;
@@ -2278,7 +2278,7 @@ export async function orderFromLead(
   // it (Aryan, 13 Dec: the website's price is the CRM's own, so it is no price above the list).
   const siteOrder = row.caseType === "website_order" && !row.buyerKind;
   const onWebsiteList = new Set(
-    siteOrder && row.quoteLines.length
+    siteOrder && row.road === "regular" && row.quoteLines.length
       ? (
           await rows<{ id: number }>(
             db,

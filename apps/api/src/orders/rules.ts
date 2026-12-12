@@ -424,7 +424,8 @@ export function paperList(
     patient?: boolean;
     /** A medicine on it needs a prescription. */
     rx?: boolean;
-    /** It came from a website (13 Dec): a plain order carries no ID (the website asks for none). */
+    /** A plain order that came from a website (13 Dec; no discount, no letter): it carries no ID
+     *  (the website asks for none). */
     website?: boolean;
     /** Where the order came from: an old order's PO (one placed before types). */
     source?: string | null;
