@@ -1836,6 +1836,18 @@ function ownDesk(me: Me): Space {
         ],
         groups: [
           { items: [{ ...home, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          // HR are employees too: their own pages on top of the same sidebar, as the HR Portal's admins
+          // have them (the user, 12 Dec 2026: "the sidebar of admin were like this"). My Attendance,
+          // My DTR and Request a Form join here as each is built (docs/HR-PLAN.md step 7.5).
+          {
+            title: "My Workspace",
+            items: [
+              { to: PORTAL, label: "My Dashboard", icon: House },
+              { to: "/me/payslips", label: "My Payslips", icon: ReceiptText },
+              { to: "/me/leave", label: "My Leave", icon: CalendarDays },
+              { to: "/me/documents", label: "My Documents", icon: FileText },
+            ],
+          },
           {
             title: "People",
             items: [
@@ -2262,7 +2274,11 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
+  if (hasPortal(me) && inPortal(pathname)) {
+    // HR's own pages keep HR's sidebar, with its My Workspace on top, as in the HR Portal (12 Dec).
+    if (me.role === "hr" && me.workspace !== "bidding") return withPortalBack(me, deskFor(me));
+    return portalSpace(me);
+  }
   return withPortalBack(me, appSpaceFor(me, pathname));
 }
 
