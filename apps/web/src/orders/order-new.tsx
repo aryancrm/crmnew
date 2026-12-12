@@ -3271,6 +3271,9 @@ export function OrderNew({
             )
             // Only the papers this order asks for, and those already attached; the others one
             // press away (Aryan, 23 Nov: a short form).
+            // A business's paper missing from its file is asked in "The customer's licence and papers"
+            // above and kept on its file (12 Dec): not twice.
+            .filter((paper) => fixId || management || !theyLack(paper))
             .filter(
               (paper) =>
                 morePapers ||
