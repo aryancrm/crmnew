@@ -330,9 +330,43 @@ export function CustomerDialog(props: {
             </div>
           </fieldset>
         )}
-        {/* The phone number first: it is how a customer is known, and an existing one shows
-            as soon as it is typed. */}
+        {/* The name first, then the phone (12 Dec, the developer): a person's title, first and
+            last name on one line; an existing customer shows once the name or number is whole. */}
+        {person ? (
+          <div className="grid gap-3 sm:grid-cols-[7rem_1fr_1fr]">
+            <Field label="Title" error={action.at("title")}>
+              {(field) => (
+                <select {...field} className={INPUT} value={title} onChange={(event) => setTitle(event.target.value)}>
+                  <option value="">None</option>
+                  {["Dr.", "Mr.", "Ms.", "Mrs."].map((one) => (
+                    <option key={one} value={one}>
+                      {one}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="First name" error={action.at("firstName") ?? action.at("name")}>
+              {(field) => <input {...field} className={INPUT} value={firstName} onChange={(event) => setFirstName(event.target.value)} />}
+            </Field>
+            <Field label="Last name" error={action.at("lastName")}>
+              {(field) => <input {...field} className={INPUT} value={lastName} onChange={(event) => setLastName(event.target.value)} />}
+            </Field>
+          </div>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
+          {!person && (
+            <Field label={`${label}'s name`} error={action.at("name")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
           <Field label="Phone" error={action.at("phone")}>
             {(field) => (
               <input
@@ -347,42 +381,7 @@ export function CustomerDialog(props: {
               />
             )}
           </Field>
-          {person ? (
-            <Field label="Title" error={action.at("title")}>
-              {(field) => (
-                <select {...field} className={INPUT} value={title} onChange={(event) => setTitle(event.target.value)}>
-                  <option value="">None</option>
-                  {["Dr.", "Mr.", "Ms.", "Mrs."].map((one) => (
-                    <option key={one} value={one}>
-                      {one}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-          ) : (
-            <Field label={`${label}'s name`} error={action.at("name")}>
-              {(field) => (
-                <input
-                  {...field}
-                  className={INPUT}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
         </div>
-        {person && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="First name" error={action.at("firstName") ?? action.at("name")}>
-              {(field) => <input {...field} className={INPUT} value={firstName} onChange={(event) => setFirstName(event.target.value)} />}
-            </Field>
-            <Field label="Last name" error={action.at("lastName")}>
-              {(field) => <input {...field} className={INPUT} value={lastName} onChange={(event) => setLastName(event.target.value)} />}
-            </Field>
-          </div>
-        )}
 
         {/* One doctor, one entry (Aryan, 27 Nov): a doctor is known by their PRC licence number,
             which is on every prescription; one already on file shows as soon as it is typed. */}
