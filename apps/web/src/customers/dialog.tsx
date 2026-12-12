@@ -247,7 +247,7 @@ export function CustomerDialog(props: {
       <form onSubmit={submit} className="flex flex-col gap-4">
         {!now && !props.onlyKind && (
           <fieldset className="space-y-1.5">
-            <legend className="text-xs font-semibold text-slate-600">Kind</legend>
+            <legend className="text-xs font-semibold text-slate-600">Customer Type</legend>
             <div className="flex flex-wrap gap-1.5">
               {kinds.map((entry) => (
                 <button
