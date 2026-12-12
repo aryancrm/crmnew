@@ -171,7 +171,7 @@ function StagePill({
   );
 }
 
-type View = "working" | "joining" | "missing" | "left";
+type View = "all" | "working" | "joining" | "missing" | "left";
 
 // ------------------------------------------------------------------ People (HR's Home)
 
@@ -184,7 +184,9 @@ export function HrPeoplePage() {
   const ownName = useOwnCompanyName();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view = (params.get("view") as View | null) ?? "working";
+  // Everyone first, working or not, as the HR Portal's Employees list (the user, 12 Dec: "have a
+  // general list of employees, do not just put the working ones").
+  const view = (params.get("view") as View | null) ?? "all";
   const stage = view === "working" ? "" : view;
   const query = useQuery({
     queryKey: ["hr", "people", stage],
@@ -208,7 +210,7 @@ export function HrPeoplePage() {
   if (!data) return <PageState query={query} what="people" />;
   const setView = (next: View) => {
     const out = new URLSearchParams(params);
-    if (next === "working") out.delete("view");
+    if (next === "all") out.delete("view");
     else out.set("view", next);
     setParams(out, { replace: true });
   };
@@ -241,6 +243,7 @@ export function HrPeoplePage() {
           value={view}
           onChange={setView}
           tabs={[
+            { key: "all", label: "All", count: data.counts.active + data.counts.left },
             { key: "working", label: "Working", count: data.counts.active },
             { key: "joining", label: "New Hires", count: data.counts.joining },
             {
