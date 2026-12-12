@@ -304,7 +304,7 @@ const exVat = (price: number, vat: string) => (vat === "vat12" ? Math.round(pric
 const reliefOf = (price: number, vat: string) =>
   Math.round((vat === "vat12" ? price / 1.12 : price) * 0.8);
 
-/** What "Save draft" keeps on this device. Photos are not kept. */
+/** What the form keeps on this device as it is filled (12 Dec: by itself). Photos are not kept. */
 type Draft = {
   savedAt: string;
   customerId: number | null;
@@ -324,6 +324,15 @@ type Draft = {
   source?: string;
   orderType?: OrderTypeKey | null;
   glSenior?: boolean;
+  // A guarantee letter's details (12 Dec).
+  program?: string;
+  glAgency?: string;
+  glNumber?: string;
+  glDate?: string;
+  glAmount?: string;
+  cashAdded?: string;
+  fulfilment?: "" | "pickup" | "deliver";
+  relief?: Relief | null;
 };
 const draftKey = (personId: number) => `crm:draft:order:${personId}`;
 const readDraft = (personId: number): Draft | null => {
@@ -753,6 +762,7 @@ export function OrderNew({
     // Not on an order started for one person either (28 Nov): a saved draft is someone else's order;
     // nor on one started for a doctor's patient (?doctor=, the doctor master's "A patient he sent").
     if (!me || params.get("customer") || params.get("doctor") || params.get("quotation") || forPerson || fix) return;
+    draftReady.current = true;
     const draft = readDraft(me.id);
     if (!draft) return;
     setCustomerId(draft.customerId);
@@ -774,6 +784,14 @@ export function OrderNew({
     if (draft.source !== undefined) setSource(draft.source);
     if (draft.orderType !== undefined) setOrderType(draft.orderType);
     if (draft.glSenior !== undefined) setGlSenior(draft.glSenior);
+    if (draft.program !== undefined) setProgram(draft.program);
+    if (draft.glAgency !== undefined) setGlAgency(draft.glAgency);
+    if (draft.glNumber !== undefined) setGlNumber(draft.glNumber);
+    if (draft.glDate !== undefined) setGlDate(draft.glDate);
+    if (draft.glAmount !== undefined) setGlAmount(draft.glAmount);
+    if (draft.cashAdded !== undefined) setCashAdded(draft.cashAdded);
+    if (draft.fulfilment !== undefined) setFulfilment(draft.fulfilment);
+    if (draft.relief !== undefined) setRelief(draft.relief);
     setInvoiceFrom(draft.invoiceFrom);
     setDoctor(draft.doctor);
     restoredAddress.current = draft.address;
@@ -782,6 +800,10 @@ export function OrderNew({
     );
   }, [me?.id]);
   const restoredAddress = useRef<string | null>(null);
+  // Saved by itself a moment after each change (12 Dec, the developer: a lost connection or a
+  // reload loses nothing), once any draft has come back; never on an order being fixed or one
+  // started for someone else. Only this browser: nothing is sent to the server.
+  const draftReady = useRef(false);
   const filled = useRef(false);
   useEffect(() => {
     const data = fixing.data;
@@ -898,8 +920,15 @@ export function OrderNew({
     if (current.note) setNote(current.note);
   }, [quoted.data, catalogue.data]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: saved when any of the form's own values change
+  useEffect(() => {
+    if (fixId || management) return;
+    const timer = window.setTimeout(saveDraft, 700);
+    return () => window.clearTimeout(timer);
+  }, [customerId, lines, address, receiver, receiverPhone, expectedOn, customerPo, note, invoiceFrom, doctor, pickedDivision, pickedSubDivision, headquarter, paymentTerm, source, orderType, glSenior, program, glAgency, glNumber, glDate, glAmount, cashAdded, fulfilment, relief]);
   function saveDraft() {
-    if (!me) return;
+    if (!me || !draftReady.current) return;
+    if (!customerId && !lines.length) return;
     const draft: Draft = {
       savedAt: new Date().toISOString(),
       customerId,
@@ -919,12 +948,18 @@ export function OrderNew({
       source,
       orderType,
       glSenior,
+      program,
+      glAgency,
+      glNumber,
+      glDate,
+      glAmount,
+      cashAdded,
+      fulfilment,
+      relief,
     };
     try {
       localStorage.setItem(draftKey(me.id), JSON.stringify(draft));
-      setDraftNote(
-        `Draft saved on this device at ${timeLabel(draft.savedAt)}. Photos aren't kept in a draft.`,
-      );
+      setDraftNote(`Saved on this device at ${timeLabel(draft.savedAt)}. Photos aren't kept in a draft.`);
     } catch {
       setDraftNote("This device couldn't keep the draft.");
     }
@@ -1760,7 +1795,7 @@ export function OrderNew({
 
   return (
     <>
-    <form onSubmit={submit} className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
+    <form onSubmit={submit} data-no-draft className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
           a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
@@ -1840,14 +1875,7 @@ export function OrderNew({
                 : "Management approves it, then Finance and Dispatch take it on."}
           </p>
         </div>
-        <button
-          type="button"
-          hidden={Boolean(fixId)}
-          onClick={saveDraft}
-          className="h-9 rounded-lg px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-        >
-          Save draft
-        </button>
+
       </div>
       {draftNote && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600">

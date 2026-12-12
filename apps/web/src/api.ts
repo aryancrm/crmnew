@@ -1,6 +1,7 @@
 // The one way the screens talk to the API.
 
 import type { ApiError } from "@2mg/api/types";
+import { changeSent } from "./drafts";
 import { toastFor } from "./toast";
 
 export class ApiFailure extends Error {
@@ -77,5 +78,7 @@ async function send<T>(
     );
   }
   toastFor(method, path);
+  // A change the server took: the form it came from no longer needs its draft (drafts.ts).
+  if (method !== "GET") changeSent();
   return data;
 }

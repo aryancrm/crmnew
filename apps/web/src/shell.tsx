@@ -1,6 +1,7 @@
 // The frame every signed-in screen sits in: the top bar, the role's menu down the left on a
 // desk, the same menu as a tab bar on a phone.
 
+import { watchFormDrafts } from "./drafts";
 import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
 import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
@@ -101,6 +102,10 @@ export function Shell() {
   const [drawer, setDrawer] = useState(false);
   // The theme picked in the account menu, on <html> while the app is shown (theme.ts).
   const [theme] = useTheme();
+  // Every form keeps a draft on this device while its person is signed in (drafts.ts).
+  const draftsFor = me.data && !me.data.viewedBy ? `${company?.code ?? "one"}:${me.data.id}` : null;
+  useEffect(() => watchFormDrafts(draftsFor), [draftsFor]);
+  useEffect(() => () => watchFormDrafts(null), []);
   useAppliedTheme(theme);
   // On a computer the menu button hides the sidebar for more room, and the choice is kept.
   const wide = useWide();
