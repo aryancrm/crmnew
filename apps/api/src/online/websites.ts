@@ -20,6 +20,7 @@ import { medicineLabel } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { checkWebsiteHold, releaseWebsiteOrderPoints } from "../points/website";
 import type {
+  LeadPaperKind,
   LeadRoad,
   Me,
   OrderStatus,
@@ -677,7 +678,7 @@ async function receiveOrder(
       );
     return { orderId: found.id };
   });
-  return (await copyDocuments(db, result.orderId, files, event === "order.letter_uploaded"))
+  return (await copyDocuments(db, result.orderId, files))
     ? "documents_pending"
     : "kept";
 }
@@ -792,7 +793,9 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   const catalogue = await rows<CatalogueRow>(
     tx,
     sql`select m.id::int as id, m.name, m.strength, m.brand, m.sku, m.pack_size::int as "packSize", m.vat, m.rx,
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price
+        -- The Website list's price where the medicine has one (13 Dec), else the patient's.
+        coalesce((select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website'),
+          (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient')) as price
       from medicine m where m.active`,
   );
   const { road, agency } = roadOf(order.benefit, order.assistance);
@@ -882,19 +885,35 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   return leadId;
 }
 
-/** Copies the order's documents onto its case, unsorted; true while some still wait for a retry. */
+/** Copies the order's documents onto its case, each filed as the paper the website says it is;
+ *  true while some still wait for a retry. */
 async function copyDocuments(
   db: Database,
   orderId: number,
   incoming: (WebFile & { url: string | null })[],
-  /** A guarantee letter sent after the order (order.letter_uploaded): filed as the letter. */
-  letterLater = false,
 ): Promise<boolean> {
   const [order] = await rows<WebOrderRow>(db, sql`${ORDER_SELECT} where id = ${orderId}`);
   if (!order?.leadId) return false;
   const links = new Map(
     incoming.filter((file) => file.url).map((file) => [file.key, file.url as string]),
   );
+  // The website says what each file is, so it is filed as that paper at once (Aryan, 13 Dec: the
+  // agent filed by hand what the customer had already named): the prescription, the senior
+  // citizen's or PWD's ID on that road (any other road: the patient's own ID), the letter.
+  const [lead] = await rows<{ road: LeadRoad }>(
+    db,
+    sql`select road from lead where id = ${order.leadId}`,
+  );
+  const paperOf = (kind: WebFile["kind"]): LeadPaperKind =>
+    kind === "prescription"
+      ? "rx"
+      : kind === "gl"
+        ? "gl_letter"
+        : lead?.road === "senior"
+          ? "osca_id"
+          : lead?.road === "pwd"
+            ? "pwd_id"
+            : "valid_id";
   let waiting = false;
   const files = [...order.files];
   for (const file of files) {
@@ -915,7 +934,7 @@ async function copyDocuments(
       });
       await db.execute(
         sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
-          values (${order.leadId}, ${letterLater && file.kind === "gl" ? "gl_letter" : "unsorted"}, ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
+          values (${order.leadId}, ${paperOf(file.kind)}, ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
       );
       file.fetched = true;
     } else {
@@ -1411,8 +1430,9 @@ export async function answerProgress(
             ? "draft"
             : "confirmed";
   const STATE_LABEL: Record<string, string> = {
-    draft: "Draft",
-    confirmed: "Confirmed",
+    // Said for the website's admin, under "Delivery" (13 Dec: "Delivery: Draft" told them nothing).
+    draft: "Not approved yet",
+    confirmed: "Being prepared",
     shipped: "Shipped",
     delivered: "Delivered",
     cancelled: "Cancelled",

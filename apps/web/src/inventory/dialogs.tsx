@@ -915,6 +915,7 @@ export function OfferDialog({
               <option value="distributor">Distributors</option>
               <option value="patient">Patients</option>
               <option value="government">Government buyers</option>
+              <option value="website">Website orders (shown on the website)</option>
             </select>
           )}
         </Field>

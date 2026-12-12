@@ -18,6 +18,8 @@ const KIND_LABEL: Record<string, string> = {
   drugstore: "Drugstores",
   distributor: "Distributors",
   government: "Government buyers",
+  // Orders that came from a website take only these, and no other order takes them (13 Dec).
+  website: "Website orders",
 };
 export const offerBuyerLabel = (kind: string | null) => (kind ? (KIND_LABEL[kind] ?? kind) : "Every buyer");
 

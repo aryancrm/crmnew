@@ -424,6 +424,8 @@ export function paperList(
     patient?: boolean;
     /** A medicine on it needs a prescription. */
     rx?: boolean;
+    /** It came from a website (13 Dec): a plain order carries no ID (the website asks for none). */
+    website?: boolean;
     /** Where the order came from: an old order's PO (one placed before types). */
     source?: string | null;
     /** The order's type (19 Nov): which papers it carries. */
@@ -493,7 +495,7 @@ export function paperList(
           ? "No medicine on it needs one"
           : "The doctor's prescription for these medicines",
       ),
-      row("valid_id", true, "The patient's valid ID"),
+      row("valid_id", !customer.website, "The patient's valid ID"),
       row(
         "senior_id",
         customer.type === "senior_pwd",

@@ -11,7 +11,10 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
+import { todayManila } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
+import { activeOffers } from "../orders/offers";
+import { promoPrice } from "../orders/promo-price";
 import type { Me } from "../types";
 import { CHANNEL_ROLES } from "./messenger";
 import { unseal } from "./secrets";
@@ -45,6 +48,9 @@ export type CatalogProduct = {
   packLabel: string | null;
   packUnits: number;
   active: boolean;
+  /** The Buy X Take Y running for website orders (Inventory → the medicine → Offers, "Website
+   *  orders"): the website shows it, and the CRM adds the free pieces to the order. */
+  offer: { name: string; buy: number; take: number; endsOn: string | null } | null;
 };
 
 const BATCH = 200;
@@ -74,19 +80,70 @@ export async function catalogProducts(db: Runner): Promise<{ medicineId: number;
     active: boolean;
     patient: number | null;
     patientPack: number | null;
+    website: number | null;
+    websitePack: number | null;
     onHand: number;
   }>(
     db,
     sql`select m.id::int as "medicineId", m.web_id::text as "webId", coalesce(m.sku, m.code) as code, m.name, m.strength,
         m.generic, m.form, m.category, m.unit, m.rx, m.vat, m.srp::int as srp, m.srp_pack::int as "srpPack", m.pack,
         m.pack_size::int as "packSize", m.active, p.amount::int as patient, p.pack_amount::int as "patientPack",
+        w.amount::int as website, w.pack_amount::int as "websitePack",
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
           where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)::int as "onHand"
       from medicine m left join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'patient'
+        left join medicine_price w on w.medicine_id = m.id and w.buyer_type = 'website'
       order by m.name, m.id`,
+  );
+  // The offers running for website orders: a price offer is the website's sale price, a Buy X
+  // Take Y is shown there by name (13 Dec).
+  const offers = await activeOffers(
+    db,
+    list.map((m) => m.medicineId),
+    "website",
+    todayManila(),
   );
   return list.map((m) => {
     const units = Math.max(1, m.packSize || 1);
+    const offer = offers.get(m.medicineId) ?? null;
+    const freeGoods = offer && offer.take > 0 ? { name: offer.name, buy: offer.buy, take: offer.take, endsOn: offer.endsOn } : null;
+    // A medicine on the Website price list (Aryan, 13 Dec: "give the website its own price list
+    // in the CRM"): that is what the website sells it for, a piece and a pack; a price offer for
+    // website orders is its sale price. One not on the list goes as before (the SRP, the
+    // patient's price below it).
+    if (m.website !== null) {
+      const piece = m.website;
+      const pack = m.websitePack ?? piece * units;
+      const sale = offer ? promoPrice(offer, piece) : null;
+      const onSale = sale !== null && sale < piece;
+      const patient = m.patient ?? 0;
+      return {
+        medicineId: m.medicineId,
+        product: {
+          id: m.webId,
+          code: textOr(m.code),
+          name: m.name.trim(),
+          strength: textOr(m.strength),
+          genericName: textOr(m.generic),
+          dosageForm: textOr(m.form),
+          category: textOr(m.category),
+          unit: textOr(m.unit),
+          prescription: m.rx,
+          vatRate: m.vat === "vat12" ? 12 : 0,
+          price: pesos(piece),
+          patientPrice: onSale ? pesos(sale) : null,
+          glPrice: patient > 0 ? pesos(patient) : null,
+          packPrice: pesos(pack),
+          packPatientPrice: onSale ? pesos(sale * units) : null,
+          packGlPrice: patient > 0 ? pesos(m.patientPack ?? patient * units) : null,
+          onHand: Math.max(0, m.onHand),
+          packLabel: textOr(m.pack),
+          packUnits: units,
+          active: m.active,
+          offer: freeGoods,
+        },
+      };
+    }
     // Each price per piece and per pack, the one not kept worked out from the other.
     const srp = m.srp ?? (m.srpPack !== null ? Math.round(m.srpPack / units) : (m.patient ?? 0));
     const srpPack = m.srpPack ?? srp * units;
@@ -117,6 +174,7 @@ export async function catalogProducts(db: Runner): Promise<{ medicineId: number;
         packLabel: textOr(m.pack),
         packUnits: units,
         active: m.active,
+        offer: freeGoods,
       },
     };
   });
@@ -204,6 +262,7 @@ export async function pushCatalog(
             packLabel: null,
             packUnits: 1,
             active: false,
+            offer: null,
           }),
         ),
       });

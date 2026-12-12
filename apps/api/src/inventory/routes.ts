@@ -8,7 +8,7 @@ import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
 import { afterStockIn } from "../orders/stock-wait";
 import { answerRequest, askForMedicine, medicineRequests, REQUEST_ANSWER_ROLES } from "./requests";
-import { BUYER_TYPES, CATALOGUE_ROLES, COST_ROLES, NO_STOCK_ROLES, PRICE_ROLES, STOCK_ROLES } from "./rules";
+import { CATALOGUE_ROLES, COST_ROLES, NO_STOCK_ROLES, PRICE_LISTS, PRICE_ROLES, STOCK_ROLES } from "./rules";
 import { askedOf, stockReport, stockReportWorkbook } from "./stock-report";
 import {
   addPromo,
@@ -153,7 +153,7 @@ export function inventoryRoutes(
   app.post("/api/inventory/medicines/:id/prices", async (c) => {
     allow(c.get("me"), PRICE_ROLES, "change prices");
     const shape = Object.fromEntries(
-      BUYER_TYPES.map(({ key }) => [key, centavos.nullable().optional()]),
+      PRICE_LISTS.map(({ key }) => [key, centavos.nullable().optional()]),
     );
     const input = await readBody(
       c,
@@ -197,7 +197,7 @@ export function inventoryRoutes(
       c,
       z.object({
         buyerKind: z
-          .enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government"])
+          .enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government", "website"])
           .nullable(),
         buy: z.number({ error: "Say how many are bought." }).int().min(1, "At least one is bought.").max(1000),
         take: z.number({ error: "Say how many are free." }).int().min(0).max(1000),
@@ -226,7 +226,7 @@ export function inventoryRoutes(
       z.object({
         medicineIds: z.array(z.number().int().positive()).min(1, "Pick at least one medicine.").max(300),
         kind: z.enum(["free_goods", "special_price", "percent", "amount_off"], { error: "Pick the kind of promo." }),
-        buyerKind: z.enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government"]).nullable(),
+        buyerKind: z.enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government", "website"]).nullable(),
         buy: z.number().int().min(1).max(1000).default(1),
         take: z.number().int().min(0).max(1000).default(0),
         price: centavos.nullable().default(null),

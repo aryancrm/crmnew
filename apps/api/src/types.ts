@@ -135,7 +135,9 @@ export type Me = {
 
 // ---- Inventory. Money is whole centavos; days are "YYYY-MM-DD" (Manila); times are ISO. ----
 
-export type BuyerType = "patient" | "hospital" | "doctor" | "distributor" | "drugstore" | "bidding";
+/** A price list a medicine keeps: one for each kind of buyer, and "website": what the company's
+ *  websites sell it for (Aryan, 13 Dec: "every price from the CRM; a separate Website list"). */
+export type BuyerType = "patient" | "hospital" | "doctor" | "distributor" | "drugstore" | "bidding" | "website";
 export type Vat = "exempt" | "vat12" | "zero";
 export type StockStatus = "ok" | "low" | "out";
 export type NewsKind = "out" | "low" | "back" | "note";
@@ -230,8 +232,8 @@ export type CatalogueRow = MedicineInput & {
 /** An offer on a medicine (the hub's Buy 1 Take 1, the Christmas offers file). */
 export type CatalogueOffer = {
   id: number;
-  /** The customer kind it is for; null: every buyer. */
-  buyerKind: CustomerKind | null;
+  /** The customer kind it is for; null: every buyer; "website": orders from a website, only. */
+  buyerKind: CustomerKind | "website" | null;
   buy: number;
   take: number;
   /** Centavos per piece bought while it runs; null: the buyer's own price. */
@@ -282,7 +284,7 @@ export type OfferInput = {
   percentBp?: number | null;
   amountOff?: number | null;
   divisions?: string[];
-  buyerKind: CustomerKind | null;
+  buyerKind: CustomerKind | "website" | null;
   buy: number;
   take: number;
   price: number | null;
@@ -1288,6 +1290,8 @@ export type OrderRow = {
   flagReason: string | null;
   /** An order for one patient through a hospital or a doctor, and whose. */
   patientOrder: boolean;
+  /** It came from a website: its prices are the Website list's and it takes the website's offers. */
+  website: boolean;
   patientName: string | null;
   /** Filled on the approval queue: the medicines in one line and what the system found. */
   lines?: string;

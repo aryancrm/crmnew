@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { deskLettersToPap } from "../online/service";
+import { fillWebsitePrices } from "../online/website-prices";
 import { hqPhase1 } from "../org/hq-phase1";
 import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
@@ -130,6 +131,11 @@ export const DATA_STEPS: DataStep[] = [
     // until they are given towns on the map or an HQ's name.
     name: "2026-12-07 modern-trade-seats",
     run: async (db, say) => say(`${await markPersonNamed(db, ["MT | ARLENE", "MT | JASPER"])} Modern Trade seats marked: said by their seat from now on`),
+  },  {
+    // The Website price list starts with what the website sells at today (Aryan, 13 Dec; migration
+    // 0214): nothing changes for a customer, and from now on the price is set here.
+    name: "2026-12-13 website-prices",
+    run: (db, say) => fillWebsitePrices(db, say),
   },
 ];
 

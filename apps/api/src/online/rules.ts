@@ -89,13 +89,18 @@ export const hasDiscountId = (files: { has: (kind: LeadPaperKind) => boolean }):
 /** The papers each road asks for before the order (the prescription only when a quoted
  *  medicine needs one). Senior / PWD: the prescription and one ID ("osca_id" stands for the ID
  *  slot; a PWD ID fills it too). */
-export function papersFor(road: LeadRoad, rxNeeded: boolean): LeadPaperKind[] {
+export function papersFor(
+  road: LeadRoad,
+  rxNeeded: boolean,
+  /** A website order's case: a plain order carries no ID (the website asks for none, 13 Dec). */
+  website = false,
+): LeadPaperKind[] {
   const rx: LeadPaperKind[] = rxNeeded ? ["rx"] : [];
   if (discountRoad(road)) return [...rx, "osca_id"];
   if (road === "gl") return [...rx, "valid_id", "med_cert", "gl_letter"];
   // A patient's order carries their prescription and their ID, which Management checks (Aryan,
   // 16 Nov); a business buying through the desk needs neither.
-  return rxNeeded ? [...rx, "valid_id"] : rx;
+  return rxNeeded && !website ? [...rx, "valid_id"] : rx;
 }
 
 /** A senior citizen's or PWD's price: VAT taken out of a 12% medicine, then 20% off (the law). */
@@ -128,6 +133,8 @@ export type CaseFacts = {
   lost: boolean;
   quoted: boolean;
   rxNeeded: boolean;
+  /** A website order's case. */
+  website?: boolean;
   files: Set<LeadPaperKind>;
   glApplied: boolean;
   glLetter: boolean;
@@ -206,7 +213,7 @@ export function nextOf(f: CaseFacts, step: string): string {
       return "Add the prescription photo";
     case "papers":
       return `Add the ${missing(
-        papersFor(f.road, f.rxNeeded).filter(
+        papersFor(f.road, f.rxNeeded, f.website).filter(
           (kind) => kind !== "gl_letter" && !(kind === "osca_id" && hasDiscountId(f.files)),
         ),
       ).replace("senior citizen ID", "senior citizen or PWD ID")}`;
