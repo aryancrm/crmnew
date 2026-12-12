@@ -66,6 +66,7 @@ import {
   useAction,
   usePaged,
 } from "../ui";
+import { findRows } from "../close-match";
 import { EmptyState, NoResults } from "../no-results";
 import { Notice } from "../notice";
 
@@ -147,7 +148,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const STAGE: Record<HrPersonRow["stage"], { word: string; tone: string }> = {
   active: {
-    word: "Working",
+    word: "Active",
     tone: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   },
   joining: { word: "Joining", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
@@ -198,12 +199,11 @@ export function HrPeoplePage() {
   const [adding, setAdding] = useState(params.get("new") === "1");
   const data = query.data;
   const words = q.trim().toLowerCase();
-  const rows = (data?.rows ?? []).filter(
-    (one) =>
-      !words ||
-      `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`
-        .toLowerCase()
-        .includes(words),
+  // Exact matches first, then names one letter off: "cedric" finds "Cendric" (the user, 12 Dec).
+  const rows = findRows(
+    data?.rows ?? [],
+    words,
+    (one) => `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`,
   );
   // Twenty at a time, as the HR Portal's Employees list (the user, 12 Dec).
   const paged = usePaged(rows, `${view}|${words}`);
@@ -221,7 +221,7 @@ export function HrPeoplePage() {
     >
       <PageHead
         title="Employees"
-        sub={`${data.counts.active} working · ${ownName}`}
+        sub={`${data.counts.active} active · ${ownName}`}
         actions={
           data.can.add && (
             <>
@@ -244,7 +244,8 @@ export function HrPeoplePage() {
           onChange={setView}
           tabs={[
             { key: "all", label: "All", count: data.counts.active + data.counts.left },
-            { key: "working", label: "Working", count: data.counts.active },
+            // The HR Portal's word (12 Dec): still employed, whether or not they have signed in yet.
+            { key: "working", label: "Active", count: data.counts.active },
             { key: "joining", label: "New Hires", count: data.counts.joining },
             {
               key: "missing",
