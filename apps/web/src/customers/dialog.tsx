@@ -98,10 +98,11 @@ export function CustomerDialog(props: {
   const [title, setTitle] = useState(now?.title ?? started.title ?? (props.kind === "doctor" ? "Dr." : ""));
   const [firstName, setFirstName] = useState(now?.firstName ?? started.first);
   const [lastName, setLastName] = useState(now?.lastName ?? started.last);
-  const fullName = person ? [title, firstName.trim(), lastName.trim()].filter(Boolean).join(" ") : name.trim();
+  const fullName = person ? [kind === "doctor" ? title : "", firstName.trim(), lastName.trim()].filter(Boolean).join(" ") : name.trim();
   useEffect(() => {
     if (kind === "doctor" && !title) setTitle("Dr.");
-    if (kind !== "doctor" && title === "Dr.") setTitle("");
+    // A patient has no title (12 Dec, the developer): only a doctor's name carries one.
+    if (kind !== "doctor" && title) setTitle("");
   }, [kind]);
   // Where the medicine goes, when it isn't the address (getmeds-system's Shipping address).
   const [sameDelivery, setSameDelivery] = useState(!now?.deliveryAddress);
@@ -333,12 +334,12 @@ export function CustomerDialog(props: {
         {/* The name first, then the phone (12 Dec, the developer): a person's title, first and
             last name on one line; an existing customer shows once the name or number is whole. */}
         {person ? (
-          <div className="grid gap-3 sm:grid-cols-[7rem_1fr_1fr]">
+          <div className={`grid gap-3 ${kind === "doctor" ? "sm:grid-cols-[7rem_1fr_1fr]" : "sm:grid-cols-2"}`}>
+            {kind === "doctor" && (
             <Field label="Title" error={action.at("title")}>
               {(field) => (
                 <select {...field} className={INPUT} value={title} onChange={(event) => setTitle(event.target.value)}>
-                  <option value="">None</option>
-                  {["Dr.", "Mr.", "Ms.", "Mrs."].map((one) => (
+                  {["Dr.", "Dra."].map((one) => (
                     <option key={one} value={one}>
                       {one}
                     </option>
@@ -346,6 +347,7 @@ export function CustomerDialog(props: {
                 </select>
               )}
             </Field>
+            )}
             <Field label="First name" error={action.at("firstName") ?? action.at("name")}>
               {(field) => <input {...field} className={INPUT} value={firstName} onChange={(event) => setFirstName(event.target.value)} />}
             </Field>
