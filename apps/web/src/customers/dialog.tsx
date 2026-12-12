@@ -1,6 +1,7 @@
 // Adding or changing a customer. While a name or number is typed it asks the API whether this
 // is someone already on file, so the same hospital or patient isn't added twice.
 
+import { DIVISION_BUYERS, divisionOf } from "@2mg/api/divisions";
 import { formatPhone } from "@2mg/api/phone";
 import type {
   CustomerCan,
@@ -16,6 +17,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
@@ -61,6 +63,8 @@ export function CustomerDialog(props: {
   name?: string;
   /** Changing this customer instead of adding one. */
   detail?: CustomerDetail;
+  /** The Division the customer is added for (the order form's picked one); else the seller's own. */
+  division?: string | null;
   onClose: () => void;
   onSaved?: (id: number, name: string) => void;
   /** Picking a customer already on file (the order form): "Use this one" instead of Open. */
@@ -69,7 +73,20 @@ export function CustomerDialog(props: {
   const queries = useQueryClient();
   const action = useAction();
   const now = props.detail?.customer;
-  const [kind, setKind] = useState<CustomerKind>(now?.kind ?? props.kind ?? "hospital");
+  // Only the kinds the Division sells to (12 Dec, the developer: "adding a customer is based on the
+  // user's Division"): RX Business adds patients and doctors, B2B drugstores and distributors. A
+  // seller's own Division(s) unless one is given; Management, the CEO and the Admin add any kind.
+  const me = useMe().data;
+  const ownDivisions = props.division
+    ? [props.division]
+    : me && !["management", "admin", "ceo"].includes(me.role)
+      ? (me.divisions ?? (me.channel?.division ? [me.channel.division] : [])).map(divisionOf).filter((one): one is string => Boolean(one))
+      : [];
+  const allowed = new Set(ownDivisions.flatMap((one) => DIVISION_BUYERS[one] ?? []));
+  const kinds = allowed.size ? props.kinds.filter((entry) => allowed.has(entry.key)) : props.kinds;
+  const [kind, setKind] = useState<CustomerKind>(
+    now?.kind ?? (props.kind && (props.onlyKind || kinds.some((entry) => entry.key === props.kind)) ? props.kind : (kinds[0]?.key ?? props.kind ?? "hospital")),
+  );
   const [name, setName] = useState(now?.name ?? props.name ?? "");
   const [phone, setPhone] = useState(now?.phone ?? "");
   const [email, setEmail] = useState(now?.email ?? "");
@@ -232,7 +249,7 @@ export function CustomerDialog(props: {
           <fieldset className="space-y-1.5">
             <legend className="text-xs font-semibold text-slate-600">Kind</legend>
             <div className="flex flex-wrap gap-1.5">
-              {props.kinds.map((entry) => (
+              {kinds.map((entry) => (
                 <button
                   key={entry.key}
                   type="button"

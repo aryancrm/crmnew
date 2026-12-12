@@ -3649,6 +3649,7 @@ export function OrderNew({
           kinds={customers.data.kinds}
           // A new customer starts as the Division's usual buyer (a hospital for HOS, a drugstore for B2B).
           kind={(divisionKinds?.[0] as CustomerKind | undefined) ?? undefined}
+          division={pickedDivision || null}
           name={findCustomer.trim()}
           onClose={() => setAdding(false)}
           onSaved={(id) => setCustomerId(id)}
