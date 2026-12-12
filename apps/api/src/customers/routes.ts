@@ -27,6 +27,7 @@ import {
   saveCustomerCredit,
   setWorksAt,
   toCollect,
+  completeCustomer,
 } from "./service";
 
 const text = (max: number) => z.string().trim().max(max, `Keep it under ${max} characters.`);
@@ -259,6 +260,24 @@ export function customerRoutes(
     allow(c.get("me"), CUSTOMER_ADD_ROLES, "change a customer");
     const input = await readBody(c, customerInput);
     await saveCustomer(db, c.get("me"), idParam(c), input as Parameters<typeof saveCustomer>[3]);
+    return c.json({ ok: true });
+  });
+
+  // What the order form fills on a customer's file (12 Dec): only what was missing.
+  app.post("/api/customers/:id/complete", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        tin: optional(40),
+        licenceOwner: optional(160),
+        licenceNo: optional(60),
+        ltoType: optional(60),
+        licenceIssued: optional(10),
+        licenceExpires: optional(10),
+        address: optional(300),
+      }),
+    );
+    await completeCustomer(db, c.get("me"), idParam(c), input);
     return c.json({ ok: true });
   });
 

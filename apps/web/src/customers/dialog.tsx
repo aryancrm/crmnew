@@ -107,7 +107,6 @@ export function CustomerDialog(props: {
   // Where the medicine goes, when it isn't the address (getmeds-system's Shipping address).
   const [sameDelivery, setSameDelivery] = useState(!now?.deliveryAddress);
   const [deliveryAddress, setDeliveryAddress] = useState(now?.deliveryAddress ?? "");
-  const [addressMissing, setAddressMissing] = useState(false);
   // A business's person to call (getmeds-system's contact person).
   const [contactName, setContactName] = useState(now?.contactName ?? "");
   const [contactRole, setContactRole] = useState(now?.contactRole ?? "");
@@ -132,8 +131,6 @@ export function CustomerDialog(props: {
   const [email, setEmail] = useState(now?.email ?? "");
   // Asked every time, as on a new enquiry: each step of their orders is emailed to them. "No
   // email" says they truly have none (a doctor who only texts, a small clinic).
-  const [noEmail, setNoEmail] = useState(false);
-  const [emailMissing, setEmailMissing] = useState(false);
   // The town and barangay picked from the PSA's list (30 Nov, places phase B); a town typed before
   // stays shown beside the picker until one is picked.
   const [place, setPlace] = useState<PickedPlace>({ town: now?.townCode ?? null, barangay: now?.barangayCode ?? null });
@@ -159,7 +156,6 @@ export function CustomerDialog(props: {
   const [licenceIssued, setLicenceIssued] = useState(now?.licenceIssued ?? "");
   const [files, setFiles] = useState<Partial<Record<CustomerPaperKind, File>>>({});
   // A distributor or drugstore may follow up its papers (the hub's "submit anyway").
-  const [followUp, setFollowUp] = useState(false);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [note, setNote] = useState(now?.note ?? "");
   const [areaId, setAreaId] = useState(String(now?.areaId ?? ""));
@@ -187,11 +183,9 @@ export function CustomerDialog(props: {
     : [];
   // From the field a hospital is added whole (the hub's "Hospital Creation Restricted"); a
   // distributor or drugstore with something missing goes on once its follow-up is promised.
-  const blocked =
-    !now &&
-    !props.can.manage &&
-    lacking.length > 0 &&
-    (kind === "hospital" || !followUp);
+  const blocked = false;
+  // A business's licence and papers, folded when adding: they are asked on its first order.
+  const [papersOpen, setPapersOpen] = useState(false);
   // The name is checked only once it is whole (12 Dec, the developer): a person's first and last
   // name, a business's name of 5 letters or more. "Dr. A" alone no longer lists every doctor.
   const nameWhole = person
@@ -219,15 +213,9 @@ export function CustomerDialog(props: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!email.trim() && !noEmail) {
-      setEmailMissing(true);
-      return;
-    }
-    // Getmeds-system asked every new customer's street address: Dispatch delivers to it.
-    if (!now && !address.trim()) {
-      setAddressMissing(true);
-      return;
-    }
+    // Only the type, the name and the phone are needed to add a customer (12 Dec, the developer):
+    // what the order needs (the address, a business's licence and papers) is asked on its order and
+    // goes onto this same file.
     let saved = now?.id;
     const done = await action.run(async () => {
       const body = {
@@ -494,38 +482,18 @@ export function CustomerDialog(props: {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Field
               label="Email"
-              error={
-                emailMissing
-                  ? "Type their email, or tick “No email”: each step of their orders is emailed to them."
-                  : action.at("email")
-              }
+              error={action.at("email")}
             >
               {(field) => (
                 <input
                   {...field}
                   className={INPUT}
                   type="email"
-                  disabled={noEmail}
                   value={email}
-                  onChange={(event) => {
-                    setEmailMissing(false);
-                    setEmail(event.target.value);
-                  }}
+                  onChange={(event) => setEmail(event.target.value)}
                 />
               )}
             </Field>
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-              <input
-                type="checkbox"
-                checked={noEmail}
-                onChange={(event) => {
-                  setNoEmail(event.target.checked);
-                  setEmailMissing(false);
-                  if (event.target.checked) setEmail("");
-                }}
-              />
-              No email
-            </label>
           </div>
         </div>
         <PlacePicker
@@ -535,16 +503,13 @@ export function CustomerDialog(props: {
           townError={action.at("townCode") ?? action.at("city")}
           barangayError={action.at("barangayCode")}
         />
-        <Field label="Street address (house, street, building)" error={addressMissing ? "Type the street address: Dispatch delivers to it." : action.at("address")}>
+        <Field label="Street address (house, street, building)" error={action.at("address")}>
           {(field) => (
             <input
               {...field}
               className={INPUT}
               value={address}
-              onChange={(event) => {
-                setAddress(event.target.value);
-                setAddressMissing(false);
-              }}
+              onChange={(event) => setAddress(event.target.value)}
             />
           )}
         </Field>
@@ -596,15 +561,23 @@ export function CustomerDialog(props: {
             </Field>
           </div>
         )}
-        {licensed && (
+        {licensed && !now && !papersOpen && (
+          <button
+            type="button"
+            onClick={() => setPapersOpen(true)}
+            className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-xs"
+          >
+            <span className="font-semibold text-slate-700">Licence and papers</span>
+            <span className="text-slate-500">Optional now · asked on their first order · add now</span>
+          </button>
+        )}
+        {licensed && (now || papersOpen) && (
           // The hub's new-customer form for a business: its licence to operate and three papers.
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
               <Paperclip className="size-4 text-brand" aria-hidden="true" /> Licence and papers
               <span className="font-normal text-slate-500">
-                {kind === "hospital"
-                  ? "· all needed for a hospital"
-                  : "· Management checks what is missing"}
+                {now ? "· Management checks what is missing" : "· what isn't here now is asked on their first order"}
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -720,32 +693,9 @@ export function CustomerDialog(props: {
               })}
             </ul>
             {lacking.length > 0 && !now && (
-              <Notice
-                icon={kind === "hospital" && !props.can.manage ? TriangleAlert : FileCheck2}
-                title={
-                  kind === "hospital" && !props.can.manage ? (
-                    "A hospital can't be added yet."
-                  ) : (
-                    <>Missing: {lacking.join(", ")}.</>
-                  )
-                }
-              >
-                {kind === "hospital" && !props.can.manage ? (
-                  <>Missing: {lacking.join(", ")}.</>
-                ) : props.can.manage ? (
-                  "Add them when you have them."
-                ) : null}
-                {kind !== "hospital" && !props.can.manage && (
-                  <label className="mt-1.5 flex items-center gap-2 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={followUp}
-                      onChange={(event) => setFollowUp(event.target.checked)}
-                    />
-                    I'll follow up on the missing ones: add it anyway (Management reviews it)
-                  </label>
-                )}
-              </Notice>
+              <span className="text-xs text-slate-500">
+                Still missing: {lacking.join(", ")}. The order form asks for them on their first order.
+              </span>
             )}
           </div>
         )}

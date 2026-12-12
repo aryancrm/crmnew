@@ -1083,29 +1083,8 @@ export async function addCustomer(
           "name",
         );
     }
-    // The hub's "Hospital Creation Restricted": from the field a hospital comes with its licence
-    // whole (its papers follow on the same screen); Management adds one and completes it later.
-    if (input.kind === "hospital" && !can.manage && !options.prospect) {
-      const lacking = missingOf(
-        {
-          kind: "hospital",
-          tin: clean(input.tin),
-          licenceOwner: clean(input.licenceOwner),
-          licenceNo: clean(input.licenceNo),
-          ltoType: clean(input.ltoType),
-          licenceIssued: clean(input.licenceIssued),
-          licenceExpires: clean(input.licenceExpires),
-        },
-        [...BUSINESS_PAPER_KINDS],
-      );
-      if (lacking.length)
-        throw new Refusal(
-          400,
-          "invalid",
-          `A hospital is added with its ${lacking.join(", ")}.`,
-          lacking[0] === "TIN" ? "tin" : "licenceNo",
-        );
-    }
+    // A customer is added with what is known (12 Dec, the developer): its licence and papers are
+    // asked on its first order (completeCustomer, placeOrder), never typed twice.
     const worksAt = input.kind === "doctor" ? await hospitalOrNull(tx, input.worksAt) : null;
     const areaId =
       can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city, picked?.town.code ?? null);
@@ -1227,6 +1206,52 @@ export async function saveCustomer(
     // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map): the
     // map's HQ stands over one picked by hand.
     await followMap(tx, me.id, { customerId: id, why: "town" });
+  });
+}
+
+/**
+ * Fills what a customer's file still lacks, from the order form (12 Dec, the developer: "the
+ * customer is one record with two ways to fill it", its own form or an order). Only what is sent
+ * and not blank is written; nothing already on file is wiped.
+ */
+export async function completeCustomer(
+  db: Database,
+  me: Me,
+  id: number,
+  input: {
+    tin?: string | null;
+    licenceOwner?: string | null;
+    licenceNo?: string | null;
+    ltoType?: string | null;
+    licenceIssued?: string | null;
+    licenceExpires?: string | null;
+    address?: string | null;
+  },
+): Promise<void> {
+  allow(me, CUSTOMER_ADD_ROLES, "add a customer's papers");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  for (const key of ["licenceIssued", "licenceExpires"] as const) {
+    const value = clean(input[key]);
+    if (value && !day.test(value)) throw new Refusal(400, "invalid", "Pick a day.", key);
+  }
+  await db.transaction(async (tx) => {
+    const [now] = await rows<{ id: number }>(
+      tx,
+      sql`${team(me)} select c.id from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
+    );
+    if (!now) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+    await tx.execute(
+      sql`update customer set
+            tin = coalesce(${clean(input.tin)}::text, tin),
+            licence_owner = coalesce(${clean(input.licenceOwner)}::text, licence_owner),
+            licence_no = coalesce(${clean(input.licenceNo)}::text, licence_no),
+            lto_type = coalesce(${clean(input.ltoType)}::text, lto_type),
+            licence_issued = coalesce(${clean(input.licenceIssued)}::date, licence_issued),
+            licence_expires = coalesce(${clean(input.licenceExpires)}::date, licence_expires),
+            address = coalesce(nullif(address, ''), ${clean(input.address)}::text)
+          where id = ${id}`,
+    );
   });
 }
 

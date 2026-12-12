@@ -100,7 +100,7 @@ import { NO_PROOF_REASONS } from "../finance/no-proof";
 import { MedicineRequestDialog } from "../inventory/requests";
 import { initials } from "../look";
 import { OrderChecksBox } from "./parts";
-import { PAPER_ACCEPT, uploadPaper } from "../photo";
+import { PAPER_ACCEPT, smaller, uploadPaper } from "../photo";
 import { termSteps } from "./term-preview";
 import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
@@ -465,6 +465,20 @@ export function OrderNew({
     enabled: Boolean(customerId),
   });
   const picked = customer.data?.customer;
+  // What the customer's file still lacks for an order (12 Dec, the developer: the customer is added
+  // with what is known; its order asks for the rest and puts it on the same file, never twice).
+  const [fill, setFill] = useState<Record<FillKey, string>>(EMPTY_FILL);
+  const [fillPapers, setFillPapers] = useState<Partial<Record<FillPaper, File>>>({});
+  useEffect(() => {
+    setFill(EMPTY_FILL);
+    setFillPapers({});
+  }, [customerId]);
+  const lacks = (customer.data?.missing ?? [])
+    .map((label) => FILLS.find((one) => one.label === label))
+    .filter((one): one is (typeof FILLS)[number] => Boolean(one));
+  const stillLacks = lacks.filter((one) =>
+    one.paper ? !fillPapers[one.key as FillPaper] : !fill[one.key as FillKey]?.trim(),
+  );
   // What a new order for this customer starts with (29 Nov, the walk's flow ideas): their last order's
   // payment terms, source and doctor, and this seller's own usual terms at the top of the list.
   const usual = useQuery({
@@ -1457,6 +1471,7 @@ export function OrderNew({
     ? []
     : [
         ...(customerId ? [] : ["Customer"]),
+        ...(fixId ? [] : stillLacks.map((one) => `Customer's ${one.label}`)),
         ...(pickedDivision ? [] : ["Division"]),
         ...(orderType ? [] : ["Order type"]),
         // A patient's own order is one of the patient types (19 Nov).
@@ -1606,6 +1621,20 @@ export function OrderNew({
       stockReason: shortLines.length ? stockReason.trim() || null : null,
     };
     const done = await action.run(async () => {
+      // What the customer lacked goes onto their file first: the order then finds it there.
+      if (!fixId && customerId && (lacks.length || (!picked?.address && address.trim()))) {
+        const typed: Record<string, string> = Object.fromEntries(Object.entries(fill).filter(([, value]) => value.trim()));
+        // A customer added without a street address gets the order's delivery address as theirs.
+        if (!picked?.address && address.trim()) typed.address = address.trim();
+        if (Object.keys(typed).length) await api(`/api/customers/${customerId}/complete`, { body: typed });
+        for (const [kind, file] of Object.entries(fillPapers) as [FillPaper, File][]) {
+          const form = new FormData();
+          form.set("kind", kind);
+          form.set("file", await smaller(file));
+          await api(`/api/customers/${customerId}/papers`, { body: form });
+        }
+        await queries.invalidateQueries({ queryKey: ["customers", "one", customerId] });
+      }
       if (fixId) {
         await api(`/api/orders/${fixId}/${management ? "change" : "revise"}`, {
           body: { ...body, answer },
@@ -3186,6 +3215,9 @@ export function OrderNew({
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
       <Part number={4} title="Documents">
+        {!fixId && !management && lacks.length > 0 && (
+          <CustomerFill lacks={lacks} fill={fill} onFill={setFill} papers={fillPapers} onPaper={setFillPapers} />
+        )}
         {/* For one patient through a hospital or a doctor: a patient's type for that customer
             (19 Nov), so only the patient's name is asked. */}
         {patientOrder && (
@@ -3872,6 +3904,117 @@ function DoctorHqPick({ hqs, picked, onPick }: { hqs: DoctorHq[]; picked: number
  *  typed), and its last line adds what was typed as a new customer. The new-customer window opens
  *  with the name filled in and shows anyone already on file with a name close to it, so a typo
  *  isn't added twice. Arrows move, Enter picks, Esc closes. */
+type FillKey = "tin" | "licenceOwner" | "licenceNo" | "ltoType" | "licenceIssued" | "licenceExpires";
+type FillPaper = "bir_2303" | "lto_permit" | "business_permit";
+const EMPTY_FILL: Record<FillKey, string> = {
+  tin: "",
+  licenceOwner: "",
+  licenceNo: "",
+  ltoType: "",
+  licenceIssued: "",
+  licenceExpires: "",
+};
+/** The customer's file's missing words (customers/service.ts missingOf), and what fills each. */
+const FILLS = [
+  { label: "TIN", key: "tin", paper: false },
+  { label: "licence owner", key: "licenceOwner", paper: false },
+  { label: "LTO number", key: "licenceNo", paper: false },
+  { label: "LTO type", key: "ltoType", paper: false },
+  { label: "licence issue date", key: "licenceIssued", paper: false, date: true },
+  { label: "licence expiry", key: "licenceExpires", paper: false, date: true },
+  { label: "BIR 2303", key: "bir_2303", paper: true },
+  { label: "LTO permit", key: "lto_permit", paper: true },
+  { label: "Business permit", key: "business_permit", paper: true },
+] as const;
+const LTO_TYPES = [
+  "Hospital",
+  "Drugstore",
+  "Drug Wholesaler",
+  "Drug Distributor-Wholesaler",
+  "Drug Importer/Wholesaler",
+  "Drug Importer/Exporter/Wholesaler",
+  "Drug Importer",
+  "Medical Device Distributor-Wholesaler",
+];
+
+/** The customer's licence and papers still missing, asked on the order and kept on their file. */
+function CustomerFill(props: {
+  lacks: (typeof FILLS)[number][];
+  fill: Record<FillKey, string>;
+  onFill: (next: Record<FillKey, string>) => void;
+  papers: Partial<Record<FillPaper, File>>;
+  onPaper: (next: Partial<Record<FillPaper, File>>) => void;
+}) {
+  const typed = props.lacks.filter((one) => !one.paper);
+  const files = props.lacks.filter((one) => one.paper);
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-slate-300 px-4 py-3">
+      <div className="text-[13px] font-semibold text-slate-900">
+        The customer's licence and papers
+        <span className="font-normal text-slate-500"> · not on their file yet: they are kept there for their next orders</span>
+      </div>
+      {typed.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {typed.map((one) => (
+            <label key={one.key} className="flex flex-col gap-1">
+              <Label text={one.label.charAt(0).toUpperCase() + one.label.slice(1)} needed />
+              {one.key === "ltoType" ? (
+                <select
+                  value={props.fill.ltoType}
+                  onChange={(event) => props.onFill({ ...props.fill, ltoType: event.target.value })}
+                  className={SELECT}
+                >
+                  <option value="">-- Pick --</option>
+                  {LTO_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type={"date" in one ? "date" : "text"}
+                  value={props.fill[one.key as FillKey]}
+                  onChange={(event) => props.onFill({ ...props.fill, [one.key]: event.target.value })}
+                  className={FIELD}
+                />
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+      {files.length > 0 && (
+        <ul className="flex flex-col divide-y divide-slate-100">
+          {files.map((one) => {
+            const file = props.papers[one.key as FillPaper];
+            return (
+              <li key={one.key} className="flex items-center justify-between gap-3 py-2 text-[13px]">
+                <span className="text-slate-900">
+                  {one.label}
+                  {file && <span className="text-slate-500"> · {file.name}</span>}
+                </span>
+                <label className="cursor-pointer text-xs font-semibold text-slate-900 underline-offset-2 hover:underline">
+                  {file ? "Change" : "Attach"}
+                  <input
+                    type="file"
+                    accept={PAPER_ACCEPT}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const chosen = event.target.files?.[0];
+                      if (chosen) props.onPaper({ ...props.papers, [one.key]: chosen });
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** What the payment term means for this order (12 Dec): each payment, how much and by when. */
 function TermPreview(props: { term: string; total: number; delivery: string; empty: boolean }) {
   const steps = termSteps(props.term, props.total, props.delivery, (day) => dayLabel(day));
