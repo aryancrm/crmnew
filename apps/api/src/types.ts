@@ -1514,6 +1514,12 @@ export type OrderUsual = {
     type: OrderType | null;
     /** The doctor named on it (who sent the patient, on a referral). */
     doctor: { id: number; name: string } | null;
+    /** Its paid medicines (no free or bundle lines), for "Repeat their last order" (12 Dec). */
+    items: { medicineId: number; qty: number; priceKind: string; name: string }[];
+    deliveryAddress: string | null;
+    receiver: string | null;
+    receiverPhone: string | null;
+    note: string | null;
   } | null;
   myTerms: string[];
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·

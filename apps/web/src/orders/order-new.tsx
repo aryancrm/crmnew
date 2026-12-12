@@ -1038,6 +1038,48 @@ export function OrderNew({
     setFilledFrom(last && what.length ? { code: last.code, on: last.placedOn, what } : null);
   }, [picked?.id, usual.data, usual.isFetching]);
 
+  // On picking a customer (12 Dec, the developer): what they still owe is said before anything
+  // else, and someone who ordered before may have their last order filled in whole (its medicines,
+  // address, receiver and the rest) or start a new one.
+  const [asking, setAsking] = useState<number | null>(null);
+  const askedFor = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once each customer's last order is read
+  useEffect(() => {
+    if (fixId || management || quotationId || !picked || !usual.data || usual.isFetching) return;
+    if (askedFor.current === picked.id) return;
+    askedFor.current = picked.id;
+    const repeatable = Boolean(usual.data.last?.items.length) && lines.length === 0;
+    if (picked.owed > 0 || repeatable) setAsking(picked.id);
+  }, [picked?.id, usual.data, usual.isFetching]);
+  function repeatLast() {
+    const last = usual.data?.last;
+    if (!last) return;
+    setLines(
+      last.items.flatMap((item, at) => {
+        const row = byId.get(item.medicineId);
+        if (!row) return [];
+        const kinds = pricesOf(row).map((price) => price.kind);
+        return [
+          {
+            key: at + 1,
+            medicineId: row.id,
+            priceKind: kinds.includes(item.priceKind) ? item.priceKind : (kinds[0] ?? ""),
+            qty: item.qty,
+            lower: false,
+            given: "",
+            reason: "",
+            beforeBuyer: false,
+          },
+        ];
+      }),
+    );
+    if (last.deliveryAddress) setAddress(last.deliveryAddress);
+    if (last.receiver) setReceiver(last.receiver);
+    if (last.receiverPhone) setReceiverPhone(last.receiverPhone);
+    if (last.note) setNote(last.note);
+    if (last.type) setOrderType(last.type as OrderTypeKey);
+  }
+
   // A Senior / PWD order for someone whose ID is on an earlier order: it comes filled in (4 Dec, the
   // team's feedback), the law's price on the lines as when Senior or PWD is pressed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the type and their ID are known
@@ -2344,50 +2386,6 @@ export function OrderNew({
           />
         )}
         {action.at("items") && <div className="text-xs text-rose-700">{action.at("items")}</div>}
-        {/* The medicine search first (12 Dec, the developer), then the lines as an invoice, as ovio's
-            quotation sets them out: the columns named once, one ruled row per medicine. */}
-        <MedicineFinder
-          id="order-medicine"
-          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
-          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
-          catalogue={{ ...catalogue.data, rows: medicines }}
-          taken={lines.map((line) => line.medicineId)}
-          takenWhy="Already on the order"
-          onPick={addMedicine}
-          missing={(text) => (
-            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
-            <span className="flex items-center justify-between gap-3">
-              <span>"{text}" isn't in our list.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setFindMedicine(text);
-                  setAskingMedicine(true);
-                }}
-                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
-              >
-                Ask Inventory for it
-              </button>
-            </span>
-          )}
-        />
-        {/* Finance's bundles for this Division (12 Dec, as ovio has them): one press adds the set. */}
-        {bundlesHere.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[12px] font-semibold text-slate-600">Bundles for {pickedDivision || "this order"}:</span>
-            {bundlesHere.map((bundle) => (
-              <button
-                key={bundle.id}
-                type="button"
-                onClick={() => addBundle(bundle)}
-                title={bundle.items.map((item) => `${item.qty} × ${byId.get(item.medicineId)?.name ?? "a medicine"}`).join(", ")}
-                className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-800 hover:border-slate-500"
-              >
-                + {bundle.name} · {peso(bundle.price)}
-              </button>
-            ))}
-          </div>
-        )}
         <div>
         <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
           <span>Medicine</span>
@@ -2398,7 +2396,7 @@ export function OrderNew({
         </div>
         <ul className="divide-y divide-slate-200 border-b border-slate-200">
         {lines.length === 0 && (
-          <li className="py-4 text-[13px] text-slate-500">No medicines yet. Find one above to add it.</li>
+          <li className="py-4 text-[13px] text-slate-500">No medicines yet. Find one below to add it.</li>
         )}
         {lines.map((line, index) => {
           const row = byId.get(line.medicineId);
@@ -2693,6 +2691,50 @@ export function OrderNew({
           );
         })}
         </ul>
+        {/* The lines as an invoice, as ovio's quotation sets them out, and the search under them, so
+            each medicine found is added at the foot of the list (12 Dec, the developer). */}
+        <MedicineFinder
+          id="order-medicine"
+          buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
+          division={divisionKinds ? { name: pickedDivision, kinds: divisionKinds } : null}
+          catalogue={{ ...catalogue.data, rows: medicines }}
+          taken={lines.map((line) => line.medicineId)}
+          takenWhy="Already on the order"
+          onPick={addMedicine}
+          missing={(text) => (
+            // Not in our list: ask Inventory for it, so it can be bought in (the order waits).
+            <span className="flex items-center justify-between gap-3">
+              <span>"{text}" isn't in our list.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFindMedicine(text);
+                  setAskingMedicine(true);
+                }}
+                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
+              >
+                Ask Inventory for it
+              </button>
+            </span>
+          )}
+        />
+        {/* Finance's bundles for this Division (12 Dec, as ovio has them): one press adds the set. */}
+        {bundlesHere.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-semibold text-slate-600">Bundles for {pickedDivision || "this order"}:</span>
+            {bundlesHere.map((bundle) => (
+              <button
+                key={bundle.id}
+                type="button"
+                onClick={() => addBundle(bundle)}
+                title={bundle.items.map((item) => `${item.qty} × ${byId.get(item.medicineId)?.name ?? "a medicine"}`).join(", ")}
+                className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-800 hover:border-slate-500"
+              >
+                + {bundle.name} · {peso(bundle.price)}
+              </button>
+            ))}
+          </div>
+        )}
         </div>
         {/* "Next refill" (Aryan, 29 Nov: "in the Online desk the refill was asked right when making
             the order; keep it manual in the MedRep's order too"): the case's own question, in its
@@ -3522,6 +3564,78 @@ export function OrderNew({
       )}
       </div>
 
+      {asking !== null && picked && asking === picked.id && (
+        <Dialog title={picked.name} sub={usual.data?.last ? `Ordered before · last ${usual.data.last.code}, ${dayLabel(usual.data.last.placedOn)}` : undefined} onClose={() => setAsking(null)} small>
+          <div className="flex flex-col gap-3 text-[13px] text-slate-800">
+            {picked.owed > 0 && (
+              <div className="rounded-lg border border-slate-900 px-3 py-2">
+                <div className="font-semibold text-slate-900">They have unpaid orders: {peso(picked.owed)} owed</div>
+                {picked.overdue > 0 && (
+                  <div>
+                    {peso(picked.overdue)} past due, the oldest {picked.overdueDays} {picked.overdueDays === 1 ? "day" : "days"} late.
+                  </div>
+                )}
+                <div className="text-slate-600">Management sees it before approving: collect first if you can.</div>
+              </div>
+            )}
+            {usual.data?.last && usual.data.last.items.length > 0 && lines.length === 0 && (
+              <div>
+                <div className="font-semibold text-slate-900">Same as their last order?</div>
+                <ul className="mt-1 text-slate-600">
+                  {usual.data.last.items.slice(0, 5).map((item) => (
+                    <li key={item.medicineId}>
+                      {item.name} × {count(item.qty)}
+                    </li>
+                  ))}
+                  {usual.data.last.items.length > 5 && <li>and {usual.data.last.items.length - 5} more</li>}
+                </ul>
+                <div className="mt-1 text-slate-500">Its medicines, address, receiver and terms are filled in; change anything after.</div>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAsking(null);
+                  setCustomerId(null);
+                }}
+                className="rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Pick another customer
+              </button>
+              {usual.data?.last && usual.data.last.items.length > 0 && lines.length === 0 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAsking(null)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50"
+                  >
+                    New order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      repeatLast();
+                      setAsking(null);
+                    }}
+                    className="rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-700"
+                  >
+                    Repeat last order
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAsking(null)}
+                  className="rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-700"
+                >
+                  Go on with the order
+                </button>
+              )}
+            </div>
+          </div>
+        </Dialog>
+      )}
       {confirming && (
         // The hub's Confirm window: what goes, before it goes. A medicine short on the shelf asks
         // "why are you proceeding?" (Management and Dispatch read the answer).
@@ -3536,6 +3650,9 @@ export function OrderNew({
               {(
                 [
                   ["Customer", picked ? `${picked.name}${kindLabel ? ` · ${kindLabel}` : ""}` : ""],
+                  ...(picked && picked.owed > 0
+                    ? ([["Unpaid", `${peso(picked.owed)} owed${picked.overdue > 0 ? `, ${peso(picked.overdue)} past due` : ""}`]] as const)
+                    : []),
                   ["Division", [pickedDivision, pickedSubDivision].filter(Boolean).join(" · ")],
                   ["Pays", paymentTerm || terms],
                   // In the form's own words (29 Nov, the walk: the form said "Doctor referral", the

@@ -116,6 +116,8 @@ export function PhoneInput({
   const read = value ? readPhone(value, start.code) : { country: start, digits: "" };
   return (
     <div className="flex min-w-0 gap-1.5">
+      {/* Each in a box of its own width: a field class that says "full width" can't squeeze the number out. */}
+      <div className="w-[6.75rem] shrink-0">
       <select
         aria-label="Country"
         value={read.country.code}
@@ -124,7 +126,7 @@ export function PhoneInput({
           const next = COUNTRIES.find((one) => one.code === event.target.value) ?? PH;
           onValue(writePhone(next, read.digits));
         }}
-        className={`${selectClassName || className} w-[6.5rem] shrink-0`}
+        className={`${selectClassName || className} w-full`}
         title={read.country.name}
       >
         {COUNTRIES.map((one) => (
@@ -133,6 +135,8 @@ export function PhoneInput({
           </option>
         ))}
       </select>
+      </div>
+      <div className="min-w-0 flex-1">
       <input
         {...more}
         type="tel"
@@ -151,8 +155,9 @@ export function PhoneInput({
           if (read.country.code === "PH") typed = typed.replace(/^\s*63(?=9\d{9})/, "");
           onValue(writePhone(read.country, typed));
         }}
-        className={`${className} min-w-0 flex-1 font-mono`}
+        className={`${className} w-full font-mono`}
       />
+      </div>
     </div>
   );
 }

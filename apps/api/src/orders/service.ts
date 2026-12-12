@@ -2547,9 +2547,15 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         type: OrderType | null;
         doctorId: number | null;
         doctorName: string | null;
+        id: number;
+        deliveryAddress: string | null;
+        receiver: string | null;
+        receiverPhone: string | null;
+        note: string | null;
       }>(
         db,
-        sql`${team(me)} select o.code, to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
+        sql`${team(me)} select o.id::int as id, o.delivery_address as "deliveryAddress", o.receiver,
+            o.receiver_phone as "receiverPhone", o.note, o.code, to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
             o.payment_term as "paymentTerm", o.payment_terms as terms, o.source, o.order_type as type,
             d.id::int as "doctorId", d.name as "doctorName"
           from sales_order o left join customer d on d.id = o.doctor_id and d.kind = 'doctor' and d.active
@@ -2584,9 +2590,25 @@ export async function orderUsual(db: Database, me: Me, customerId: number | null
         () => null,
       )
     : null;
+  // Its medicines, for "Repeat their last order" (12 Dec, the developer): the paid lines, as many
+  // pieces and the same kind of price; a free line comes again by its promo, not copied.
+  const items = last
+    ? await rows<{ medicineId: number; qty: number; priceKind: string; name: string }>(
+        db,
+        sql`select i.medicine_id::int as "medicineId", i.qty, i.price_kind as "priceKind", m.name
+          from order_item i join medicine m on m.id = i.medicine_id
+          where i.order_id = ${last.id} and not i.free and i.bundle_id is null and m.active
+          order by i.id`,
+      )
+    : [];
   return {
     last: last
       ? {
+          items,
+          deliveryAddress: last.deliveryAddress,
+          receiver: last.receiver,
+          receiverPhone: last.receiverPhone,
+          note: last.note,
           code: last.code,
           placedOn: last.placedOn,
           paymentTerm: last.paymentTerm,
