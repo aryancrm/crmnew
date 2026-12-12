@@ -532,6 +532,12 @@ export function OrderNew({
   const [confirming, setConfirming] = useState(false);
   // The "Hand to PAP" window (a guarantee-letter patient, 22 Nov).
   const [handing, setHanding] = useState(false);
+  // A guarantee-letter patient handed to PAP comes with the whole form and the letter's details
+  // (12 Dec, the developer): its agency, number, date and amount, the cash they add, pick up or deliver.
+  const [glAgency, setGlAgency] = useState("");
+  const [glDate, setGlDate] = useState("");
+  const [cashAdded, setCashAdded] = useState("");
+  const [fulfilment, setFulfilment] = useState<"" | "pickup" | "deliver">("");
   const [stockReason, setStockReason] = useState("");
   const [invoiceFrom, setInvoiceFrom] = useState<InvoiceFrom>("2mg");
   const [doctor, setDoctor] = useState<{ id: number; name: string } | null>(null);
@@ -1100,8 +1106,8 @@ export function OrderNew({
     // doctor the page named, when it named one).
     if (!usual.isFetched && !usual.isError) return;
     if (doctorParam && !askedDoctor.isFetched && !askedDoctor.isError) return;
+    // The whole form is filled first now (12 Dec): the window opens on "Hand to PAP".
     papAsked.current = false;
-    setHanding(true);
   }, [picked, orderType, me, fix, management, usual.isFetched, usual.isError, doctorParam, askedDoctor.isFetched, askedDoctor.isError]);
 
   // "Date needed" starts on the next delivery day (29 Nov, the walk's flow ideas); changed as before.
@@ -1509,10 +1515,31 @@ export function OrderNew({
   );
   const shown = (key: string) => !verdict.hidden.has(key);
   const asked = (key: string) => verdict.required.has(key);
+  const papPatient =
+    me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me) && picked?.kind === "patient";
+  // PAP is a process one person looks after (Aryan, 22 Nov): a guarantee-letter patient from any
+  // channel is handed to PAP, who gets the quotations and the letter; the sale stays the seller's.
+  const handsToPap =
+    orderType === "gl" &&
+    !fixId &&
+    !management &&
+    !papPatient &&
+    // A company without PAP (our control panel's switch): its sellers place the letter's order themselves.
+    hasPap(me) &&
+    Boolean(me && ["medrep", "team_lead", "manager", "online"].includes(me.role) && me.channel?.code !== "PAP");
   const builtIn: string[] = management
     ? []
     : [
         ...(customerId ? [] : ["Customer"]),
+        ...(handsToPap
+          ? [
+              ...(glAgency ? [] : ["Agency"]),
+              ...(glNumber.trim() ? [] : ["GL #"]),
+              ...(glDate ? [] : ["GL date"]),
+              ...(glAmount.trim() && Number.isFinite(centavos(glAmount)) ? [] : ["GL amount"]),
+              ...(fulfilment ? [] : ["Pick up or deliver"]),
+            ]
+          : []),
         ...(fixId ? [] : stillLacks.map((one) => `Customer's ${one.label}`)),
         ...(pickedDivision ? [] : ["Division"]),
         ...(orderType ? [] : ["Order type"]),
@@ -1523,7 +1550,7 @@ export function OrderNew({
         ...(seniorOrder && !relief ? ["Senior citizen or PWD"] : []),
         ...(orderType === "po" && !customerPo.trim() ? ["Their PO number"] : []),
         // A guarantee letter's order: its programme and the letter itself (the hub's PAP rule).
-        ...(pap && !program ? ["Programme (DSWD, PCSO…)"] : []),
+        ...(pap && !handsToPap && !program ? ["Programme (DSWD, PCSO…)"] : []),
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
         // Only the town is no address a courier delivers to (1 Dec, the order walk: "City of Tarlac,
         // Tarlac" went to Dispatch with no street). An empty one is asked as the settings say.
@@ -1571,18 +1598,6 @@ export function OrderNew({
       ];
   // A PAP MedRep's patient is paid by a guarantee letter: that starts as a PAP case, where the
   // quotation, the application, the letter and the claim are tracked.
-  const papPatient =
-    me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me) && picked?.kind === "patient";
-  // PAP is a process one person looks after (Aryan, 22 Nov): a guarantee-letter patient from any
-  // channel is handed to PAP, who gets the quotations and the letter; the sale stays the seller's.
-  const handsToPap =
-    orderType === "gl" &&
-    !fixId &&
-    !management &&
-    !papPatient &&
-    // A company without PAP (our control panel's switch): its sellers place the letter's order themselves.
-    hasPap(me) &&
-    Boolean(me && ["medrep", "team_lead", "manager", "online"].includes(me.role) && me.channel?.code !== "PAP");
   function submit(event: FormEvent) {
     event.preventDefault();
     if (papPatient && !fixId) {
@@ -1590,7 +1605,7 @@ export function OrderNew({
       return;
     }
     if (handsToPap) {
-      setHanding(true);
+      if (!missing.length) setHanding(true);
       return;
     }
     if (missing.length) {
@@ -1749,15 +1764,46 @@ export function OrderNew({
       {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
           a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
-        <HandToPapDialog
-          name={picked?.name ?? ""}
-          phone={picked?.phone ?? ""}
-          city={picked?.city ?? ""}
-          address={picked?.address ?? ""}
-          doctor={doctor}
-          // An Rx CHC's guarantee-letter patient is a doctor's referral: it names the doctor (Codex's
-          // review, 28 Nov); the Online desk's patients are no doctor's (PLAN 32).
-          doctorWay={me?.role === "online" ? "none" : me?.role === "medrep" && me.channel?.code === "RX" ? "needed" : "optional"}
+        <HandToPapConfirm
+          rows={[
+            ["Patient", picked?.name ?? ""],
+            ["Agency", AGENCIES.find((one) => one.key === glAgency)?.label ?? ""],
+            ["GL #", glNumber],
+            ["GL date", glDate ? dayLabel(glDate) : ""],
+            ["GL amount", glAmount ? peso(centavos(glAmount)) : ""],
+            ["Cash added", cashAdded.trim() ? peso(centavos(cashAdded)) : "None"],
+            ["Pick up or deliver", fulfilment === "pickup" ? "Picks it up" : fulfilment === "deliver" ? `Delivered to ${address}` : ""],
+            ["Medicines", lines.map((line) => `${byId.get(line.medicineId)?.name ?? "A medicine"} × ${line.qty}`).join(", ")],
+            ...(doctor ? ([["Doctor", doctor.name]] as [string, string][]) : []),
+          ]}
+          payload={{
+            name: picked?.name ?? "",
+            phone: picked?.phone ?? null,
+            agency: glAgency,
+            city: picked?.city ?? null,
+            address: fulfilment === "deliver" ? address : (picked?.address ?? null),
+            doctorId: me?.role === "online" ? null : (doctor?.id ?? null),
+            customerId: customerId,
+            glNumber: glNumber.trim(),
+            glDate,
+            glAmount: centavos(glAmount),
+            cashAdded: cashAdded.trim() ? centavos(cashAdded) : null,
+            fulfilment: fulfilment || null,
+            items: lines.filter((line) => !line.free).map((line) => ({ medicineId: line.medicineId, qty: line.qty })),
+            handoff: {
+              orderType: glSenior ? "senior_pwd" : "patient",
+              relief: withRelief && relief ? relief : null,
+              division: pickedDivision || null,
+              deliveryAddress: fulfilment === "deliver" ? address : null,
+              receiver: fulfilment === "deliver" ? receiver : null,
+              receiverPhone: fulfilment === "deliver" ? receiverPhone : null,
+              expectedOn: expectedOn || null,
+              paymentTerm: paymentTerm || null,
+              source: source || null,
+              note: note || null,
+            },
+          }}
+          papers={papers}
           onClose={() => setHanding(false)}
           // The case opens in the form's place, so its Back goes where the form was opened from.
           onDone={(id) => navigate(`/leads/${id}`, { replace: true })}
@@ -1788,7 +1834,7 @@ export function OrderNew({
             {changing
               ? "Change the medicines or details before you approve it."
               : handsToPap
-                ? "A guarantee letter goes to PAP: hand the patient over below."
+                ? "A guarantee letter goes to PAP: fill the whole form and the letter's details, then hand it to PAP."
                 : visitId
                 ? "Placed at your visit: it joins the call. Management approves it, then Finance and Dispatch take it on."
                 : "Fill the five parts. Management approves it, then Finance and Dispatch take it on."}
@@ -2362,7 +2408,23 @@ export function OrderNew({
           </div>
         )}
       {/* The customer first, then the medicines at that customer's price (12 Dec, the developer). */}
-      {!handsToPap && (
+      {handsToPap && (
+        <PapHandoffFields
+          agency={glAgency}
+          onAgency={setGlAgency}
+          number={glNumber}
+          onNumber={setGlNumber}
+          date={glDate}
+          onDate={setGlDate}
+          amount={glAmount}
+          onAmount={setGlAmount}
+          cash={cashAdded}
+          onCash={setCashAdded}
+          fulfilment={fulfilment}
+          onFulfilment={setFulfilment}
+        />
+      )}
+      {(
       <>
       {/* 3 · Medicines: price from Inventory by the buyer's kind, VAT shown (the hub's third part) */}
       <Part
@@ -2801,7 +2863,8 @@ export function OrderNew({
       </Part>
       </>
       )}
-        {!handsToPap && (
+        {/* Handed to PAP: the delivery only when it is delivered, not picked up. */}
+        {(!handsToPap || fulfilment === "deliver") && (
         <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
           <SubHead icon={Truck}>Delivery</SubHead>
           <label className="flex flex-col gap-1 sm:col-span-2">
@@ -3244,15 +3307,7 @@ export function OrderNew({
       </Part>
 
 
-      {handsToPap && (
-        <HandOverCard
-          patient={picked?.kind === "patient" ? picked.name : null}
-          hq={shownHq}
-          onHand={() => setHanding(true)}
-        />
-      )}
-
-      {!handsToPap && (
+      {(
       <>
 
       {/* 4 · Documents: proof of payment or why not, the prescription, the customer's papers */}
@@ -3797,101 +3852,32 @@ export function OrderNew({
   );
 }
 
-/** The guarantee letter's one path for a seller (29 Nov, the walk: the whole order form stayed open
- *  with a second, greyed "Hand to PAP" at its foot, and asked the programme, the letter's number and
- *  amount, which are PAP's): who the patient is, what PAP does, and the one button. */
-function HandOverCard({ patient, hq, onHand }: { patient: string | null; hq: string; onHand: () => void }) {
-  return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-[13px] text-amber-950 shadow-2xs sm:p-5">
-      <div className="flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-amber-700 ring-1 ring-amber-200">
-          <FileCheck2 className="size-[18px]" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-ink">Hand the patient to PAP</h2>
-          <p className="mt-0.5">
-            A guarantee letter is PAP's work: PAP gets the quotations and the letter from the agency, then places the
-            order. The sale stays yours{hq ? ` (${hq})` : ""}.
-          </p>
-        </div>
-      </div>
-      <p className="rounded-xl bg-white/70 px-3 py-2 text-[12px] text-slate-700">
-        {patient ? (
-          <>
-            Patient: <b className="text-ink">{patient}</b>. Next: the agency, the doctor who sent them and what they need.
-          </>
-        ) : (
-          "Pick the patient above (or add them), or type their name in the next step."
-        )}
-      </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={onHand}
-          className="h-12 flex-1 rounded-2xl bg-brand px-5 text-base font-semibold text-white shadow-sm hover:bg-brand-dark sm:flex-none"
-        >
-          Hand to PAP
-        </button>
-        <Link to="/pap" className="text-[13px] font-semibold text-amber-900 hover:underline">
-          My patients with PAP
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-/** A seller's guarantee-letter patient goes to PAP: who, which agency, what they need. PAP sends
- *  the three quotations and gets the letter; the order it places counts for the seller. */
-function HandToPapDialog({
-  name: firstName,
-  phone: firstPhone,
-  city,
-  address,
-  doctor: firstDoctor,
-  doctorWay,
-  onClose,
-  onDone,
-}: {
-  name: string;
-  phone: string;
-  city: string;
-  address: string;
-  doctor: { id: number; name: string } | null;
-  doctorWay: "needed" | "optional" | "none";
-  onClose: () => void;
-  onDone: (id: number) => void;
+/** The letter's own details, asked before a guarantee-letter patient is handed to PAP (12 Dec). */
+function PapHandoffFields(props: {
+  agency: string;
+  onAgency: (value: string) => void;
+  number: string;
+  onNumber: (value: string) => void;
+  date: string;
+  onDate: (value: string) => void;
+  amount: string;
+  onAmount: (value: string) => void;
+  cash: string;
+  onCash: (value: string) => void;
+  fulfilment: "" | "pickup" | "deliver";
+  onFulfilment: (value: "pickup" | "deliver") => void;
 }) {
-  const action = useAction();
-  const [name, setName] = useState(firstName);
-  const [phone, setPhone] = useState(firstPhone);
-  const [agency, setAgency] = useState("");
-  const [request, setRequest] = useState("");
-  // The doctor who sent the patient: their order names them (Codex's review, 28 Nov).
-  const [doctor, setDoctor] = useState(firstDoctor);
-  const [findDoctor, setFindDoctor] = useState("");
-  const doctors = useQuery({
-    queryKey: ["customers", "doctors", findDoctor.trim()],
-    queryFn: () => api<CustomerList>(`/api/customers?kind=doctor&q=${encodeURIComponent(findDoctor.trim())}`),
-    enabled: doctorWay !== "none" && !doctor && findDoctor.trim().length >= 1,
-  });
-  const doctorMissing = doctorWay === "needed" && !doctor;
-  const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
-  const label = "mb-1 block text-xs font-semibold text-slate-600";
   return (
-    <Dialog title="Hand the patient to PAP" sub="PAP gets the quotations and the guarantee letter. The sale stays yours." onClose={onClose} busy={action.busy}>
-      <div className="flex flex-col gap-3">
-        <label>
-          <span className={label}>Patient *</span>
-          <input className={field} value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label>
-          <span className={label}>Phone</span>
-          <PhoneInput aria-label="Phone" className={field} value={phone} onValue={setPhone} />
-        </label>
-        <label>
-          <span className={label}>Agency that gives the letter *</span>
-          <select className={`${field} select-arrow pr-9!`} value={agency} onChange={(event) => setAgency(event.target.value)}>
-            <option value="">Pick one</option>
+    <div className="flex flex-col gap-3 rounded-lg border border-slate-300 px-4 py-3">
+      <div className="text-[13px] font-semibold text-slate-900">
+        Guarantee letter
+        <span className="font-normal text-slate-500"> · PAP works the case; the sale stays yours</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="flex flex-col gap-1">
+          <Label text="Agency" needed />
+          <select value={props.agency} onChange={(event) => props.onAgency(event.target.value)} className={SELECT}>
+            <option value="">-- Pick --</option>
             {AGENCIES.map((one) => (
               <option key={one.key} value={one.key}>
                 {one.label}
@@ -3899,84 +3885,104 @@ function HandToPapDialog({
             ))}
           </select>
         </label>
-        {doctorWay !== "none" && (
-          <div>
-            <span className={label}>{doctorWay === "needed" ? "Doctor who sent them *" : "Doctor who sent them (if any)"}</span>
-            {doctor ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-                <span className="font-medium text-slate-900">{doctor.name}</span>
-                <button
-                  type="button"
-                  aria-label="Take the doctor off"
-                  onClick={() => setDoctor(null)}
-                  className="grid size-6 place-items-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <input
-                  className={field}
-                  value={findDoctor}
-                  onChange={(event) => setFindDoctor(event.target.value)}
-                  placeholder="Search a doctor"
-                  aria-label="Search a doctor"
-                />
-                {findDoctor.trim() && (doctors.data?.rows ?? []).length > 0 && (
-                  <ul className="mt-1 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                    {(doctors.data?.rows ?? []).slice(0, 6).map((row) => (
-                      <li key={row.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDoctor({ id: row.id, name: row.name });
-                            setFindDoctor("");
-                          }}
-                          className="w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                        >
-                          <span className="font-semibold text-slate-900">{row.name}</span>
-                          {row.specialty && <span className="text-slate-500"> · {row.specialty}</span>}
-                          {codeOf(row) && <span className="ml-1.5 font-mono text-[11px] text-slate-400">{codeOf(row)}</span>}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-            {doctorMissing && <span className="mt-1 block text-xs text-amber-700">A guarantee letter's patient is a doctor's referral: name the doctor.</span>}
-          </div>
-        )}
-        <label>
-          <span className={label}>Medicines and how many</span>
-          <textarea className={field} rows={3} value={request} onChange={(event) => setRequest(event.target.value)} />
+        <label className="flex flex-col gap-1">
+          <Label text="GL #" needed />
+          <input value={props.number} onChange={(event) => props.onNumber(event.target.value)} className={FIELD} />
         </label>
+        <label className="flex flex-col gap-1">
+          <Label text="GL date" needed />
+          <input type="date" value={props.date} onChange={(event) => props.onDate(event.target.value)} className={FIELD} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <Label text="GL amount, ₱" needed />
+          <input inputMode="decimal" value={props.amount} onChange={(event) => props.onAmount(event.target.value)} className={FIELD} placeholder="What the agency approves" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <Label text="Add cash, ₱" />
+          <input inputMode="decimal" value={props.cash} onChange={(event) => props.onCash(event.target.value)} className={FIELD} placeholder="What the patient pays over the letter" />
+        </label>
+        <div className="flex flex-col gap-1">
+          <Label text="Pick up or deliver" needed />
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Pick up or deliver">
+            {(
+              [
+                ["pickup", "Pick up"],
+                ["deliver", "Deliver"],
+              ] as const
+            ).map(([key, word]) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={props.fulfilment === key}
+                onClick={() => props.onFulfilment(key)}
+                className={`h-10 rounded-lg border text-[13px] font-semibold ${
+                  props.fulfilment === key ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-900"
+                }`}
+              >
+                {word}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The papers the form carries, as a PAP case keeps them. */
+const LEAD_PAPER: Partial<Record<string, string>> = {
+  prescription: "rx",
+  valid_id: "valid_id",
+  senior_id: "osca_id",
+  gl: "gl_letter",
+  other: "other",
+};
+
+/** "Hand to PAP?": what goes, then the case is made with the whole form and its papers. */
+function HandToPapConfirm(props: {
+  rows: [string, string][];
+  payload: Record<string, unknown>;
+  papers: Partial<Record<string, File>>;
+  onClose: () => void;
+  onDone: (id: number) => void;
+}) {
+  const action = useAction();
+  return (
+    <Dialog title="Hand to PAP?" sub="PAP gets the quotations and works the letter. The sale stays yours." onClose={props.onClose} busy={action.busy}>
+      <div className="flex flex-col gap-3 text-[13px]">
+        <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1">
+          {props.rows.map(([term, value]) => (
+            <Fragment key={term}>
+              <dt className="text-slate-500">{term}</dt>
+              <dd className="text-slate-900">{value || "—"}</dd>
+            </Fragment>
+          ))}
+        </dl>
         {action.problem && <p className="text-sm text-rose-700">{action.problem.message}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={action.busy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">
-            Cancel
+          <button type="button" onClick={props.onClose} disabled={action.busy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">
+            Back to the form
           </button>
           <button
             type="button"
-            disabled={action.busy || !name.trim() || !agency || doctorMissing}
+            disabled={action.busy}
             onClick={() =>
               void action.run(async () => {
-                const made = await api<{ id: number }>("/api/leads/hand-to-pap", {
-                  body: {
-                    name: name.trim(),
-                    phone: phone.trim() || null,
-                    agency,
-                    request: request.trim() || null,
-                    city: city || null,
-                    address: address || null,
-                    doctorId: doctorWay === "none" ? null : (doctor?.id ?? null),
-                  },
-                });
-                onDone(made.id);
+                const made = await api<{ id: number }>("/api/leads/hand-to-pap", { body: props.payload });
+                // Its papers onto the case; one that fails can be added on the case.
+                for (const [kind, file] of Object.entries(props.papers)) {
+                  const as = LEAD_PAPER[kind];
+                  if (!file || !as) continue;
+                  const form = new FormData();
+                  form.set("kind", as);
+                  form.set("file", await smaller(file));
+                  await api(`/api/leads/${made.id}/files`, { body: form }).catch(() => undefined);
+                }
+                props.onDone(made.id);
               })
             }
-            className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {action.busy ? "Handing over…" : "Hand to PAP"}
           </button>

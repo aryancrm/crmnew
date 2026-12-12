@@ -34,7 +34,7 @@ function letterCase(over: { work: boolean; canSet: boolean; desk?: boolean }): L
       id: 397, code: "ENQ-09033", source: "referral", sourceLabel: "Referral", caseType: "enquiry", name: "Test GL Patient", relation: null,
       patientName: "Test GL Patient", phone: "0917 000 0003", email: null, city: null, address: null, customerId: 92401, assignedTo: 562,
       assignedName: "Test PAP Officer", road: "gl", agency: "pcso", request: "Testmed 1mg x 30", buyerKind: null, buyerName: null, buyerTerms: null,
-      quoteSentVia: null, quoteSentAt: null, glAppliedOn: "2026-11-29", glLetterNo: "GL-TEST-1", glAmount: 316890, glLetterOn: "2026-11-29",
+      quoteSentVia: null, quoteSentAt: null, glAppliedOn: "2026-11-29", glLetterNo: "GL-TEST-1", glAmount: 316890, glLetterOn: "2026-11-29", cashAdded: null, fulfilment: null,
       glVerifiedAt: "2026-11-29T14:55:33Z", glExpiresOn: "2026-12-29", claimSentOn: null, claimRef: null, canvass: [], desk: "pap",
       cameFrom: { id: 603, name: "Test MedRep", channel: "RX Business", desk: over.desk ?? false }, doctor: "Dr. Test Doctor", state: "open",
       lostReason: null, firstContactAt: "2026-11-29T14:10:33Z", createdBy: "Test MedRep", chatChannel: null, chatAccount: null,

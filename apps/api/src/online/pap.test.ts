@@ -455,6 +455,37 @@ describe("PAP cases", () => {
     expect((await post("paula", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(400);
   });
 
+  it("the whole form goes with the hand-over: the letter's number, date and amount, the cash added, pick up or deliver, and the medicines (12 Dec)", async () => {
+    const handed = await post("ryan", "/api/leads/hand-to-pap", {
+      name: "Rosa Lim",
+      phone: "0918 333 4444",
+      agency: "pcso",
+      glNumber: "PCSO-777",
+      glDate: todayManila(),
+      glAmount: 250000,
+      cashAdded: 50000,
+      fulfilment: "deliver",
+      address: "12 Mabini St",
+      items: [{ medicineId: medicine.id, qty: 2 }],
+      handoff: { receiver: "Rosa Lim", note: "Call before coming" },
+    });
+    expect(handed.status, await handed.clone().text()).toBe(200);
+    const id = ((await handed.json()) as { id: number }).id;
+    const seen = await lead("paula", id);
+    expect(seen.lead).toMatchObject({ cashAdded: 50000, fulfilment: "deliver" });
+    const [row] = await rows<{ no: string; on: string; amount: number; asked: string; handoff: { items: unknown[]; receiver: string } }>(
+      db,
+      sql`select gl_letter_no as no, gl_letter_on::text as on, gl_amount::int as amount, request as asked, handoff from lead where id = ${id}`,
+    );
+    expect(row).toMatchObject({ no: "PCSO-777", on: todayManila(), amount: 250000 });
+    expect(row?.handoff.items).toEqual([{ medicineId: medicine.id, qty: 2 }]);
+    expect(row?.handoff.receiver).toBe("Rosa Lim");
+    expect(row?.asked.length).toBeGreaterThan(0);
+    // Pick up or deliver is one of the two; the cash added is never below nothing.
+    expect((await post("ryan", "/api/leads/hand-to-pap", { name: "Y", agency: "pcso", fulfilment: "ship" })).status).toBe(400);
+    expect((await post("ryan", "/api/leads/hand-to-pap", { name: "Y", agency: "pcso", cashAdded: -1 })).status).toBe(400);
+  });
+
   it("a guarantee-letter case that lands on the desk: the desk reads the letter's boxes and it goes to PAP by itself, nobody hands it over (6 Dec)", async () => {
     // Aryan, 6 Dec, of ENQ-01011 (a website order with PCSO picked, still on the Online desk): "why
     // can Mary Jane fill the application and the letter? That is the PAP person's work; she can

@@ -2791,6 +2791,10 @@ export type LeadCase = {
     glLetterNo: string | null;
     glAmount: number | null;
     glLetterOn: string | null;
+    /** What the seller said on handing over (12 Dec): cash the patient adds over the letter, and
+     *  whether they pick it up or have it delivered. */
+    cashAdded: number | null;
+    fulfilment: "pickup" | "deliver" | null;
     glExpiresOn: string | null;
     glVerifiedAt: string | null;
     /** The claim after delivery (guarantee letter). */

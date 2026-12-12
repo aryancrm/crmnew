@@ -2054,6 +2054,13 @@ function GlStep({
         }
       >
         <PapFills data={data} />
+        {/* What the seller said on handing over (12 Dec): cash over the letter, pick up or delivered. */}
+        {(lead.cashAdded != null || lead.fulfilment) && (
+          <p className="mb-3 text-[13px] text-slate-700">
+            {lead.fulfilment ? (lead.fulfilment === "pickup" ? "The patient picks it up." : "Delivered to the patient.") : ""}
+            {lead.cashAdded ? ` The patient adds ${peso(lead.cashAdded)} in cash over the letter.` : ""}
+          </p>
+        )}
         {!quoted && data.can.gl && (
           <Notice className="mb-3" icon={FileText} title="Save the quotation first">
             the patient applies with it.
