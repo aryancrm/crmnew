@@ -102,6 +102,7 @@ import { MedicineRequestDialog } from "../inventory/requests";
 import { initials } from "../look";
 import { OrderChecksBox } from "./parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
+import { termSteps } from "./term-preview";
 import { CARD, count, Dialog, dayLabel, inPacks, PageState, peso, timeLabel, useAction } from "../ui";
 import { medicineLabel } from "../inventory/names";
 import { EmptyState, NoInvoicesArt } from "../no-results";
@@ -2846,6 +2847,12 @@ export function OrderNew({
                 />
               </label>
             )}
+            <TermPreview
+              term={paymentTerm || (picked ? terms : "")}
+              total={total}
+              delivery={expectedOn}
+              empty={lines.length === 0}
+            />
             {filledFrom && (
               <span className={HELP}>
                 Filled from their last order, {filledFrom.code} ({dayLabel(filledFrom.on)}): {filledFrom.what.join(", ")}.
@@ -3871,6 +3878,31 @@ function DoctorHqPick({ hqs, picked, onPick }: { hqs: DoctorHq[]; picked: number
  *  typed), and its last line adds what was typed as a new customer. The new-customer window opens
  *  with the name filled in and shows anyone already on file with a name close to it, so a typo
  *  isn't added twice. Arrows move, Enter picks, Esc closes. */
+/** What the payment term means for this order (12 Dec): each payment, how much and by when. */
+function TermPreview(props: { term: string; total: number; delivery: string; empty: boolean }) {
+  const steps = termSteps(props.term, props.total, props.delivery, (day) => dayLabel(day));
+  if (!steps) return null;
+  return (
+    <div className="rounded-lg border border-slate-200 px-3 py-2 text-[12px] text-slate-700" aria-label="What the term means">
+      <div className="mb-1 font-semibold text-slate-900">{props.term}</div>
+      <ul className="flex flex-col gap-0.5">
+        {steps.map((step, at) => (
+          <li key={at} className="flex items-baseline justify-between gap-3">
+            <span>
+              {step.when}
+              {step.note && <span className="text-slate-500"> · {step.note}</span>}
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums text-slate-900">
+              {step.amount === null ? "" : props.empty ? "—" : peso(step.amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {props.empty && <div className="mt-1 text-slate-500">The amounts show once medicines are added.</div>}
+    </div>
+  );
+}
+
 function CustomerCombo(props: {
   /** What it picks (12 Dec): "customer" by default, or "doctor" for the order's doctor. */
   noun?: string;
