@@ -1837,7 +1837,7 @@ export function OrderNew({
                 ? "A guarantee letter goes to PAP: fill the whole form and the letter's details, then hand it to PAP."
                 : visitId
                 ? "Placed at your visit: it joins the call. Management approves it, then Finance and Dispatch take it on."
-                : "Fill the five parts. Management approves it, then Finance and Dispatch take it on."}
+                : "Management approves it, then Finance and Dispatch take it on."}
           </p>
         </div>
         <button
@@ -2164,11 +2164,16 @@ export function OrderNew({
             rows={
               findCustomer.trim()
                 ? kindRows.slice(0, 12)
-                : [...kindRows]
-                    .filter((row) => row.lastOrderAt)
-                    .sort((a, b) => (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? ""))
-                    .slice(0, 6)
+                : // Nothing typed: their customers of this Division's types show straight away
+                  // (12 Dec, the developer), the ones ordered for lately first, then by name.
+                  [...kindRows]
+                    .sort(
+                      (a, b) =>
+                        (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? "") || a.name.localeCompare(b.name),
+                    )
+                    .slice(0, 12)
             }
+            recentHeading={kindRows.some((row) => row.lastOrderAt) ? "Ordered for lately, then your customers" : "Your customers"}
             kindLabel={(kind) => customers.data?.kinds.find((one) => one.key === kind)?.label}
             loading={customers.isPending}
             otherKinds={!everyKind ? otherKinds : 0}
