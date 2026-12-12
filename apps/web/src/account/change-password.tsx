@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Eye, EyeOff } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
@@ -132,22 +133,36 @@ function Field(props: {
   autoComplete: string;
   error?: string;
 }) {
+  // Each box has its own eye, as the sign-in page has (12 Dec 2026): to check what was typed.
+  const [shown, setShown] = useState(false);
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={props.id} className="text-xs font-medium text-ink-2">
         {props.label}
       </label>
-      <input
-        id={props.id}
-        type="password"
-        required
-        autoComplete={props.autoComplete}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-        aria-invalid={Boolean(props.error)}
-        aria-describedby={props.error ? `${props.id}-error` : undefined}
-        className="h-11 rounded-lg border border-field bg-white px-3"
-      />
+      <div className="relative">
+        <input
+          id={props.id}
+          type={shown ? "text" : "password"}
+          required
+          autoComplete={props.autoComplete}
+          value={props.value}
+          onChange={(event) => props.onChange(event.target.value)}
+          aria-invalid={Boolean(props.error)}
+          aria-describedby={props.error ? `${props.id}-error` : undefined}
+          className="h-11 w-full rounded-lg border border-field bg-white px-3 pr-12"
+        />
+        <button
+          type="button"
+          onClick={() => setShown(!shown)}
+          aria-label={shown ? "Hide password" : "Show password"}
+          aria-pressed={shown}
+          title={shown ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-1.5 grid w-10 place-items-center rounded-full text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          {shown ? <EyeOff className="size-[18px]" aria-hidden="true" /> : <Eye className="size-[18px]" aria-hidden="true" />}
+        </button>
+      </div>
       {props.error && (
         <div id={`${props.id}-error`} className="text-[13px] text-bad">
           {props.error}
