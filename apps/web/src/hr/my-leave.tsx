@@ -33,7 +33,7 @@ import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Pager, Problem, useAction, usePaged } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
 import { MySignatureCard } from "./signature";
@@ -132,6 +132,11 @@ export function MyLeavePage() {
     queryFn: () => api<{ lines: FormLine[] }>("/api/hr/forms/mine"),
   });
   const data = query.data;
+  // Ten at a time, as the HR Portal's My Leave (the user, 12 Dec: no long lists).
+  const creditsPaged = usePaged(data?.credits ?? [], "", 10);
+  const leavePaged = usePaged(data?.lines ?? [], "", 10);
+  const formsPaged = usePaged(forms.data?.lines ?? [], "", 10);
+  const fixesPaged = usePaged(fixes.data?.lines ?? [], "", 10);
   if (!data) return <PageState query={query} what="your leave" />;
   const b = data.balances;
   // The tiles as My Hospitals' (Aryan, 27 Nov): touching, each its own colour; the days left in
@@ -198,7 +203,7 @@ export function MyLeavePage() {
             HR's changes to your {data.year} credits
           </h2>
           <ul className="divide-y divide-slate-100 text-sm">
-            {data.credits.map((one) => (
+            {creditsPaged.shown.map((one) => (
               <li key={one.id} className="flex flex-wrap justify-between gap-2 px-4 py-2">
                 <span>
                   <span className="font-semibold tabular-nums">
@@ -212,11 +217,12 @@ export function MyLeavePage() {
               </li>
             ))}
           </ul>
+          <Pager paged={creditsPaged} />
         </section>
       )}
       <section className={`${CARD} overflow-hidden`}>
         <ul className="divide-y divide-slate-100">
-          {data.lines.map((line) => (
+          {leavePaged.shown.map((line) => (
             <MyLine key={line.id} line={line} />
           ))}
           {data.lines.length === 0 && (
@@ -225,13 +231,14 @@ export function MyLeavePage() {
             </li>
           )}
         </ul>
+        <Pager paged={leavePaged} />
       </section>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Forms: official business, work from home, overtime, reports
         </h2>
         <ul className="divide-y divide-slate-100">
-          {(forms.data?.lines ?? []).map((line) => (
+          {formsPaged.shown.map((line) => (
             <FormLineRow key={line.id} line={line} approver={data.approver} />
           ))}
           {forms.data && forms.data.lines.length === 0 && (
@@ -240,13 +247,14 @@ export function MyLeavePage() {
             </li>
           )}
         </ul>
+        <Pager paged={formsPaged} />
       </section>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Attendance days to put right
         </h2>
         <ul className="divide-y divide-slate-100">
-          {(fixes.data?.lines ?? []).map((line) => (
+          {fixesPaged.shown.map((line) => (
             <FixLineRow key={line.id} line={line} />
           ))}
           {fixes.data && fixes.data.lines.length === 0 && (
@@ -255,6 +263,7 @@ export function MyLeavePage() {
             </li>
           )}
         </ul>
+        <Pager paged={fixesPaged} />
       </section>
       <MySignatureCard />
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}

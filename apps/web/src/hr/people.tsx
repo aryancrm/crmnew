@@ -59,10 +59,12 @@ import {
   Dialog,
   PageHead,
   PageState,
+  Pager,
   Problem,
   peso,
   Tabs,
   useAction,
+  usePaged,
 } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
 import { Notice } from "../notice";
@@ -193,15 +195,17 @@ export function HrPeoplePage() {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(params.get("new") === "1");
   const data = query.data;
-  if (!data) return <PageState query={query} what="people" />;
   const words = q.trim().toLowerCase();
-  const rows = data.rows.filter(
+  const rows = (data?.rows ?? []).filter(
     (one) =>
       !words ||
       `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`
         .toLowerCase()
         .includes(words),
   );
+  // Twenty at a time, as the HR Portal's Employees list (the user, 12 Dec).
+  const paged = usePaged(rows, `${view}|${words}`);
+  if (!data) return <PageState query={query} what="people" />;
   const setView = (next: View) => {
     const out = new URLSearchParams(params);
     if (next === "working") out.delete("view");
@@ -238,7 +242,7 @@ export function HrPeoplePage() {
           onChange={setView}
           tabs={[
             { key: "working", label: "Working", count: data.counts.active },
-            { key: "joining", label: "Joining", count: data.counts.joining },
+            { key: "joining", label: "New Hires", count: data.counts.joining },
             {
               key: "missing",
               label: "Details missing",
@@ -263,7 +267,7 @@ export function HrPeoplePage() {
               className="h-9 w-64 max-w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-sm"
             />
           </label>
-          <span className="text-xs text-slate-500">{rows.length} people</span>
+          <span className="text-xs text-slate-500">{paged.total} people</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -278,7 +282,7 @@ export function HrPeoplePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((one) => (
+              {paged.shown.map((one) => (
                 <tr
                   key={one.personId}
                   onClick={() => navigate(`/hr/people/${one.personId}`)}
@@ -352,6 +356,7 @@ export function HrPeoplePage() {
             </tbody>
           </table>
         </div>
+        <Pager paged={paged} />
       </section>
       {adding && data.can.add && (
         <NewJoinerDialog
