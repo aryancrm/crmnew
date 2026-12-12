@@ -12,6 +12,7 @@ import { FieldPanel } from "../mr/clients";
 import { useMenuLabel } from "../mr/parts";
 import type {
   CustomerCredit,
+  CustomerFieldList,
   CustomerFiles,
   CustomerPage,
   CustomerPaperKind,
@@ -1276,12 +1277,37 @@ function LicencePapers({ data }: { data: CustomerPage }) {
 
 export function Details({ data }: { data: CustomerPage }) {
   const { customer } = data;
+  // The Customer Type's own questions (12 Dec), answered ones only, under the details.
+  const questions = useQuery({ queryKey: ["customer-fields"], queryFn: () => api<CustomerFieldList>("/api/customer-fields") });
+  const profile = customer.profile ?? {};
+  const answered: [string, ReactNode][] = (questions.data?.fields ?? [])
+    .filter((field) => profile[field.key] !== undefined && profile[field.key] !== null && profile[field.key] !== "")
+    .map((field) => {
+      const value = profile[field.key];
+      return [
+        field.label,
+        field.type === "money" && typeof value === "number"
+          ? peso(value)
+          : field.type === "date" && typeof value === "string"
+            ? dayLabel(value)
+            : Array.isArray(value)
+              ? value.join(", ")
+              : String(value),
+      ];
+    });
   const rows: [string, ReactNode][] = [
     ["Customer no.", customer.code],
-    ["Kind", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
+    ["Customer Type", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
     ["Phone", customer.phone],
     ["Email", customer.email],
     ["Address", customer.address],
+    ["Deliver to", customer.deliveryAddress],
+    [
+      "Person to call",
+      customer.contactName
+        ? [customer.contactName, customer.contactRole, customer.contactPhone].filter(Boolean).join(" · ")
+        : null,
+    ],
     ["City", customer.city],
     ["Barangay", customer.barangay],
     // Its HQ, never the territory's whole name (28 Nov).
@@ -1317,6 +1343,7 @@ export function Details({ data }: { data: CustomerPage }) {
     ["Added by", `${customer.addedBy} · ${timeLabel(customer.addedAt)}`],
     ["Checked by", customer.reviewedBy],
     ["Note", customer.note],
+    ...answered,
   ];
   const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== "");
   return (

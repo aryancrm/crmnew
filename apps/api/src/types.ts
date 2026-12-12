@@ -742,6 +742,52 @@ export type CustomerInput = {
   paymentTerms?: PaymentTerms;
   paymentDays?: number | null;
   creditLimit?: number | null;
+  /** A person's title (Dr., Ms.), first and last name (getmeds-system's form, 12 Dec): `name` is
+   *  made of them on the form. */
+  title?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  /** Where the medicine goes when it isn't the address; none: the address. */
+  deliveryAddress?: string | null;
+  /** A business's person to call: name, position, phone. */
+  contactName?: string | null;
+  contactRole?: string | null;
+  contactPhone?: string | null;
+  /** The answers to the Customer Type's own questions (customer_question), by key. */
+  profile?: Record<string, ProfileValue>;
+};
+
+export type ProfileValue = string | number | string[] | null;
+
+/** One question of the customer form (Admin panel → Customer form, 12 Dec). */
+export type CustomerField = {
+  id: number;
+  key: string;
+  label: string;
+  type: "text" | "long_text" | "number" | "money" | "date" | "phone" | "choice" | "multi_choice";
+  section: string;
+  options: string[];
+  /** The Customer Types it is asked of; none: every type. */
+  kinds: string[];
+  /** The Divisions whose people are asked it; none: every Division. */
+  divisions: string[];
+  required: boolean;
+  hidden: boolean;
+  help: string | null;
+  sort: number;
+  standard: boolean;
+};
+export type CustomerFieldList = { can: { edit: boolean }; fields: CustomerField[] };
+export type CustomerFieldInput = {
+  label: string;
+  type: CustomerField["type"];
+  section?: string | null;
+  options?: string[];
+  kinds?: string[];
+  divisions?: string[];
+  required?: boolean;
+  hidden?: boolean;
+  help?: string | null;
 };
 
 /** A business customer's paper (the hub asked a hospital for all three). */

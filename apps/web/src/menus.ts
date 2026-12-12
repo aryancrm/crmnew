@@ -2318,6 +2318,7 @@ function adminPanel(me: Me): Space {
           { to: "/settings", label: "Company details", icon: Building2 },
           // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
           { to: "/settings/apps/orders", label: "Orders settings", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
+          { to: "/admin/customer-form", label: "Customer form", icon: SlidersHorizontal, permission: "crm.customer_form.update", hint: "The questions each Customer Type is asked" },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },

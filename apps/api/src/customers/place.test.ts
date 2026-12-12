@@ -49,7 +49,8 @@ describe("the place picker (30 Nov)", () => {
     expect((await read<{ place: PlaceFound | null }>("ryan", "/api/places/read?text=Tarlac%20City")).place?.code).toBe(TARLAC_CITY);
     expect((await read<{ rows: PlaceFound[] }>("ryan", "/api/places/search?q=las%20pinas")).rows[0]).toMatchObject({ code: LAS_PINAS, within: "Metro Manila" });
     // "San Jose" is a town in many provinces: no guess.
-    expect((await read<{ place: PlaceFound | null }>("ryan", "/api/places/read?text=San%20Jose")).place).toBeNull();    // "Town, Province" (12 Dec): the town in that province first.
+    expect((await read<{ place: PlaceFound | null }>("ryan", "/api/places/read?text=San%20Jose")).place).toBeNull();
+    // "Town, Province" (12 Dec): the town in that province first.
     expect((await read<{ rows: PlaceFound[] }>("ryan", "/api/places/search?q=Lasam%2C%20Cagayan")).rows[0]).toMatchObject({ name: "Lasam", within: expect.stringContaining("Cagayan") });
     const sanJose = (await read<{ rows: PlaceFound[] }>("ryan", "/api/places/search?q=San%20Jose%2C%20Batangas")).rows[0];
     expect(sanJose?.within).toContain("Batangas");

@@ -65,7 +65,7 @@ export function PromosPage() {
     void ending.run(async () => {
       await api(`/api/${what}/${id}/end`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: {},
       });
       await qc.invalidateQueries({ queryKey: ["promos"] });
       await qc.invalidateQueries({ queryKey: ["inventory"] });
@@ -298,7 +298,7 @@ function NewPromo({
       .run(async () => {
         await api("/api/promos", {
           method: "POST",
-          body: JSON.stringify({
+          body: {
             medicineIds,
             kind,
             buyerKind: buyerKind || null,
@@ -315,7 +315,7 @@ function NewPromo({
             note: note.trim() || null,
             startsOn,
             endsOn: endsOn || null,
-          }),
+          },
         });
         await qc.invalidateQueries({ queryKey: ["promos"] });
         await qc.invalidateQueries({ queryKey: ["inventory"] });
@@ -609,7 +609,7 @@ function NewBundle({
       .run(async () => {
         await api("/api/bundles", {
           method: "POST",
-          body: JSON.stringify({
+          body: {
             name: name.trim(),
             items: items.map((i) => ({
               medicineId: i.medicineId,
@@ -620,7 +620,7 @@ function NewBundle({
             note: note.trim() || null,
             startsOn,
             endsOn: endsOn || null,
-          }),
+          },
         });
         await qc.invalidateQueries({ queryKey: ["promos"] });
         await qc.invalidateQueries({ queryKey: ["inventory"] });

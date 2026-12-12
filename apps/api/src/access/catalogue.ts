@@ -54,6 +54,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "credit-a-return", code: "sales.return.credit", label: "Credit a return", module: "Returns", kind: "approve", roles: ["management"] },
   { key: "add-a-customer", code: "crm.customer.create", label: "Add a customer", module: "Customers & doctors", kind: "create", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "add-a-customer-s-papers", code: "crm.customer_papers.create", label: "Add a customer's papers", module: "Customers & doctors", kind: "create", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
+  { key: "set-the-customer-form", code: "crm.customer_form.update", label: "Set the customer form", module: "Customers & doctors", kind: "edit", roles: ["admin", "ceo"] },
   { key: "import-customers", code: "crm.customers.import", label: "Import customers", module: "Customers & doctors", kind: "create", roles: ["management"] },
   { key: "change-a-customer", code: "crm.customer.update", label: "Change a customer", module: "Customers & doctors", kind: "edit", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "change-a-customer-s-terms-or-credit-limit", code: "crm.customer_terms_credit.update", label: "Change a customer's terms or credit limit", module: "Customers & doctors", kind: "edit", roles: ["finance", "management"] },

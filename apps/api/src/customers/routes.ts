@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, Refusal, readBody } from "../http";
 import { customerFiles } from "./files";
+import { addCustomerField, customerFields, FIELD_TYPES, saveCustomerField } from "./fields";
 import { customerPage } from "./page";
 import { doctorHqs, hqChoices, setDoctorHq } from "./doctor-hqs";
 import { customerPrices } from "./prices";
@@ -75,6 +76,29 @@ const customerInput = z.object({
     .max(365, "Use 365 days or fewer.")
     .nullish(),
   creditLimit: z.number().int().min(0, "Use zero or more.").max(100_000_000_00).nullish(),
+  title: optional(20),
+  firstName: optional(80),
+  lastName: optional(80),
+  deliveryAddress: optional(300),
+  contactName: optional(120),
+  contactRole: optional(80),
+  contactPhone: optional(40).refine(
+    (value) => !value || value.replace(/\D/g, "").length >= 7,
+    "That phone number is too short.",
+  ),
+  profile: z.record(z.string(), z.union([z.string().max(1000), z.number(), z.array(z.string().max(120)).max(40), z.null()])).optional(),
+});
+
+const fieldInput = z.object({
+  label: text(80),
+  type: z.enum(FIELD_TYPES),
+  section: optional(60),
+  options: z.array(text(80)).max(60).optional(),
+  kinds: z.array(kind).optional(),
+  divisions: z.array(text(40)).optional(),
+  required: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+  help: optional(200),
 });
 
 export function customerRoutes(
@@ -85,6 +109,7 @@ export function customerRoutes(
   // "/path/*" also covers "/path" itself.
   for (const path of [
     "/api/customers/*",
+    "/api/customer-fields/*",
     "/api/customer-papers/*",
     "/api/my/area",
     "/api/my/collect",
@@ -92,6 +117,18 @@ export function customerRoutes(
     "/api/my/refills-waiting",
   ])
     app.use(path, signedIn);
+
+  // The customer form's questions per Customer Type (12 Dec); the Admin keeps the list.
+  app.get("/api/customer-fields", async (c) => c.json(await customerFields(db, c.get("me"))));
+  app.post("/api/customer-fields", async (c) => {
+    const body = await readBody(c, fieldInput);
+    return c.json({ id: await addCustomerField(db, c.get("me"), body as Parameters<typeof addCustomerField>[2]) });
+  });
+  app.post("/api/customer-fields/:id", async (c) => {
+    const body = await readBody(c, fieldInput);
+    await saveCustomerField(db, c.get("me"), idParam(c), body as Parameters<typeof saveCustomerField>[3]);
+    return c.json({ ok: true });
+  });
 
   app.get("/api/customers", async (c) => {
     const query = c.req.query();

@@ -8,13 +8,16 @@ import type {
   CustomerDetail,
   CustomerKind,
   CustomerList,
+  CustomerField,
+  CustomerFieldList,
   CustomerMatch,
+  ProfileValue,
   CustomerPaperKind,
   PaymentTerms,
 } from "@2mg/api/types";
 import { FileCheck2, Paperclip, TriangleAlert, UserCheck, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
@@ -88,6 +91,42 @@ export function CustomerDialog(props: {
     now?.kind ?? (props.kind && (props.onlyKind || kinds.some((entry) => entry.key === props.kind)) ? props.kind : (kinds[0]?.key ?? props.kind ?? "hospital")),
   );
   const [name, setName] = useState(now?.name ?? props.name ?? "");
+  // A patient's or doctor's title, first and last name (getmeds-system's form, 12 Dec); the name the
+  // lists show is made of them. One on file from before has its name split once to start from.
+  const person = kind === "patient" || kind === "doctor";
+  const started = splitName(now && !now.firstName && !now.lastName ? now.name : now ? "" : (props.name ?? ""));
+  const [title, setTitle] = useState(now?.title ?? started.title ?? (props.kind === "doctor" ? "Dr." : ""));
+  const [firstName, setFirstName] = useState(now?.firstName ?? started.first);
+  const [lastName, setLastName] = useState(now?.lastName ?? started.last);
+  const fullName = person ? [title, firstName.trim(), lastName.trim()].filter(Boolean).join(" ") : name.trim();
+  useEffect(() => {
+    if (kind === "doctor" && !title) setTitle("Dr.");
+    if (kind !== "doctor" && title === "Dr.") setTitle("");
+  }, [kind]);
+  // Where the medicine goes, when it isn't the address (getmeds-system's Shipping address).
+  const [sameDelivery, setSameDelivery] = useState(!now?.deliveryAddress);
+  const [deliveryAddress, setDeliveryAddress] = useState(now?.deliveryAddress ?? "");
+  const [addressMissing, setAddressMissing] = useState(false);
+  // A business's person to call (getmeds-system's contact person).
+  const [contactName, setContactName] = useState(now?.contactName ?? "");
+  const [contactRole, setContactRole] = useState(now?.contactRole ?? "");
+  const [contactPhone, setContactPhone] = useState(now?.contactPhone ?? "");
+  // The Customer Type's own questions (ovio's forms; the Admin keeps the list).
+  const questions = useQuery({ queryKey: ["customer-fields"], queryFn: () => api<CustomerFieldList>("/api/customer-fields") });
+  const asked = (questions.data?.fields ?? []).filter(
+    (field) =>
+      !field.hidden &&
+      (field.kinds.length === 0 || field.kinds.includes(kind)) &&
+      (field.divisions.length === 0 || ownDivisions.length === 0 || field.divisions.some((one) => ownDivisions.includes(one))),
+  );
+  const [answers, setAnswers] = useState<Record<string, ProfileValue>>(() => shownAnswers(now?.profile ?? {}, questions.data?.fields));
+  // The questions came after the window opened: show the answers on file in their own shape (money in pesos).
+  const answersShown = useRef(Boolean(questions.data));
+  useEffect(() => {
+    if (answersShown.current || !questions.data) return;
+    answersShown.current = true;
+    setAnswers(shownAnswers(now?.profile ?? {}, questions.data.fields));
+  }, [questions.data]);
   const [phone, setPhone] = useState(now?.phone ?? "");
   const [email, setEmail] = useState(now?.email ?? "");
   // Asked every time, as on a new enquiry: each step of their orders is emailed to them. "No
@@ -128,6 +167,7 @@ export function CustomerDialog(props: {
   const [credit, setCredit] = useState(now?.creditLimit ? String(now.creditLimit / 100) : "");
 
   const business = kind !== "patient";
+  const contactAsked = kind === "hospital" || kind === "drugstore" || kind === "distributor" || kind === "government";
   const licensed = LICENSED.includes(kind);
   const onFile = new Set((props.detail?.papers ?? []).map((paper) => paper.kind));
   // The hub's list, missing from what is typed and attached.
@@ -151,7 +191,7 @@ export function CustomerDialog(props: {
     !props.can.manage &&
     lacking.length > 0 &&
     (kind === "hospital" || !followUp);
-  const typed = useSettled({ name: name.trim(), phone: phone.trim(), kind, licence: kind === "doctor" ? licenceNo.trim() : "" });
+  const typed = useSettled({ name: fullName, phone: phone.trim(), kind, licence: kind === "doctor" ? licenceNo.trim() : "" });
   const check = useQuery({
     queryKey: ["customers", "check", typed],
     queryFn: async () =>
@@ -172,11 +212,24 @@ export function CustomerDialog(props: {
       setEmailMissing(true);
       return;
     }
+    // Getmeds-system asked every new customer's street address: Dispatch delivers to it.
+    if (!now && !address.trim()) {
+      setAddressMissing(true);
+      return;
+    }
     let saved = now?.id;
     const done = await action.run(async () => {
       const body = {
         kind,
-        name,
+        name: fullName,
+        title: person ? title || null : null,
+        firstName: person ? firstName : null,
+        lastName: person ? lastName : null,
+        deliveryAddress: sameDelivery ? null : deliveryAddress,
+        contactName: contactAsked ? contactName : null,
+        contactRole: contactAsked ? contactRole : null,
+        contactPhone: contactAsked ? contactPhone : null,
+        profile: profileToSend(asked, answers),
         phone,
         email,
         // A picked town names itself on the server; an old typed one is kept as it was.
@@ -232,7 +285,7 @@ export function CustomerDialog(props: {
       return;
     }
     props.onClose();
-    if (saved) props.onSaved?.(saved, name.trim());
+    if (saved) props.onSaved?.(saved, fullName);
   }
 
   const label = props.kinds.find((entry) => entry.key === kind)?.label ?? "customer";
@@ -284,17 +337,42 @@ export function CustomerDialog(props: {
               />
             )}
           </Field>
-          <Field label={`${label}'s name`} error={action.at("name")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            )}
-          </Field>
+          {person ? (
+            <Field label="Title" error={action.at("title")}>
+              {(field) => (
+                <select {...field} className={INPUT} value={title} onChange={(event) => setTitle(event.target.value)}>
+                  <option value="">None</option>
+                  {["Dr.", "Mr.", "Ms.", "Mrs."].map((one) => (
+                    <option key={one} value={one}>
+                      {one}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          ) : (
+            <Field label={`${label}'s name`} error={action.at("name")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
         </div>
+        {person && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="First name" error={action.at("firstName") ?? action.at("name")}>
+              {(field) => <input {...field} className={INPUT} value={firstName} onChange={(event) => setFirstName(event.target.value)} />}
+            </Field>
+            <Field label="Last name" error={action.at("lastName")}>
+              {(field) => <input {...field} className={INPUT} value={lastName} onChange={(event) => setLastName(event.target.value)} />}
+            </Field>
+          </div>
+        )}
 
         {/* One doctor, one entry (Aryan, 27 Nov): a doctor is known by their PRC licence number,
             which is on every prescription; one already on file shows as soon as it is typed. */}
@@ -459,6 +537,75 @@ export function CustomerDialog(props: {
           townError={action.at("townCode") ?? action.at("city")}
           barangayError={action.at("barangayCode")}
         />
+        <Field label="Street address (house, street, building)" error={addressMissing ? "Type the street address: Dispatch delivers to it." : action.at("address")}>
+          {(field) => (
+            <input
+              {...field}
+              className={INPUT}
+              value={address}
+              onChange={(event) => {
+                setAddress(event.target.value);
+                setAddressMissing(false);
+              }}
+            />
+          )}
+        </Field>
+        <label className="-mt-2 flex items-center gap-2 text-[12.5px] text-slate-700">
+          <input type="checkbox" checked={sameDelivery} onChange={(event) => setSameDelivery(event.target.checked)} />
+          Deliver to this address
+        </label>
+        {!sameDelivery && (
+          <Field label="Deliver to" error={action.at("deliveryAddress")}>
+            {(field) => (
+              <input
+                {...field}
+                className={INPUT}
+                placeholder="Where the medicine goes: house, street, building, town"
+                value={deliveryAddress}
+                onChange={(event) => setDeliveryAddress(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {contactAsked && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Person to call" error={action.at("contactName")}>
+              {(field) => <input {...field} className={INPUT} value={contactName} onChange={(event) => setContactName(event.target.value)} />}
+            </Field>
+            <Field label="Their position" error={action.at("contactRole")}>
+              {(field) => (
+                <>
+                  <input
+                    {...field}
+                    className={INPUT}
+                    list="contact-roles"
+                    placeholder="Purchaser, pharmacist…"
+                    value={contactRole}
+                    onChange={(event) => setContactRole(event.target.value)}
+                  />
+                  <datalist id="contact-roles">
+                    {["Purchaser", "Purchase head", "Pharmacist", "OR nurse", "Owner", "Manager", "BAC secretariat"].map((one) => (
+                      <option key={one} value={one} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+            <Field label="Their phone" error={action.at("contactPhone")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={`${INPUT} font-mono`}
+                  type="tel"
+                  inputMode="tel"
+                  value={contactPhone}
+                  onChange={(event) => setContactPhone(event.target.value)}
+                  onBlur={(event) => setContactPhone(formatPhone(event.target.value) ?? "")}
+                />
+              )}
+            </Field>
+          </div>
+        )}
         {licensed && (
           // The hub's new-customer form for a business: its licence to operate and three papers.
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -613,30 +760,23 @@ export function CustomerDialog(props: {
           </div>
         )}
 
+        {asked.length > 0 && (
+          <ProfileQuestions fields={asked} answers={answers} onChange={setAnswers} errorAt={action.at} />
+        )}
+
         {/* What isn't needed to place an order, folded: open it to add more. */}
         <details
-          open={Boolean(address || specialty || (!licensed && ((kind !== "doctor" && licenceNo) || licenceExpires || tin)) || note)}
+          open={Boolean(specialty || (!licensed && ((kind !== "doctor" && licenceNo) || licenceExpires || tin)) || note)}
           className="group rounded-xl border border-slate-200 bg-white"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
             More details
             <span className="text-[11px] font-normal text-slate-400">
-              Address
-              {business && !licensed ? (kind === "doctor" ? ", specialty, licence expiry, TIN" : ", LTO, TIN") : ""}, note ·
+              {business && !licensed ? (kind === "doctor" ? "Specialty, licence expiry, TIN, note" : "LTO, TIN, note") : "Note"} ·
               optional
             </span>
           </summary>
           <div className="flex flex-col gap-3 border-t border-slate-100 p-3">
-            <Field label="Address (house, street, building)">
-              {(field) => (
-                <input
-                  {...field}
-                  className={INPUT}
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                />
-              )}
-            </Field>
             {kind === "doctor" && (
               <Field label="Specialty">
                 {(field) => (
@@ -811,5 +951,128 @@ export function CustomerDialog(props: {
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** A whole name split to start from: a title in front (Dr., Ms.), the last word the last name. */
+function splitName(whole: string): { title: string | null; first: string; last: string } {
+  const words = whole.trim().split(/\s+/).filter(Boolean);
+  const title = words[0] && /^(dr|mr|ms|mrs)\.?$/i.test(words[0]) ? `${words[0].replace(/\.$/, "").replace(/^./, (c) => c.toUpperCase())}.` : null;
+  const rest = title ? words.slice(1) : words;
+  if (rest.length <= 1) return { title, first: rest[0] ?? "", last: "" };
+  return { title, first: rest.slice(0, -1).join(" "), last: rest[rest.length - 1] ?? "" };
+}
+
+/** The answers as the form edits them: money in pesos, numbers as typed. */
+function shownAnswers(profile: Record<string, ProfileValue>, fields: CustomerField[] | undefined): Record<string, ProfileValue> {
+  const shown: Record<string, ProfileValue> = {};
+  for (const [key, value] of Object.entries(profile)) {
+    const field = fields?.find((one) => one.key === key);
+    shown[key] = field?.type === "money" && typeof value === "number" ? String(value / 100) : typeof value === "number" ? String(value) : value;
+  }
+  return shown;
+}
+
+/** The answers to send: each asked question's, in its kind (money in centavos, numbers as numbers). */
+function profileToSend(fields: CustomerField[], answers: Record<string, ProfileValue>): Record<string, ProfileValue> {
+  const sent: Record<string, ProfileValue> = {};
+  for (const field of fields) {
+    const value = answers[field.key];
+    if (value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length)) {
+      sent[field.key] = null;
+      continue;
+    }
+    if (field.type === "money") sent[field.key] = Math.round(Number(String(value).replace(/,/g, "")) * 100);
+    else if (field.type === "number") sent[field.key] = Number(String(value).replace(/,/g, ""));
+    else sent[field.key] = value;
+  }
+  return sent;
+}
+
+/** The Customer Type's own questions, in their sections (ovio's forms): folded unless one is needed
+ *  or answered. */
+function ProfileQuestions({
+  fields,
+  answers,
+  onChange,
+  errorAt,
+}: {
+  fields: CustomerField[];
+  answers: Record<string, ProfileValue>;
+  onChange: (next: Record<string, ProfileValue>) => void;
+  errorAt: (field: string) => string | undefined;
+}) {
+  const sections = [...new Set(fields.map((field) => field.section))];
+  const set = (key: string, value: ProfileValue) => onChange({ ...answers, [key]: value });
+  const open = fields.some((field) => field.required || (answers[field.key] !== undefined && answers[field.key] !== "" && answers[field.key] !== null));
+  return (
+    <details open={open} className="group rounded-xl border border-slate-200 bg-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
+        More about them
+        <span className="text-[11px] font-normal text-slate-400">{sections.join(", ")}</span>
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-slate-100 p-3">
+        {sections.map((section) => (
+          <div key={section} className="flex flex-col gap-2">
+            <div className="text-[11.5px] font-semibold text-slate-700">{section}</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {fields
+                .filter((field) => field.section === section)
+                .map((field) => {
+                  const value = answers[field.key];
+                  const label = field.required ? `${field.label} *` : field.label;
+                  const wide = field.type === "long_text" || field.type === "multi_choice";
+                  return (
+                    <div key={field.key} className={wide ? "sm:col-span-2" : undefined}>
+                      <Field label={label} error={errorAt(`profile.${field.key}`)}>
+                        {(props) =>
+                          field.type === "choice" ? (
+                            <select {...props} className={INPUT} value={String(value ?? "")} onChange={(event) => set(field.key, event.target.value || null)}>
+                              <option value="">Not set</option>
+                              {field.options.map((one) => (
+                                <option key={one} value={one}>
+                                  {one}
+                                </option>
+                              ))}
+                            </select>
+                          ) : field.type === "multi_choice" ? (
+                            <div id={props.id} className="flex flex-wrap gap-x-4 gap-y-1">
+                              {field.options.map((one) => {
+                                const list = Array.isArray(value) ? value : [];
+                                return (
+                                  <label key={one} className="flex items-center gap-1.5 text-[12.5px] text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={list.includes(one)}
+                                      onChange={(event) => set(field.key, event.target.checked ? [...list, one] : list.filter((x) => x !== one))}
+                                    />
+                                    {one}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          ) : field.type === "long_text" ? (
+                            <textarea {...props} rows={2} className={INPUT} value={String(value ?? "")} onChange={(event) => set(field.key, event.target.value)} />
+                          ) : (
+                            <input
+                              {...props}
+                              className={INPUT}
+                              type={field.type === "date" ? "date" : field.type === "phone" ? "tel" : "text"}
+                              inputMode={field.type === "number" || field.type === "money" ? "decimal" : undefined}
+                              value={String(value ?? "")}
+                              onChange={(event) => set(field.key, event.target.value)}
+                            />
+                          )
+                        }
+                      </Field>
+                      {field.help && <p className="mt-0.5 text-[11px] text-slate-500">{field.help}</p>}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

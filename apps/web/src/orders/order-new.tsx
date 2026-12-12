@@ -934,13 +934,18 @@ export function OrderNew({
     if (!picked) return;
     setAddress(
       restoredAddress.current ??
+        // Their own delivery address when they keep one (12 Dec), else their address.
+        (picked.deliveryAddress ||
         (picked.address &&
         picked.city &&
         picked.address.toLowerCase().endsWith(picked.city.toLowerCase())
           ? picked.address
-          : [picked.address, picked.city].filter(Boolean).join(", ")),
+          : [picked.address, picked.city].filter(Boolean).join(", "))),
     );
     restoredAddress.current = null;
+    // A business's person to call receives it, unless someone is already typed (12 Dec).
+    if (picked.contactName) setReceiver((now) => now || picked.contactName || "");
+    if (picked.contactPhone) setReceiverPhone((now) => now || picked.contactPhone || "");
     // No proof of payment is asked by the order's own terms now, not the customer's file (29 Nov,
     // the walk): see `proofReason` below.
   }, [picked]);

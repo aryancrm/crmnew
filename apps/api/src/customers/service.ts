@@ -20,6 +20,8 @@ import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
 import { bytesOf, keepFile } from "../files/store";
 import { formatPhone } from "../phone";
+import { checkedProfile } from "./fields";
+import { divisionOf } from "../orders/divisions";
 import type {
   CustomerCan,
   CustomerDetail,
@@ -33,6 +35,7 @@ import type {
   MyArea,
   PaymentTerms,
   ToCollect,
+  ProfileValue,
 } from "../types";
 
 export const CUSTOMER_KINDS: CustomerList["kinds"] = [
@@ -591,6 +594,8 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
             c.licence_owner as "licenceOwner", c.lto_type as "ltoType", ${day("c.licence_issued")} as "licenceIssued",
+            c.title, c.first_name as "firstName", c.last_name as "lastName", c.delivery_address as "deliveryAddress",
+            c.contact_name as "contactName", c.contact_role as "contactRole", c.contact_phone as "contactPhone", c.profile,
             c.area_id::int as "areaId", a.name as area,
             -- The sheet's channel of the seat that has the customer's area; PAP as PAP; else the area's code.
             (case when ch.code = 'PAP' then ch.code else coalesce((select seat_division(ds.id) from seat ds
@@ -1098,13 +1103,17 @@ export async function addCustomer(
       tx,
       sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, specialty, works_at,
             licence_no, licence_expires, tin, licence_owner, lto_type, licence_issued,
-            payment_terms, payment_days, credit_limit, note, review, added_by)
+            payment_terms, payment_days, credit_limit, note, review, added_by,
+            title, first_name, last_name, delivery_address, contact_name, contact_role, contact_phone, profile)
           values (${input.kind}, ${name}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)}, ${clean(input.email)},
             ${clean(input.address)}, ${city}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
             ${clean(input.licenceNo)}, ${clean(input.licenceExpires)}::date, ${clean(input.tin)},
             ${clean(input.licenceOwner)}, ${clean(input.ltoType)}, ${clean(input.licenceIssued)}::date,
             ${terms}, ${days}, ${can.manage ? (input.creditLimit ?? null) : null}, ${clean(input.note)},
-            ${can.manage ? "ok" : "to_review"}, ${me.id})
+            ${can.manage ? "ok" : "to_review"}, ${me.id},
+            ${clean(input.title)}, ${clean(input.firstName)}, ${clean(input.lastName)}, ${clean(input.deliveryAddress)},
+            ${clean(input.contactName)}, ${clean(input.contactRole)}, ${formatPhone(input.contactPhone)},
+            ${JSON.stringify(await checkedProfile(tx, input.kind, input.profile, {}, divisionsAsked(me), true))}::jsonb)
           returning id::int as id`,
     );
     const id = made?.id as number;
@@ -1115,6 +1124,16 @@ export async function addCustomer(
     await followMap(tx, me.id, { customerId: id, why: "town", added: true });
     return id;
   });
+}
+
+/** Whose Division's questions a person answers: a seller's own Divisions; Management, the CEO and
+ *  the Admin every Division's (null). */
+function divisionsAsked(me: Me): string[] | null {
+  if (may(me, ["management", "admin", "ceo"])) return null;
+  const own = (me.divisions ?? (me.channel?.division ? [me.channel.division] : []))
+    .map(divisionOf)
+    .filter((one): one is string => Boolean(one));
+  return own.length ? own : null;
 }
 
 /** Changes a customer the person can see. Area, terms and credit only by those who manage customers. */
@@ -1129,9 +1148,9 @@ export async function saveCustomer(
   const picked = pickedPlace(input.townCode, input.barangayCode);
   const city = picked ? describePlace(picked.town) : clean(input.city);
   await db.transaction(async (tx) => {
-    const [now] = await rows<{ kind: CustomerKind }>(
+    const [now] = await rows<{ kind: CustomerKind; profile: Record<string, ProfileValue> }>(
       tx,
-      sql`${team(me)} select c.kind from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
+      sql`${team(me)} select c.kind, c.profile from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
     );
     if (!now) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
     await samePhoneRefused(tx, now.kind, phoneKey(input.phone), id);
@@ -1162,6 +1181,23 @@ export async function saveCustomer(
             licence_issued = ${clean(input.licenceIssued)}::date
           where id = ${id}`,
     );
+    // The name's parts, the delivery address, the contact person and the answers, when the form sends
+    // them (an older caller sending only the name leaves them as they were).
+    if (input.firstName !== undefined || input.lastName !== undefined || input.title !== undefined)
+      await tx.execute(
+        sql`update customer set title = ${clean(input.title)}, first_name = ${clean(input.firstName)}, last_name = ${clean(input.lastName)} where id = ${id}`,
+      );
+    if (input.deliveryAddress !== undefined)
+      await tx.execute(sql`update customer set delivery_address = ${clean(input.deliveryAddress)} where id = ${id}`);
+    if (input.contactName !== undefined || input.contactRole !== undefined || input.contactPhone !== undefined)
+      await tx.execute(
+        sql`update customer set contact_name = ${clean(input.contactName)}, contact_role = ${clean(input.contactRole)},
+              contact_phone = ${formatPhone(input.contactPhone)} where id = ${id}`,
+      );
+    if (input.profile !== undefined) {
+      const profile = await checkedProfile(tx, now.kind, input.profile, now.profile ?? {}, divisionsAsked(me), false);
+      await tx.execute(sql`update customer set profile = ${JSON.stringify(profile)}::jsonb where id = ${id}`);
+    }
     // The town and barangay, when the form sends them (a picked town, or taken off with null).
     if (input.townCode !== undefined)
       await tx.execute(
