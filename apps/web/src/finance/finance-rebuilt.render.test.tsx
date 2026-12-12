@@ -76,7 +76,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
       "Accounting & BIR",
       "Team figures",
     ]);
-    expect(space.groups[0]?.items[0]?.to).toBe("/");
+    expect(space.groups[0]?.items[0]?.to).toBe("/home");
     expect(line(space.groups[0]?.items[1]?.children ?? [])).toEqual([
       ["Orders to check", "/finance", "finance"],
       ["Money to collect", "/finance/collect", "latePayments"],
@@ -84,6 +84,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
       ["Invoices", "/invoices", null],
       ["Credit notes", "/books/creditnotes", null],
       ["Guarantee letters", "/finance/gl", null],
+      ["Promos & bundles", "/finance/promos", null],
       ["Refunds & returns", "/returns", "refunds"],
       ["Customers", "/customers", null],
     ]);
@@ -98,6 +99,7 @@ describe("Finance's menu, domain-clustered workflow dropdowns (1 Dec)", () => {
     expect(space.groups[0]?.items[3]?.children?.map((one) => one.label)).toEqual([
       "Operating expenses",
       "MedRep reimbursements",
+      "Marketing activities",
       "Payroll to Books",
     ]);
     expect(space.groups[0]?.items[4]?.children?.map((one) => one.label)).toEqual([
@@ -192,7 +194,7 @@ describe("Finance Living Overview dashboard (NABHI_FINANCE pattern, max 5 widget
 
 describe("Finance's old addresses land on the right list, the filter kept", () => {
   it("knows where each one is now", () => {
-    const at = (path: string, home: "/" | "/finance" = "/") => {
+    const at = (path: string, home: "/home" | "/finance" = "/home") => {
       const [pathname = "", search = ""] = path.split("?");
       return movedTo(pathname, search ? `?${search}` : "", home);
     };
@@ -210,7 +212,7 @@ describe("Finance's old addresses land on the right list, the filter kept", () =
     expect(at("/owed?by=team")).toBe("/finance/collect?by=team");
     expect(at("/payments?month=2026-11&method=cash")).toBe("/finance/received?month=2026-11&method=cash");
     // Prepaid orders: the person's own Orders to check with the chip on.
-    expect(at("/finance/prepaid")).toBe("/?terms=advance");
+    expect(at("/finance/prepaid")).toBe("/home?terms=advance");
     expect(at("/finance/prepaid?tab=hold", "/finance")).toBe("/finance?tab=hold&terms=advance");
     expect(at("/refunds")).toBe("/returns?status=refunds");
     // Not moved: the pages that stay.
@@ -234,7 +236,7 @@ describe("Finance's old addresses land on the right list, the filter kept", () =
     expect(land("/collect?way=gl", finance)).toBe("→ /finance/collect?way=gl");
     expect(land("/owed", ceo)).toBe("→ /finance/collect?view=customer");
     expect(land("/payments?month=2026-11", finance)).toBe("→ /finance/received?month=2026-11");
-    expect(land("/finance/prepaid", finance)).toBe("→ /?terms=advance");
+    expect(land("/finance/prepaid", finance)).toBe("→ /home?terms=advance");
     expect(land("/finance/prepaid", ceo)).toBe("→ /finance?terms=advance");
     expect(land("/refunds", management)).toBe("→ /returns?status=refunds");
     expect(land("/returns", finance)).toBe("not moved");

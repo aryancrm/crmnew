@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, portalSpace, sellerSectionOf, type Space, spaceFor, wholeSellerMenu } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -64,6 +64,7 @@ const plain = (space: Space) => ({
 describe("each MedRep's menu", () => {
   for (const [kind, seat] of Object.entries(MEDREPS))
     it(`${kind} sees the same menu`, () => {
+      // Sales Hub (PLAN 47): the one menu in sections, Sell, Customers, PAP for PAP's people.
       expect(plain(spaceFor(medrep(seat), "/"))).toMatchSnapshot();
     });
 });
@@ -124,7 +125,7 @@ describe("office or field (docs/PLAN.md 29)", () => {
   });
 
   it("a field seat in a channel that sells by phone gets the visits folder", () => {
-    const space = as(MEDREPS["B2B NBD"] as Seat, "field");
+    const space = wholeSellerMenu({ ...medrep(MEDREPS["B2B NBD"] as Seat), works: "field" } as Me);
     expect(pages(space)).toEqual(expect.arrayContaining(["/visits", "/field/plan", "/visits/expenses"]));
     const labels = space.groups[0]?.items.map((one) => one.label) ?? [];
     expect(labels.indexOf("Visits")).toBe(labels.indexOf("My numbers") - 1);
@@ -132,7 +133,8 @@ describe("office or field (docs/PLAN.md 29)", () => {
 });
 
 describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
-  const space = spaceFor(medrep(MEDREPS["Rx CHC"] as Seat), "/");
+  // His whole menu, before Sales Hub and CRM share it out (PLAN 47).
+  const space = wholeSellerMenu(medrep(MEDREPS["Rx CHC"] as Seat));
   const items = space.groups[0]?.items ?? [];
 
   it("has his doctors and all his customers in Doctors, and no My prescriptions link", () => {
@@ -157,8 +159,10 @@ describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
   });
 
   it("names the field's reports visit reports on the heads' and the CEO's menus too", () => {
-    const as = (role: "team_lead" | "manager" | "ceo") =>
-      spaceFor({ ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me, "/");
+    const as = (role: "team_lead" | "manager" | "ceo") => {
+      const me = { ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me;
+      return role === "ceo" ? spaceFor(me, "/") : wholeSellerMenu(me);
+    };
     for (const role of ["team_lead", "manager", "ceo"] as const) {
       const links = allItems(as(role).groups.flatMap((group) => group.items));
       // The Country Mentor's field folder is three pages (PLAN 270): his reports open from Team today.
@@ -243,7 +247,7 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
   const mentor = head("manager", { channel: "RX", title: "PH Country Mentor", business: "RX" });
 
   it("has his team's patients' refills beside his customers, with no count of another list", () => {
-    const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
+    const lookUp = wholeSellerMenu(mentor).groups.find((group) => group.title === "Look up");
     // Named as the page and his Home's card name them (29 Nov, the full check).
     // The Directory's Doctors first (30 Nov), then his customers and the refills.
     expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
@@ -254,15 +258,15 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
     // The Territory Map right after Home (30 Nov), not under Look up.
-    expect(spaceFor(mentor, "/").groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
+    expect(wholeSellerMenu(mentor).groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
     expect(lookUp?.items[3]?.badge).toBeUndefined();
     // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
     expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {
-    expect(spaceFor(mentor, "/").tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
-    const coach = spaceFor(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }), "/");
+    expect(wholeSellerMenu(mentor).tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
+    const coach = wholeSellerMenu(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }));
     expect(coach.groups[0]?.items.some((one) => one.to === "/to-call" && one.label === "Refills due")).toBe(true);
     // And the coach over the Online desk has her teams' patients' refills beside her customers, as he
     // has (29 Nov, the full check: only typing the address opened them).
@@ -375,7 +379,7 @@ describe("Quotations in the menus (docs/PLAN.md 38)", () => {
 
   it("leaves the phone's bottom tabs as they were", () => {
     const tabs = (me: Me) => {
-      const space = spaceFor(me, "/");
+      const space = wholeSellerMenu(me);
       return (space.tabs ?? space.groups.flatMap((group) => group.items)).slice(0, space.cta ? 4 : 5).map((one) => one.short ?? one.label);
     };
     expect(tabs(medrep(MEDREPS["B2B NBD"] as Seat))).toEqual(["Home", "Prospects", "Orders", "Numbers"]);
@@ -440,5 +444,69 @@ describe("the CEO's menu: Reports in one place, nothing an app holds lost", () =
         if (page.to) expect(reached.has(page.to), `${app.key}: ${page.label} (${page.to})`).toBe(true);
       }
     }
+  });
+});
+
+describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
+  const pagesOf = (space: Space) => allItems(space.groups.flatMap((group) => group.items)).map((one) => one.to);
+  const lead = (seat: Seat, role: "team_lead" | "manager"): Me => ({ ...medrep(seat), role, roleLabel: role }) as unknown as Me;
+  const sellers: Me[] = [
+    ...Object.values(MEDREPS).map(medrep),
+    lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager"),
+    lead({ channel: "TS", title: "Sales Coach", business: "RX" }, "team_lead"),
+    lead({ channel: "HOSP", title: "Team Lead" }, "team_lead"),
+    lead({ channel: "B2B", title: "B2B Head" }, "manager"),
+  ];
+  const titled = (space: Space, title: string) => space.groups.find((group) => group.title === title);
+
+  it("loses no page: each one of a seller's menu is in Sales Hub or the portal", () => {
+    for (const me of sellers) {
+      const shown = new Set([...pagesOf(spaceFor(me, "/")), ...pagesOf(portalSpace(me))]);
+      for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
+    }
+  });
+
+  it("has no PAP page in a company without PAP (our control panel's switch, 11 Dec)", () => {
+    for (const me of sellers) {
+      const without = { ...me, features: [] } as Me;
+      expect(pagesOf(spaceFor(without, "/")).some((to) => to.startsWith("/pap")), String(me.title)).toBe(false);
+      expect(spaceFor(without, "/").cta?.to.startsWith("/pap") ?? false).toBe(false);
+    }
+    const pap = Object.values(MEDREPS).map(medrep).find((one) => one.channel?.code === "PAP");
+    if (pap) {
+      expect(pagesOf(spaceFor(pap, "/")).some((to) => to.startsWith("/pap"))).toBe(true);
+      expect(titled(spaceFor({ ...pap, features: [] } as Me, "/"), "PAP")).toBeUndefined();
+    }
+  });
+
+  it("is one app on every page, whatever app an old sign-in named", () => {
+    for (const me of sellers)
+      for (const workspace of [null, "saleshub", "crm", "pap"])
+        for (const page of ["/", "/orders", "/field/clients", "/pap"]) expect(spaceFor({ ...me, workspace } as Me, page).label, String(me.title)).toBe("Sales Hub");
+  });
+
+  it("puts the orders first and the customers, doctors and visits under Customers", () => {
+    const chc = spaceFor(medrep(MEDREPS["Hospital CHC"] as Seat), "/");
+    const work = allItems(chc.groups[0]?.items ?? []).map((one) => one.to);
+    expect(work.slice(0, 2)).toEqual(["/home", "/orders"]);
+    expect(work.some((to) => sellerSectionOf(medrep(MEDREPS["Hospital CHC"] as Seat), to) === "customers")).toBe(false);
+    expect(chc.groups[1]?.title).toBe("Customers");
+    expect(pagesOf({ ...chc, groups: [titled(chc, "Customers") as never] })).toContain("/field/clients");
+    expect(chc.cta?.to).toBe("/orders/new");
+    expect(chc.cta2).toEqual(wholeSellerMenu(medrep(MEDREPS["Hospital CHC"] as Seat)).cta2);
+  });
+
+  it("gives PAP's people a PAP section, and the others their patients with PAP among their work", () => {
+    const pap = spaceFor(medrep(MEDREPS["PAP MedRep"] as Seat), "/");
+    expect(pagesOf({ ...pap, groups: [titled(pap, "PAP") as never] }).some((to) => to.startsWith("/pap"))).toBe(true);
+    const rx = spaceFor(medrep(MEDREPS["Rx CHC"] as Seat), "/");
+    expect(titled(rx, "PAP")).toBeUndefined();
+    expect(pagesOf(rx).some((to) => to.startsWith("/pap"))).toBe(true);
+  });
+
+  it("names the team links My team, and leaves the team's leave to the portal", () => {
+    const mentor = lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager");
+    expect(spaceFor(mentor, "/").groups.map((group) => group.title)).not.toContain("Team");
+    expect(pagesOf(spaceFor(mentor, "/")).some((to) => to.startsWith("/hr/leave") || to.startsWith("/hr/attendance"))).toBe(false);
   });
 });

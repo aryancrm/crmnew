@@ -1,4 +1,5 @@
 import { MedicineRequestsPage } from "./inventory/requests";
+import { hasPap, readsMarketing } from "./menus";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -85,6 +86,11 @@ import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
 import { NotBuilt, OnlyFor } from "./home/not-built";
 import { Order } from "./orders/order";
+import { MarketingApproveLink } from "./marketing/approve-link";
+import { MarketingDetail } from "./marketing/detail";
+import { MarketingForm } from "./marketing/form";
+import { MarketingList } from "./marketing/list";
+import { MarketingSettings } from "./marketing/settings";
 import { QuotationPage } from "./quotations/quotation";
 import { QuotationForm } from "./quotations/quotation-form";
 import { QuotationPrintPage } from "./quotations/quotation-print";
@@ -95,6 +101,7 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
+import { PromosPage } from "./finance/promos";
 import { FinanceHome } from "./finance/home";
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
@@ -127,6 +134,7 @@ import { SettingsPage } from "./admin/settings";
 import { AppSettingsPage } from "./admin/app-settings";
 import { SecurityPage } from "./admin/security";
 import { AppAccessPage } from "./admin/apps";
+import { CustomerFormPage } from "./admin/customer-form";
 import { OpenApp } from "./account/open-app";
 import { AddressSlip, DeliveryReceipt, Shipments } from "./dispatch/shipments";
 import { SpeedPage } from "./desk/speed";
@@ -257,6 +265,8 @@ createRoot(root).render(
           <Route path="/hr/print/leave/:id" element={<PrintPage key="leave" of="leave" />} />
           <Route path="/hr/print/form/:id" element={<PrintPage key="form" of="form" />} />
           <Route path="/hr/documents/:id" element={<DocumentPaperPage />} />
+          {/* A marketing activity's emailed approval link: no sign-in, the link is its key. */}
+          <Route path="/approve/mktg/:token" element={<MarketingApproveLink />} />
           <Route element={<Shell />}>
             {/* All Books & BIR screens now render natively inside the CRM Shell (zero dark Zoho sidebar). */}
             <Route path="books" element={<BooksShell />}>
@@ -305,6 +315,8 @@ createRoot(root).render(
               <Route path=":list/:id" element={<BookListPage />} />
             </Route>
             <Route index element={<Home />} />
+            {/* A person's own Home (11 Dec 2026): "/" is the company's home page, for everyone. */}
+            <Route path="home" element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
@@ -342,9 +354,10 @@ createRoot(root).render(
             <Route path="settings/apps/:app" element={<AppSettingsPage />} />
             <Route path="admin/security" element={<SecurityPage />} />
             <Route path="admin/apps" element={<AppAccessPage />} />
+            <Route path="admin/customer-form" element={<CustomerFormPage />} />
             <Route path="open/:key" element={<OpenApp />} />
             <Route path="leads" element={<OnlyFor allow={readsOnlineDesk}><LeadsDesk /></OnlyFor>} />
-            <Route path="pap" element={<LeadsDesk key="pap" desk="pap" />} />
+            <Route path="pap" element={<OnlyFor allow={hasPap}><LeadsDesk key="pap" desk="pap" /></OnlyFor>} />
             <Route path="leads/:id" element={<LeadPage key="lead" />} />
             <Route path="website-order" element={<WebsiteOrderPage />} />
             <Route path="orders" element={<Orders />} />
@@ -354,6 +367,12 @@ createRoot(root).render(
             <Route path="orders/:id/sales-order" element={<SalesOrderPage />} />
             <Route path="orders/:id/purchase-order" element={<CustomerPoPage />} />
             <Route path="orders/:id" element={<Order />} />
+            {/* Marketing activities (MKTG, from the old Getmeds system): asked, approved up the line, released, liquidated. */}
+            <Route path="marketing" element={<OnlyFor allow={readsMarketing}><MarketingList /></OnlyFor>} />
+            <Route path="marketing/new" element={<OnlyFor allow={readsMarketing}><MarketingForm key="new" /></OnlyFor>} />
+            <Route path="marketing/settings" element={<OnlyFor allow={(me) => me.role === "admin"}><MarketingSettings /></OnlyFor>} />
+            <Route path="marketing/:id" element={<OnlyFor allow={readsMarketing}><MarketingDetail /></OnlyFor>} />
+            <Route path="marketing/:id/resubmit" element={<OnlyFor allow={readsMarketing}><MarketingForm key="resubmit" /></OnlyFor>} />
             {/* A business's quotations (PLAN 38): written, answered, made into a sales order. */}
             <Route path="quotations" element={<OnlyFor allow={readsQuotations}><QuotationsPage /></OnlyFor>} />
             <Route path="quotations/new" element={<OnlyFor allow={placesOrders}><QuotationForm key="new" mode="new" /></OnlyFor>} />
@@ -390,6 +409,7 @@ createRoot(root).render(
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
+            <Route path="finance/promos" element={<PromosPage />} />
             <Route path="finance/reimbursements" element={<ReimbursementsPage />} />
             <Route path="finance/payroll" element={<PayrollGlPage />} />
             <Route path="finance/mine" element={<MyConfirmations />} />

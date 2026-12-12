@@ -223,18 +223,17 @@ describe("prices and promos", () => {
     expect(negative.status).toBe(400);
 
     expect(
-      (await post("sarla", path, { prices: { hospital: 126000, bidding: 119000, doctor: null } }))
+      (await post("sarla", path, { prices: { hospital: 126000, doctor: null } }))
         .status,
     ).toBe(200);
     const page = await detail(medicine.id, "sarla");
-    expect(page.prices).toEqual({ patient: 140000, hospital: 126000, bidding: 119000 });
+    expect(page.prices).toEqual({ patient: 140000, hospital: 126000 });
     expect(
       page.priceChanges
-        .slice(0, 3)
+        .slice(0, 2)
         .map((row) => `${row.what}: ${row.old} -> ${row.new}`)
         .sort(),
     ).toEqual([
-      "Bidding price: null -> 119000",
       "Doctor price: 125000 -> null",
       "Hospital price: 128000 -> 126000",
     ]);
@@ -335,8 +334,9 @@ describe("all medicines", () => {
   it("lists every medicine with its details, every price, the promo and its stock", async () => {
     const response = await get("ryan", "/api/inventory/medicines");
     expect(response.status).toBe(200);
-    // The catalogue's reads, plus one of what placed orders have promised and one of the offers.
-    expect(queries(response)).toBe(7);
+    // The catalogue's reads, plus one of what placed orders have promised, one of the offers and
+    // one of the bundles running.
+    expect(queries(response)).toBe(8);
     const page = (await response.json()) as import("../types").Catalogue;
     const anastrozole = page.rows.find((row) => row.name === "Anastrozole");
     expect(anastrozole).toMatchObject({

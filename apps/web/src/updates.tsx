@@ -97,7 +97,8 @@ export function UpdatesList({ box }: { box: UpdatesBox }) {
       await api(`/api/notifications/${row.id}/read`, { body: {} }).catch(() => null);
       await queries.invalidateQueries({ queryKey: ["notifications"] });
     }
-    if (row.link) navigate(row.link);
+    // An update made before 11 Dec 2026 links "/" for the Home: the person's own Home is /home now.
+    if (row.link) navigate(row.link === "/" || row.link.startsWith("/?") ? `/home${row.link.slice(1)}` : row.link);
   }
   async function readAll() {
     await Promise.all(

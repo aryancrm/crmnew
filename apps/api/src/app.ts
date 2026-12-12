@@ -1,8 +1,9 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { marketingRoutes } from "./marketing/routes";
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
-import { companyNow, otherCompanies } from "./companies/context";
+import { companyFeatures, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
@@ -23,7 +24,7 @@ import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
 import { hashPassword, passwordProblem } from "./auth/password";
-import { ownWorkspace, WORKSPACE_KEYS, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
+import { DOOR_KEYS, doorKey, ownWorkspace, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
 import type { Role } from "./people/roles";
 import {
   BACK_COOKIE,
@@ -413,7 +414,11 @@ export function createApp(db: Database, options: AppOptions) {
         password: z.string().min(1, "Type your password.").max(200),
         // The department page signed in at. The web app always sends it; without it the session
         // is opened for the login's own department.
-        workspace: z.enum(WORKSPACE_KEYS, { error: "Pick the department." }).optional(),
+        // An old seller door (MedReps, Team leads, Heads) is Sales Hub now (PLAN 47).
+        workspace: z
+          .enum(DOOR_KEYS, { error: "Pick the department." })
+          .transform((key) => doorKey(key) as WorkspaceKey)
+          .optional(),
         // Add another account: this browser keeps the one in use beside it, to switch between.
         add: z.boolean().optional(),
       }),
@@ -660,14 +665,15 @@ export function createApp(db: Database, options: AppOptions) {
   // With the apps the Admin gave them on top of their own (PLAN 45): their tiles and menus.
   app.get("/api/me", signedIn, async (c) => {
     const me = c.get("me");
-    return c.json({ me });
+    // With the company's extras (our control panel's switches: PAP), so its screens show what it has.
+    return c.json({ me: { ...me, features: companyFeatures() } });
   });
 
   // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a
   // role given on top, it works in that role (auth/sessions.ts). Back in their own: their seat's.
   app.post("/api/auth/workspace", signedIn, async (c) => {
     const me = c.get("me");
-    const { workspace } = await readBody(c, z.object({ workspace: z.enum(WORKSPACE_KEYS) }));
+    const { workspace } = await readBody(c, z.object({ workspace: z.enum(DOOR_KEYS).transform((key) => doorKey(key) as WorkspaceKey) }));
     if (!me.sessionId) throw new Refusal(400, "invalid", "This sign-in can't change app.");
     if (!(await opensApp(db, workspace, me.id, me.seatRole ?? me.role)))
       throw new Refusal(403, "wrong_department", `You have no access to ${workspaceByKey(workspace)?.label ?? "that app"}.`);
@@ -884,6 +890,7 @@ export function createApp(db: Database, options: AppOptions) {
   checkRoutes(app, db, signedIn);
   // Before the orders' own, as every address of theirs is /api/quotations.
   quotationRoutes(app, db, signedIn);
+  marketingRoutes(app, db, signedIn);
   reportRoutes(app, db, signedIn);
   orderRoutes(app, db, signedIn);
   financeRoutes(app, db, signedIn);

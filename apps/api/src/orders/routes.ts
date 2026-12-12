@@ -89,6 +89,7 @@ const orderInput = z.object({
           .nullish(),
         reason: optional(300),
         free: z.boolean().optional(),
+        bundleId: z.number().int().positive().nullish(),
       }),
     )
     .min(1, "Add at least one medicine.")

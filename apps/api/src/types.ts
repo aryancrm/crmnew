@@ -76,6 +76,8 @@ export type PortalDepartment = {
 };
 
 export type Me = {
+  /** The company's extras, switched in our control panel ("pap"); sent with /api/me. Missing: all. */
+  features?: string[];
   id: number;
   name: string;
   email: string | null;
@@ -208,6 +210,9 @@ export type CatalogueRow = MedicineInput & {
   prices: Partial<Record<BuyerType, number>>;
   /** The price of a whole pack where one was set; otherwise a pack is its pieces added up. */
   packPrices: Partial<Record<BuyerType, number>>;
+  /** The SRP (suggested retail price), one piece and a pack: the same for every Division. */
+  srp: number | null;
+  srpPack: number | null;
   /** The promo running today, if any. */
   promo: { name: string; amount: number; endsOn: string } | null;
   /** The offers running today (Buy X Take Y, a special price), each for a kind of buyer or all. */
@@ -234,6 +239,34 @@ export type CatalogueOffer = {
   name: string;
   /** None: it runs until someone ends it. */
   endsOn: string | null;
+  /** Finance's promo kinds (12 Dec): Buy X Take Y, a special price, % off, ₱ off each piece. */
+  kind: "free_goods" | "special_price" | "percent" | "amount_off";
+  /** Hundredths of a percent off (1000 = 10%), for "percent". */
+  percentBp: number | null;
+  /** Centavos off each piece, for "amount_off". */
+  amountOff: number | null;
+  /** The Divisions it is for; none: every Division. */
+  divisions: string[];
+};
+
+/** Medicines sold together at one price for the set (Finance's bundles, 12 Dec), for its Divisions. */
+export type CatalogueBundle = {
+  id: number;
+  name: string;
+  /** Centavos for one set. */
+  price: number;
+  divisions: string[];
+  endsOn: string | null;
+  items: { medicineId: number; qty: number }[];
+};
+
+/** Finance's Promos & bundles page: every promo and bundle running, coming, or ended in 90 days. */
+export type PromoBoard = {
+  can: { edit: boolean };
+  today: string;
+  divisions: string[];
+  promos: (MedicineOffer & { medicineId: number; medicine: string })[];
+  bundles: (Omit<CatalogueBundle, "items"> & { startsOn: string; note: string | null; state: "now" | "later" | "ended"; by: string; items: { medicineId: number; qty: number; medicine: string }[] })[];
 };
 
 export type MedicineOffer = CatalogueOffer & {
@@ -245,6 +278,10 @@ export type MedicineOffer = CatalogueOffer & {
 };
 
 export type OfferInput = {
+  kind?: "free_goods" | "special_price" | "percent" | "amount_off";
+  percentBp?: number | null;
+  amountOff?: number | null;
+  divisions?: string[];
   buyerKind: CustomerKind | null;
   buy: number;
   take: number;
@@ -261,6 +298,8 @@ export type Catalogue = {
   buyerTypes: { key: BuyerType; label: string }[];
   categories: string[];
   rows: CatalogueRow[];
+  /** The bundles running today (each for its Divisions). */
+  bundles: CatalogueBundle[];
 };
 
 export type MedicineInput = {
@@ -703,6 +742,52 @@ export type CustomerInput = {
   paymentTerms?: PaymentTerms;
   paymentDays?: number | null;
   creditLimit?: number | null;
+  /** A person's title (Dr., Ms.), first and last name (getmeds-system's form, 12 Dec): `name` is
+   *  made of them on the form. */
+  title?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  /** Where the medicine goes when it isn't the address; none: the address. */
+  deliveryAddress?: string | null;
+  /** A business's person to call: name, position, phone. */
+  contactName?: string | null;
+  contactRole?: string | null;
+  contactPhone?: string | null;
+  /** The answers to the Customer Type's own questions (customer_question), by key. */
+  profile?: Record<string, ProfileValue>;
+};
+
+export type ProfileValue = string | number | string[] | null;
+
+/** One question of the customer form (Admin panel → Customer form, 12 Dec). */
+export type CustomerField = {
+  id: number;
+  key: string;
+  label: string;
+  type: "text" | "long_text" | "number" | "money" | "date" | "phone" | "choice" | "multi_choice";
+  section: string;
+  options: string[];
+  /** The Customer Types it is asked of; none: every type. */
+  kinds: string[];
+  /** The Divisions whose people are asked it; none: every Division. */
+  divisions: string[];
+  required: boolean;
+  hidden: boolean;
+  help: string | null;
+  sort: number;
+  standard: boolean;
+};
+export type CustomerFieldList = { can: { edit: boolean }; fields: CustomerField[] };
+export type CustomerFieldInput = {
+  label: string;
+  type: CustomerField["type"];
+  section?: string | null;
+  options?: string[];
+  kinds?: string[];
+  divisions?: string[];
+  required?: boolean;
+  hidden?: boolean;
+  help?: string | null;
 };
 
 /** A business customer's paper (the hub asked a hospital for all three). */
@@ -1244,6 +1329,8 @@ export type OrderDashboard = {
     sentBack: number;
     /** Quotations waiting on our side (the Quotations page's "To do" tab). */
     quotations?: number;
+    /** Marketing activities waiting on this person. */
+    marketing?: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
     /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
@@ -1294,6 +1381,8 @@ export type OrderItemInput = {
   reason?: string | null;
   /** A free line: the same medicine again at no charge (a Buy 1 Take 1, a sample). */
   free?: boolean;
+  /** Sold as part of a bundle (priceKind "bundle"): its share of the set's price, worked out by the server. */
+  bundleId?: number | null;
 };
 
 export type OrderInput = {
@@ -1425,6 +1514,12 @@ export type OrderUsual = {
     type: OrderType | null;
     /** The doctor named on it (who sent the patient, on a referral). */
     doctor: { id: number; name: string } | null;
+    /** Its paid medicines (no free or bundle lines), for "Repeat their last order" (12 Dec). */
+    items: { medicineId: number; qty: number; priceKind: string; name: string }[];
+    deliveryAddress: string | null;
+    receiver: string | null;
+    receiverPhone: string | null;
+    note: string | null;
   } | null;
   myTerms: string[];
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
@@ -1654,6 +1749,8 @@ export type OrderDetail = {
     rx: boolean;
     /** Priced by an offer, or the free pieces an offer added (worked out by the system). */
     offerId: number | null;
+    /** Sold as part of a bundle (Finance's, 12 Dec): its share of the set's price. */
+    bundleId: number | null;
     /** Kept cold from the shelf to the customer (Inventory's cold-chain mark): packed cold. */
     cold: boolean;
     /** A cold-chain box (styro): its price is what Management typed on this order. */
@@ -2694,6 +2791,10 @@ export type LeadCase = {
     glLetterNo: string | null;
     glAmount: number | null;
     glLetterOn: string | null;
+    /** What the seller said on handing over (12 Dec): cash the patient adds over the letter, and
+     *  whether they pick it up or have it delivered. */
+    cashAdded: number | null;
+    fulfilment: "pickup" | "deliver" | null;
     glExpiresOn: string | null;
     glVerifiedAt: string | null;
     /** The claim after delivery (guarantee letter). */

@@ -3,6 +3,7 @@
 // at their buying inside it, then their parts on the left (orders, medicines, money, enquiries,
 // doctors, details, activity) with the open one on the right. Everything comes from one read.
 
+import { hasPap } from "../menus";
 import { RefillCard } from "./refill";
 import { RefillFlow, refillFrom, refillsList } from "./refill-flow";
 import { ActionBar, NextCard, useCustomerWork } from "./customer-work";
@@ -11,6 +12,7 @@ import { FieldPanel } from "../mr/clients";
 import { useMenuLabel } from "../mr/parts";
 import type {
   CustomerCredit,
+  CustomerFieldList,
   CustomerFiles,
   CustomerPage,
   CustomerPaperKind,
@@ -254,7 +256,7 @@ export function Customer() {
     data.cases && (patient || data.cases.length > 0) ? [["cases", <Cases key="cases" data={data} />]] : [];
   const moneyPart: [string, ReactNode][] = [["money", <Money key="money" data={data} />]];
   // A patient's guarantee-letter cases (29 Nov): first on their page, with "Hand to PAP" when none is open.
-  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
+  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && hasPap(me) && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
   // The calls logged with them (29 Nov, the walk: a call logged here showed nowhere on the page).
   const callsPart: [string, ReactNode][] =
     data.calls && (data.calls.count > 0 || work.can.call) ? [["calls", <PhoneCalls key="calls" data={data} onLog={work.can.call ? () => work.run("call") : undefined} />]] : [];
@@ -1275,12 +1277,37 @@ function LicencePapers({ data }: { data: CustomerPage }) {
 
 export function Details({ data }: { data: CustomerPage }) {
   const { customer } = data;
+  // The Customer Type's own questions (12 Dec), answered ones only, under the details.
+  const questions = useQuery({ queryKey: ["customer-fields"], queryFn: () => api<CustomerFieldList>("/api/customer-fields") });
+  const profile = customer.profile ?? {};
+  const answered: [string, ReactNode][] = (questions.data?.fields ?? [])
+    .filter((field) => profile[field.key] !== undefined && profile[field.key] !== null && profile[field.key] !== "")
+    .map((field) => {
+      const value = profile[field.key];
+      return [
+        field.label,
+        field.type === "money" && typeof value === "number"
+          ? peso(value)
+          : field.type === "date" && typeof value === "string"
+            ? dayLabel(value)
+            : Array.isArray(value)
+              ? value.join(", ")
+              : String(value),
+      ];
+    });
   const rows: [string, ReactNode][] = [
     ["Customer no.", customer.code],
-    ["Kind", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
+    ["Customer Type", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
     ["Phone", customer.phone],
     ["Email", customer.email],
     ["Address", customer.address],
+    ["Deliver to", customer.deliveryAddress],
+    [
+      "Person to call",
+      customer.contactName
+        ? [customer.contactName, customer.contactRole, customer.contactPhone].filter(Boolean).join(" · ")
+        : null,
+    ],
     ["City", customer.city],
     ["Barangay", customer.barangay],
     // Its HQ, never the territory's whole name (28 Nov).
@@ -1316,6 +1343,7 @@ export function Details({ data }: { data: CustomerPage }) {
     ["Added by", `${customer.addedBy} · ${timeLabel(customer.addedAt)}`],
     ["Checked by", customer.reviewedBy],
     ["Note", customer.note],
+    ...answered,
   ];
   const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== "");
   return (

@@ -2,6 +2,7 @@
 
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { addBundle, addPromos, endBundle, PROMO_ROLES, promoBoard } from "./bundles";
 import { addOffer, endOffer } from "./offers";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
@@ -78,6 +79,8 @@ export function inventoryRoutes(
   // "/path/*" also covers "/path" itself.
   app.use("/api/inventory/*", signedIn);
   app.use("/api/stock-news/*", signedIn);
+  app.use("/api/promos/*", signedIn);
+  app.use("/api/bundles/*", signedIn);
   // HR has no business in the stock (26 Nov): not the medicines, the prices, nor a request for one.
   app.use("/api/inventory/*", async (c, next) => {
     if (NO_STOCK_ROLES.includes(c.get("me").role))
@@ -211,6 +214,61 @@ export function inventoryRoutes(
   app.post("/api/inventory/offers/:id/end", async (c) => {
     allow(c.get("me"), PRICE_ROLES, "end an offer");
     await endOffer(db, c.get("me"), idParam(c));
+    return c.json({ ok: true });
+  });
+
+  // Finance's promos and bundles, each for its Divisions (12 Dec 2026, as ovio has them).
+  app.get("/api/promos", async (c) => c.json(await promoBoard(db, c.get("me"))));
+  app.post("/api/promos", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "set promos and bundles");
+    const input = await readBody(
+      c,
+      z.object({
+        medicineIds: z.array(z.number().int().positive()).min(1, "Pick at least one medicine.").max(300),
+        kind: z.enum(["free_goods", "special_price", "percent", "amount_off"], { error: "Pick the kind of promo." }),
+        buyerKind: z.enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government"]).nullable(),
+        buy: z.number().int().min(1).max(1000).default(1),
+        take: z.number().int().min(0).max(1000).default(0),
+        price: centavos.nullable().default(null),
+        percentBp: z.number().int().min(1, "Type the percent off.").max(10000, "Up to 100%.").nullable().default(null),
+        amountOff: centavos.nullable().default(null),
+        divisions: z.array(z.string().trim().max(40)).max(20).default([]),
+        name: text(80).nullish(),
+        note: text(300).nullish(),
+        startsOn: date,
+        endsOn: date.nullish(),
+      }),
+    );
+    const { medicineIds, ...terms } = input;
+    return c.json({ ids: await addPromos(db, c.get("me"), medicineIds, terms) });
+  });
+  app.post("/api/promos/:id/end", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "end promos and bundles");
+    await endOffer(db, c.get("me"), idParam(c));
+    return c.json({ ok: true });
+  });
+  app.post("/api/bundles", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "set promos and bundles");
+    const input = await readBody(
+      c,
+      z.object({
+        name: text(80).min(1, "Name the bundle."),
+        price: centavos,
+        divisions: z.array(z.string().trim().max(40)).max(20).default([]),
+        note: text(300).nullish(),
+        startsOn: date,
+        endsOn: date.nullish(),
+        items: z
+          .array(z.object({ medicineId: z.number().int().positive(), qty: z.number().int().min(1, "At least one.").max(100000) }))
+          .min(2, "A bundle has at least two medicines.")
+          .max(30),
+      }),
+    );
+    return c.json({ id: await addBundle(db, c.get("me"), input) });
+  });
+  app.post("/api/bundles/:id/end", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "end promos and bundles");
+    await endBundle(db, c.get("me"), idParam(c));
     return c.json({ ok: true });
   });
 

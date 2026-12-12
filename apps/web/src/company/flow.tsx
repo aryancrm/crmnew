@@ -56,6 +56,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { exactPeso, shortPeso } from "../ceo";
 import { PageState } from "../ui";
+import { APP_HOME } from "../menus";
 
 /** A box's side, where a line leaves or arrives. */
 type Side = "l" | "r" | "t" | "b";
@@ -439,7 +440,7 @@ export function CompanyFlowPage() {
 
   const box = picked ? [...(laid?.boxes ?? []), ...(laid?.heads ?? [])].find((one) => one.key === picked) : undefined;
   const at = flow ? new Date(flow.at).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }) : null;
-  const back = () => (window.history.length > 1 ? navigate(-1) : navigate("/"));
+  const back = () => (window.history.length > 1 ? navigate(-1) : navigate(APP_HOME));
 
   return (
     // The whole window, over the menu (Aryan, 8 Dec: "the full screen"); Back returns to the app.

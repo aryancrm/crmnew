@@ -6,13 +6,14 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { Problem } from "../ui";
+import { APP_HOME } from "../menus";
 
 export function OpenApp() {
   const { key } = useParams();
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     api("/api/auth/workspace", { body: { workspace: key } })
-      .then(() => window.location.assign("/"))
+      .then(() => window.location.assign(APP_HOME))
       .catch((error) => setProblem(error instanceof ApiFailure ? error.message : "That app didn't open. Try again."));
   }, [key]);
   return <div className="p-6">{problem ? <Problem message={problem} /> : <p className="text-sm text-slate-500">Opening…</p>}</div>;

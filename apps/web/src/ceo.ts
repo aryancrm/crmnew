@@ -53,9 +53,9 @@ export function shiftMonth(month: string, by: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-/** The Home's address for a month: this month is plain "/". */
+/** The Home's address for a month: this month is plain /home (11 Dec 2026: "/" is the home page). */
 export function monthHref(month: string, current: string): string {
-  return month >= current ? "/" : `/?month=${month}`;
+  return month >= current ? "/home" : `/home?month=${month}`;
 }
 
 /** The month from the address, when it is a real one and not after this month; else this month. */

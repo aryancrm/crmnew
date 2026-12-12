@@ -19,9 +19,9 @@ export const RECEIVED = "/finance/received";
 export const REFUNDS = "/returns";
 
 /** Where an old address now is, its filter kept (the search after the address, "?way=gl"). `home`
- *  is where the person's Orders to check is: Finance's own Home ("/"), anyone else's "/finance".
+ *  is where the person's Orders to check is: Finance's own Home ("/home"), anyone else's "/finance".
  *  Null: not an old address. */
-export function movedTo(pathname: string, search: string, home: "/" | "/finance"): string | null {
+export function movedTo(pathname: string, search: string, home: "/home" | "/finance"): string | null {
   const asked = new URLSearchParams(search);
   const to = (path: string, changes: Record<string, string | null> = {}) => {
     const next = new URLSearchParams(asked);
@@ -77,7 +77,7 @@ export function MovedTo() {
   // Prepaid orders opens the person's own Orders to check: Finance's Home, the CEO's and the
   // Admin's Finance app. Wait for who it is (a moment, read once for the whole app).
   if (location.pathname.startsWith("/finance/prepaid") && me.isPending) return null;
-  const home = me.data?.role === "finance" ? "/" : "/finance";
+  const home = me.data?.role === "finance" ? "/home" : "/finance";
   const next = movedTo(location.pathname, location.search, home);
   return next ? <Navigate to={next} replace /> : null;
 }

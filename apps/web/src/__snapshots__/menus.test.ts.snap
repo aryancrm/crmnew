@@ -8,19 +8,14 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "Modern Trade · COO",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -35,6 +30,45 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
         },
         {
           "children": [
@@ -77,11 +111,6 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
               "label": "My expenses",
               "to": "/visits/expenses",
             },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
           ],
           "icon": "CalendarCheck",
           "label": "Visits",
@@ -89,29 +118,12 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
           "to": "/field",
         },
         {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -171,7 +183,7 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -267,27 +279,14 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "CRR · Retention & Reorder",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Accounts to call",
-          "short": "Call",
-          "to": "/to-call",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "My accounts",
-          "short": "Accounts",
-          "to": "/b2b/accounts",
+          "to": "/home",
         },
         {
           "children": [
@@ -316,6 +315,13 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "HandCoins",
           "label": "Collections",
           "to": "/collections",
@@ -332,11 +338,6 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
               "label": "Sales performance",
               "to": "/sales-performance",
             },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
           ],
           "icon": "Gauge",
           "label": "My numbers",
@@ -344,6 +345,29 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
           "to": "/my/score",
         },
       ],
+    },
+    {
+      "items": [
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Accounts to call",
+          "short": "Call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "My accounts",
+          "short": "Accounts",
+          "to": "/b2b/accounts",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+      ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -403,7 +427,7 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "refills",
@@ -442,29 +466,6 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
       "label": "Collections",
       "to": "/collections",
     },
-    {
-      "children": [
-        {
-          "icon": "Gauge",
-          "label": "My score",
-          "to": "/my/score",
-        },
-        {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/my/score",
-    },
   ],
 }
 `;
@@ -477,15 +478,58 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "NBD · New Business",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
+          "to": "/home",
         },
+        {
+          "badge": "sentBack",
+          "icon": "ClipboardList",
+          "label": "My orders",
+          "short": "Orders",
+          "to": "/orders",
+        },
+        {
+          "badge": "quotations",
+          "icon": "FileText",
+          "label": "Quotations",
+          "short": "Quotes",
+          "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
         {
           "children": [
             {
@@ -505,44 +549,13 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
           "to": "/b2b/prospects",
         },
         {
-          "badge": "sentBack",
-          "icon": "ClipboardList",
-          "label": "My orders",
-          "short": "Orders",
-          "to": "/orders",
-        },
-        {
-          "badge": "quotations",
-          "icon": "FileText",
-          "label": "Quotations",
-          "short": "Quotes",
-          "to": "/quotations",
-        },
-        {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "short": "Calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "short": "Calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -602,7 +615,7 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "children": [
@@ -665,15 +678,50 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "CLIDP Sales Coach",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
+          "to": "/home",
         },
+        {
+          "icon": "HandCoins",
+          "label": "Collections",
+          "to": "/collections",
+        },
+        {
+          "badge": "sentBack",
+          "icon": "ClipboardList",
+          "label": "My orders",
+          "short": "Orders",
+          "to": "/orders",
+        },
+        {
+          "badge": "quotations",
+          "icon": "FileText",
+          "label": "Quotations",
+          "short": "Quotes",
+          "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "TrendingUp",
+          "label": "Sales performance",
+          "to": "/sales-performance",
+        },
+      ],
+    },
+    {
+      "items": [
         {
           "children": [
             {
@@ -697,11 +745,6 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
               "label": "Listings",
               "to": "/clidp/listings",
             },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
-            },
           ],
           "icon": "BuildingComplex",
           "label": "Accounts",
@@ -709,38 +752,12 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
           "to": "/clidp/road",
         },
         {
-          "badge": "sentBack",
-          "icon": "ClipboardList",
-          "label": "My orders",
-          "short": "Orders",
-          "to": "/orders",
-        },
-        {
-          "badge": "quotations",
-          "icon": "FileText",
-          "label": "Quotations",
-          "short": "Quotes",
-          "to": "/quotations",
-        },
-        {
-          "children": [
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/sales-performance",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -800,7 +817,7 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "children": [
@@ -873,14 +890,14 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "Government Bidding",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -897,29 +914,33 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
           "icon": "HandCoins",
           "label": "Collections",
           "to": "/collections",
         },
         {
-          "children": [
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
+          "icon": "TrendingUp",
+          "label": "Sales performance",
           "to": "/sales-performance",
         },
       ],
+    },
+    {
+      "items": [
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+      ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -979,7 +1000,7 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -1023,19 +1044,14 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "Hospital CHC",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -1052,6 +1068,50 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "HandCoins",
+          "label": "Collections",
+          "to": "/collections",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
           "children": [
             {
               "icon": "BuildingComplex",
@@ -1063,11 +1123,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
               "icon": "PhoneCall",
               "label": "Hospitals to call",
               "to": "/to-call",
-            },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
             },
             {
               "icon": "BuildingComplex",
@@ -1102,11 +1157,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
               "label": "My expenses",
               "to": "/visits/expenses",
             },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
           ],
           "icon": "CalendarCheck",
           "label": "Visits",
@@ -1119,29 +1169,12 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
           "to": "/huddle",
         },
         {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -1201,7 +1234,7 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -1277,29 +1310,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
       "label": "Tonight's huddle",
       "to": "/huddle",
     },
-    {
-      "children": [
-        {
-          "icon": "Gauge",
-          "label": "My score",
-          "to": "/my/score",
-        },
-        {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/my/score",
-    },
   ],
 }
 `;
@@ -1312,19 +1322,14 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "Government Account",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -1341,66 +1346,21 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
           "to": "/quotations",
         },
         {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "My hospitals",
-              "to": "/hospital-board",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Hospitals to call",
-              "to": "/to-call",
-            },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
-            },
-            {
-              "icon": "BuildingComplex",
-              "label": "All my customers",
-              "to": "/field/clients",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Hospitals",
-          "short": "Hospitals",
-          "to": "/hospital-board",
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
+          "icon": "HandCoins",
+          "label": "Collections",
+          "to": "/collections",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
         },
         {
           "children": [
@@ -1442,11 +1402,6 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
               "label": "Sales performance",
               "to": "/sales-performance",
             },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
           ],
           "icon": "Gauge",
           "label": "My numbers",
@@ -1454,6 +1409,73 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
           "to": "/my/score",
         },
       ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "BuildingComplex",
+              "label": "My hospitals",
+              "to": "/hospital-board",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Hospitals to call",
+              "to": "/to-call",
+            },
+            {
+              "icon": "BuildingComplex",
+              "label": "All my customers",
+              "to": "/field/clients",
+            },
+          ],
+          "icon": "BuildingComplex",
+          "label": "Hospitals",
+          "short": "Hospitals",
+          "to": "/hospital-board",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+      ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -1513,7 +1535,7 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -1612,29 +1634,6 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
       "short": "Tenders",
       "to": "/tenders",
     },
-    {
-      "children": [
-        {
-          "icon": "Gauge",
-          "label": "My score",
-          "to": "/my/score",
-        },
-        {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/my/score",
-    },
   ],
 }
 `;
@@ -1647,21 +1646,14 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "MD Telesales – Anesthesia",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Customers to call",
-          "short": "Call",
-          "to": "/to-call",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -1678,22 +1670,16 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
           "to": "/quotations",
         },
         {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "My customers",
-              "to": "/my/area",
-            },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Customers",
-          "short": "Customers",
-          "to": "/my/area",
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "HandCoins",
+          "label": "Collections",
+          "to": "/collections",
         },
         {
           "children": [
@@ -1707,11 +1693,6 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
               "label": "Sales performance",
               "to": "/sales-performance",
             },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
           ],
           "icon": "Gauge",
           "label": "My numbers",
@@ -1719,6 +1700,28 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
           "to": "/my/score",
         },
       ],
+    },
+    {
+      "items": [
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Customers to call",
+          "short": "Call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "My customers",
+          "to": "/my/area",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+      ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -1778,7 +1781,7 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "refills",
@@ -1847,21 +1850,14 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "MD Telesales",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "badge": "refills",
-          "icon": "Pill",
-          "label": "Refills due",
-          "short": "Refills",
-          "to": "/to-call",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -1869,6 +1865,42 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
           "label": "My orders",
           "short": "Orders",
           "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "badge": "refills",
+          "icon": "Pill",
+          "label": "Refills due",
+          "short": "Refills",
+          "to": "/to-call",
         },
         {
           "children": [
@@ -1884,29 +1916,12 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
           "to": "/my/area",
         },
         {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -1974,19 +1989,14 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
     "to": "/orders/new",
   },
   "cta2": null,
-  "desk": "MedRep",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -2001,6 +2011,45 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
           "label": "Quotations",
           "short": "Quotes",
           "to": "/quotations",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
         },
         {
           "children": [
@@ -2043,11 +2092,6 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
               "label": "My expenses",
               "to": "/visits/expenses",
             },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
           ],
           "icon": "CalendarCheck",
           "label": "Visits",
@@ -2055,29 +2099,12 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
           "to": "/field",
         },
         {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -2137,7 +2164,7 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -2232,38 +2259,19 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
     "to": "/leads?new=1",
   },
   "cta2": null,
-  "desk": "Online desk",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Inbox",
-          "label": "Leads & enquiries",
-          "short": "Leads",
-          "to": "/leads",
-        },
-        {
-          "badge": "inbox",
-          "icon": "MessagesSquare",
-          "label": "Inbox",
-          "to": "/inbox",
+          "to": "/home",
         },
         {
           "icon": "HeartHandshake",
           "label": "My patients with PAP",
           "to": "/pap",
-        },
-        {
-          "badge": "refills",
-          "icon": "Pill",
-          "label": "Refills due",
-          "short": "Refills",
-          "to": "/to-call",
         },
         {
           "badge": "sentBack",
@@ -2273,9 +2281,11 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
           "to": "/orders",
         },
         {
-          "icon": "Users",
-          "label": "Patients",
-          "to": "/customers",
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
         },
         {
           "icon": "Gift",
@@ -2294,11 +2304,6 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
               "label": "Sales performance",
               "to": "/sales-performance",
             },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
           ],
           "icon": "Gauge",
           "label": "My numbers",
@@ -2306,6 +2311,40 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
           "to": "/my/score",
         },
       ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Inbox",
+          "label": "Leads & enquiries",
+          "short": "Leads",
+          "to": "/leads",
+        },
+        {
+          "badge": "inbox",
+          "icon": "MessagesSquare",
+          "label": "Inbox",
+          "to": "/inbox",
+        },
+        {
+          "badge": "refills",
+          "icon": "Pill",
+          "label": "Refills due",
+          "short": "Refills",
+          "to": "/to-call",
+        },
+        {
+          "icon": "Users",
+          "label": "Patients",
+          "to": "/customers",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+      ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -2373,31 +2412,14 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
     "to": "/pap?new=1",
   },
   "cta2": null,
-  "desk": "Patient Assistance (PAP)",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "icon": "HeartHandshake",
-          "label": "PAP cases",
-          "short": "Cases",
-          "to": "/pap",
-        },
-        {
-          "icon": "Banknote",
-          "label": "Guarantee letters",
-          "short": "Letters",
-          "to": "/finance/gl",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -2405,6 +2427,45 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
           "label": "My orders",
           "short": "Orders",
           "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
         },
         {
           "children": [
@@ -2447,11 +2508,6 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
               "label": "My expenses",
               "to": "/visits/expenses",
             },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
           ],
           "icon": "CalendarCheck",
           "label": "Visits",
@@ -2459,29 +2515,29 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
           "to": "/field",
         },
         {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
+    },
+    {
+      "items": [
+        {
+          "icon": "HeartHandshake",
+          "label": "PAP cases",
+          "short": "Cases",
+          "to": "/pap",
+        },
+        {
+          "icon": "Banknote",
+          "label": "Guarantee letters",
+          "short": "Letters",
+          "to": "/finance/gl",
+        },
+      ],
+      "title": "PAP",
     },
     {
       "items": [
@@ -2541,7 +2597,7 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "icon": "HeartHandshake",
@@ -2581,62 +2637,6 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
       "short": "Patients",
       "to": "/field/clients?kind=patient",
     },
-    {
-      "children": [
-        {
-          "icon": "Smartphone",
-          "label": "My day",
-          "to": "/field",
-        },
-        {
-          "icon": "CalendarCheck",
-          "label": "My visits",
-          "to": "/visits",
-        },
-        {
-          "icon": "CalendarRange",
-          "label": "Tour plan",
-          "to": "/field/plan",
-        },
-        {
-          "icon": "Receipt",
-          "label": "My expenses",
-          "to": "/visits/expenses",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
-      ],
-      "icon": "CalendarCheck",
-      "label": "Visits",
-      "short": "Visits",
-      "to": "/field",
-    },
-    {
-      "children": [
-        {
-          "icon": "Gauge",
-          "label": "My score",
-          "to": "/my/score",
-        },
-        {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/my/score",
-    },
   ],
 }
 `;
@@ -2652,19 +2652,14 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
     "label": "Visit a doctor",
     "to": "/field",
   },
-  "desk": "Rx CHC",
+  "desk": "Sales Hub",
   "groups": [
     {
       "items": [
         {
           "icon": "House",
           "label": "Home",
-          "to": "/",
-        },
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
+          "to": "/home",
         },
         {
           "badge": "sentBack",
@@ -2672,6 +2667,55 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "label": "My orders",
           "short": "Orders",
           "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "icon": "HeartHandshake",
+          "label": "My patients with PAP",
+          "to": "/pap",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+            {
+              "icon": "HandCoins",
+              "label": "Collections",
+              "to": "/collections",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
+    },
+    {
+      "items": [
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
         },
         {
           "children": [
@@ -2713,11 +2757,6 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
               "label": "My expenses",
               "to": "/visits/expenses",
             },
-            {
-              "icon": "Gift",
-              "label": "My samples & gifts",
-              "to": "/me/samples",
-            },
           ],
           "icon": "CalendarCheck",
           "label": "Visits",
@@ -2732,39 +2771,12 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "to": "/to-call",
         },
         {
-          "icon": "HeartHandshake",
-          "label": "My patients with PAP",
-          "to": "/pap",
-        },
-        {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
-            },
-            {
-              "icon": "PhoneCall",
-              "label": "My phone calls",
-              "to": "/calls",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
+          "icon": "PhoneCall",
+          "label": "My phone calls",
+          "to": "/calls",
         },
       ],
+      "title": "Customers",
     },
     {
       "items": [
@@ -2824,7 +2836,7 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
     {
       "icon": "House",
       "label": "Home",
-      "to": "/",
+      "to": "/home",
     },
     {
       "badge": "sentBack",
@@ -2890,39 +2902,6 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
       "label": "Refills due",
       "short": "Refills",
       "to": "/to-call",
-    },
-    {
-      "icon": "HeartHandshake",
-      "label": "My patients with PAP",
-      "to": "/pap",
-    },
-    {
-      "children": [
-        {
-          "icon": "Gauge",
-          "label": "My score",
-          "to": "/my/score",
-        },
-        {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
-        },
-        {
-          "icon": "HandCoins",
-          "label": "Collections",
-          "to": "/collections",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My phone calls",
-          "to": "/calls",
-        },
-      ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/my/score",
     },
   ],
 }

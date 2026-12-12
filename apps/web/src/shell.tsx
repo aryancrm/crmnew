@@ -1,6 +1,7 @@
 // The frame every signed-in screen sits in: the top bar, the role's menu down the left on a
 // desk, the same menu as a tab bar on a phone.
 
+import { watchFormDrafts } from "./drafts";
 import { Avatar } from "./account/avatar";
 import { LookingBar } from "./account/acting";
 import { EmailReminder, TwoStepReminder } from "./account/two-step-reminder";
@@ -56,7 +57,7 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
-import { allItems, type Badge, folderOpen, hasPortal, inPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { allItems, APP_HOME, type Badge, folderOpen, hasPortal, inPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
@@ -101,6 +102,10 @@ export function Shell() {
   const [drawer, setDrawer] = useState(false);
   // The theme picked in the account menu, on <html> while the app is shown (theme.ts).
   const [theme] = useTheme();
+  // Every form keeps a draft on this device while its person is signed in (drafts.ts).
+  const draftsFor = me.data && !me.data.viewedBy ? `${company?.code ?? "one"}:${me.data.id}` : null;
+  useEffect(() => watchFormDrafts(draftsFor), [draftsFor]);
+  useEffect(() => () => watchFormDrafts(null), []);
   useAppliedTheme(theme);
   // On a computer the menu button hides the sidebar for more room, and the choice is kept.
   const wide = useWide();
@@ -176,6 +181,9 @@ export function Shell() {
     );
   // Nobody signed in: the home page at the root (5 Dec 2026), the sign-in anywhere else.
   if (!me.data) return location.pathname === "/" ? <PublicHome /> : <SignedOut />;
+  // The company's home page at "/" for everyone, signed in too (11 Dec 2026, the developer: "we just
+  // want to see the home; don't enforce too much"): a person's own dashboard is at /home.
+  if (location.pathname === "/") return <PublicHome />;
   if (me.data.mustChangePassword)
     return location.pathname === "/password" ? (
       <div className="flex min-h-dvh items-center bg-ground p-6">
@@ -207,7 +215,7 @@ export function Shell() {
   // The workspace this person signed in to (MedReps, Finance…): its logo and name head the sidebar.
   const home = workspaceOf(me.data);
   // The mark goes to the person's portal (4 Dec 2026); a desk's shared screen has none: its desk.
-  const homeTo = hasPortal(me.data) ? PORTAL : "/";
+  const homeTo = hasPortal(me.data) ? PORTAL : APP_HOME;
   const headLabel = space.key === "portal" ? "Employee portal" : home.label;
   // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
   const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
@@ -361,7 +369,7 @@ export function Shell() {
               >
                 <Menu size={20} aria-hidden="true" />
               </button>
-              <NavLink to="/" aria-label="Bishnoi One home" className="flex shrink-0 items-center gap-2">
+              <NavLink to={APP_HOME} aria-label="Bishnoi One home" className="flex shrink-0 items-center gap-2">
                 {/* No mark on a phone (Aryan, 1 Dec); the name shows from sm up. */}
                 <span className="hidden text-[15px] font-semibold tracking-tight text-slate-900 sm:inline">Bishnoi One</span>
                 {company && (
@@ -401,7 +409,7 @@ export function Shell() {
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
-          {location.pathname !== "/" &&
+          {location.pathname !== APP_HOME &&
             !OWN_BACK.some((test) => test.test(location.pathname)) &&
             !isMainPage(space, location.pathname) && (
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
@@ -460,7 +468,7 @@ export function Shell() {
               key={item.to}
               to={item.to}
               end={
-                item.to === "/" ||
+                item.to === APP_HOME ||
                 item.to.includes("?") ||
                 ["/inventory", "/customers", "/reports", "/orders"].includes(item.to)
               }
@@ -583,7 +591,7 @@ function trailOf(space: { groups: MenuGroup[] }, pathname: string, search = ""):
   let best: { length: number; fit: number; trail: string[] } = { length: 0, fit: -1, trail: [] };
   const consider = (item: MenuItem, parent?: MenuItem) => {
     const [path = "", query = ""] = item.to.split("?");
-    if (path === "/" || !(pathname === path || pathname.startsWith(`${path}/`))) return;
+    if (path === APP_HOME || !(pathname === path || pathname.startsWith(`${path}/`))) return;
     // Two links to one page told apart by their ?query (29 Nov, the re-check: Honey's Patients'
     // refills, /to-call?kind=patient, read "Refills due"; Javed's /to-call read "Patients' refills"):
     // the link whose whole query the address carries, then a plain link, then any other.
@@ -646,7 +654,7 @@ function PageBack({ trail }: { trail: string[] }) {
       <button
         type="button"
         onClick={() =>
-          (window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate("/")
+          (window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(APP_HOME)
         }
         aria-label="Back"
         title="Back to the page before"
@@ -813,7 +821,7 @@ function MenuList({
           to={item.to}
           title={item.hint ? `${item.label}: ${item.hint}` : item.label}
           aria-label={item.hint ? `${item.label}: ${item.hint}` : item.label}
-          end={item.to === "/" || item.to.includes("?")}
+          end={item.to === APP_HOME || item.to.includes("?")}
           onClick={onPick}
           className={({ isActive }) =>
             `relative mx-auto flex size-10 items-center justify-center rounded-xl transition-colors ${
@@ -833,7 +841,7 @@ function MenuList({
         to={item.to}
         title={leaves ? `${item.label}: opens ${leaves}` : item.hint}
         end={
-          item.to === "/" ||
+          item.to === APP_HOME ||
           item.to.includes("?") ||
           [
             "/inventory",
@@ -1687,7 +1695,7 @@ function useWide(): boolean {
 /** The CEO (or the Admin) starts looking as someone, then the app opens as they see it. */
 export async function lookAs(personId: number): Promise<void> {
   await api(`/api/auth/view/${personId}`, { method: "POST" });
-  window.location.href = "/";
+  window.location.href = APP_HOME;
 }
 
 /** Signing out at once (Aryan, 19 Nov: "Sign out takes time"): the screen goes to the sign-in

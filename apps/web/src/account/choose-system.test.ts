@@ -10,7 +10,7 @@ describe("after signing in", () => {
   it("opens each person's portal", () => {
     for (const role of ["ceo", "finance", "medrep", "hr", "staff"]) expect(startOf(person(role))).toBe("/me");
     // The Admin has no portal: Administration at once (5 Dec 2026).
-    expect(startOf(person("admin"))).toBe("/");
+    expect(startOf(person("admin"))).toBe("/home");
   });
   it("keeps the portal's own pages in the portal", () => {
     for (const path of ["/me", "/me/leave", "/me/payslips/2026-11", "/me/documents", "/profile", "/profile/security"]) expect(inPortal(path)).toBe(true);
@@ -23,7 +23,7 @@ describe("the portal's menu", () => {
     const { portalSpace, workspaceApps } = await import("../menus");
     const medrep = portalSpace(person("medrep"));
     expect(medrep.groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile", "Leave & forms", "Payslips", "My documents"]);
-    expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "MedReps", to: "/" }] });
+    expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "Sales Hub", to: "/home" }] });
     expect(workspaceApps(person("finance")).map((one) => one.label)).toEqual(["Finance", "Books"]);
     // HR keeps the CEO's and the Admin's leave and pay.
     expect(portalSpace(person("ceo")).groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile"]);

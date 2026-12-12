@@ -20,6 +20,8 @@ import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
 import { bytesOf, keepFile } from "../files/store";
 import { formatPhone } from "../phone";
+import { checkedProfile } from "./fields";
+import { divisionOf } from "../orders/divisions";
 import type {
   CustomerCan,
   CustomerDetail,
@@ -33,6 +35,7 @@ import type {
   MyArea,
   PaymentTerms,
   ToCollect,
+  ProfileValue,
 } from "../types";
 
 export const CUSTOMER_KINDS: CustomerList["kinds"] = [
@@ -591,6 +594,8 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
             c.licence_owner as "licenceOwner", c.lto_type as "ltoType", ${day("c.licence_issued")} as "licenceIssued",
+            c.title, c.first_name as "firstName", c.last_name as "lastName", c.delivery_address as "deliveryAddress",
+            c.contact_name as "contactName", c.contact_role as "contactRole", c.contact_phone as "contactPhone", c.profile,
             c.area_id::int as "areaId", a.name as area,
             -- The sheet's channel of the seat that has the customer's area; PAP as PAP; else the area's code.
             (case when ch.code = 'PAP' then ch.code else coalesce((select seat_division(ds.id) from seat ds
@@ -780,6 +785,30 @@ export async function readCustomerPaper(
   return { name: paper.name, mime: paper.mime, bytes: await bytesOf(paper) };
 }
 
+/** A name without the title in front (Dr., Dra., Mr., Ms., Mrs.). */
+function withoutTitle(name: string): string {
+  return name.replace(/^(dr|dra|mr|ms|mrs)\.?\s+/i, "");
+}
+
+/** A name's letters and digits alone, lower case: "Dela Cruz, Juan" and "dela cruz juan" match. */
+function lettersOf(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** How many letters differ between two names (added, dropped or changed): "Jonh" is 2 from "John". */
+export function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 12) return 99;
+  let before = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= b.length; j++) {
+      now[j] = Math.min(before[j]! + 1, now[j - 1]! + 1, before[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    before = now;
+  }
+  return before[b.length]!;
+}
+
 /**
  * Is this someone we already know? Looks at EVERY customer, whoever looks after it, by the
  * phone number or the name, and answers just enough to recognise them.
@@ -790,14 +819,27 @@ export async function checkCustomer(
   input: { name?: string; phone?: string; kind?: CustomerKind; licence?: string },
 ): Promise<CustomerMatch[]> {
   const key = phoneKey(input.phone);
-  const name = (input.name ?? "").trim().toLowerCase();
+  // A title isn't part of who they are: "Dr. Ana Lim" is checked as "ana lim" (12 Dec: "Dr." alone
+  // matched every doctor on file).
+  const name = withoutTitle((input.name ?? "").trim().toLowerCase());
   // A doctor's PRC licence number: the doctor already on file shows as soon as it is typed.
   const prc = input.kind === "doctor" ? prcKey(input.licence) : null;
   if (!key && !prc && name.length < 3) return [];
-  const like = `%${name.replace(/[%_\\]/g, "\\$&")}%`;
+  const esc = (text: string) => text.replace(/[%_\\]/g, "\\$&");
+  const like = `%${esc(name)}%`;
   const byPhone = key ? sql`c.phone_key = ${key}` : sql`false`;
   const byLicence = prc ? sql`(c.kind = 'doctor' and ${prcOf(sql`c.licence_no`)} = ${prc})` : sql`false`;
-  const byName = name.length >= 3 ? sql`lower(c.name) like ${like}` : sql`false`;
+  // A name spelled a little differently is caught too (12 Dec, the developer: "maybe it's just a
+  // typo"): any name sharing the first three letters of a typed word comes back, then only those
+  // close enough in spelling are kept below.
+  const starts = [...new Set(name.split(/[^a-z0-9]+/).filter((word) => word.length >= 3).map((word) => word.slice(0, 3)))];
+  const byName =
+    name.length >= 3
+      ? sql`(lower(c.name) like ${like} or ${sql.join(
+          starts.length ? starts.map((start) => sql`lower(c.name) like ${`%${esc(start)}%`}`) : [sql`false`],
+          sql` or `,
+        )})`
+      : sql`false`;
   const found = await rows<Omit<CustomerMatch, "why"> & { phoneHit: boolean; licenceHit: boolean }>(
     db,
     sql`${team(me)}
@@ -806,9 +848,28 @@ export async function checkCustomer(
         from customer c
         where c.active and (${byPhone} or ${byLicence} or ${byName})
         order by "licenceHit" desc, "phoneHit" desc, (c.kind = ${input.kind ?? ""}::text) desc, lower(c.name)
-        limit 8`,
+        limit 300`,
   );
-  return found.map(({ phoneHit, licenceHit, phone, ...match }) => ({
+  // Only the same customer, or one a typo away (12 Dec, the developer: "a notice that this one is
+  // there, not a list"): the whole name, or most of it typed, a few letters off at most. Too short a
+  // name says nothing; the phone or PRC number still finds them at once.
+  const typed = lettersOf(name);
+  const allowed = typed.length < 5 ? -1 : Math.max(1, Math.floor(typed.length * 0.2));
+  const near = (other: string) => {
+    const them = lettersOf(withoutTitle(other.toLowerCase()));
+    if (typed === them) return 0;
+    const whole = editDistance(typed, them);
+    // Most of their name typed: "Davao Doctors Hosp" is Davao Doctors Hospital.
+    const start = typed.length >= them.length * 0.75 ? editDistance(typed, them.slice(0, typed.length)) : 99;
+    return Math.min(whole, start);
+  };
+  const kept = found
+    .map((row) => ({ row, distance: row.phoneHit || row.licenceHit ? -1 : near(row.name) }))
+    .filter(({ distance }) => distance <= allowed)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 3)
+    .map(({ row }) => row);
+  return kept.map(({ phoneHit, licenceHit, phone, ...match }) => ({
     ...match,
     phone: maskPhone(phone),
     why: licenceHit ? "licence" : phoneHit ? "phone" : "name",
@@ -1022,29 +1083,8 @@ export async function addCustomer(
           "name",
         );
     }
-    // The hub's "Hospital Creation Restricted": from the field a hospital comes with its licence
-    // whole (its papers follow on the same screen); Management adds one and completes it later.
-    if (input.kind === "hospital" && !can.manage && !options.prospect) {
-      const lacking = missingOf(
-        {
-          kind: "hospital",
-          tin: clean(input.tin),
-          licenceOwner: clean(input.licenceOwner),
-          licenceNo: clean(input.licenceNo),
-          ltoType: clean(input.ltoType),
-          licenceIssued: clean(input.licenceIssued),
-          licenceExpires: clean(input.licenceExpires),
-        },
-        [...BUSINESS_PAPER_KINDS],
-      );
-      if (lacking.length)
-        throw new Refusal(
-          400,
-          "invalid",
-          `A hospital is added with its ${lacking.join(", ")}.`,
-          lacking[0] === "TIN" ? "tin" : "licenceNo",
-        );
-    }
+    // A customer is added with what is known (12 Dec, the developer): its licence and papers are
+    // asked on its first order (completeCustomer, placeOrder), never typed twice.
     const worksAt = input.kind === "doctor" ? await hospitalOrNull(tx, input.worksAt) : null;
     const areaId =
       can.manage && input.areaId !== undefined ? input.areaId : await areaFor(tx, me, city, picked?.town.code ?? null);
@@ -1054,13 +1094,17 @@ export async function addCustomer(
       tx,
       sql`insert into customer (kind, name, phone, phone_key, email, address, city, town_code, barangay_code, area_id, specialty, works_at,
             licence_no, licence_expires, tin, licence_owner, lto_type, licence_issued,
-            payment_terms, payment_days, credit_limit, note, review, added_by)
+            payment_terms, payment_days, credit_limit, note, review, added_by,
+            title, first_name, last_name, delivery_address, contact_name, contact_role, contact_phone, profile)
           values (${input.kind}, ${name}, ${formatPhone(input.phone)}, ${phoneKey(input.phone)}, ${clean(input.email)},
             ${clean(input.address)}, ${city}, ${picked?.town.code ?? null}, ${picked?.barangay?.code ?? null}, ${areaId}, ${clean(input.specialty)}, ${worksAt},
             ${clean(input.licenceNo)}, ${clean(input.licenceExpires)}::date, ${clean(input.tin)},
             ${clean(input.licenceOwner)}, ${clean(input.ltoType)}, ${clean(input.licenceIssued)}::date,
             ${terms}, ${days}, ${can.manage ? (input.creditLimit ?? null) : null}, ${clean(input.note)},
-            ${can.manage ? "ok" : "to_review"}, ${me.id})
+            ${can.manage ? "ok" : "to_review"}, ${me.id},
+            ${clean(input.title)}, ${clean(input.firstName)}, ${clean(input.lastName)}, ${clean(input.deliveryAddress)},
+            ${clean(input.contactName)}, ${clean(input.contactRole)}, ${formatPhone(input.contactPhone)},
+            ${JSON.stringify(await checkedProfile(tx, input.kind, input.profile, {}, divisionsAsked(me), true))}::jsonb)
           returning id::int as id`,
     );
     const id = made?.id as number;
@@ -1071,6 +1115,16 @@ export async function addCustomer(
     await followMap(tx, me.id, { customerId: id, why: "town", added: true });
     return id;
   });
+}
+
+/** Whose Division's questions a person answers: a seller's own Divisions; Management, the CEO and
+ *  the Admin every Division's (null). */
+function divisionsAsked(me: Me): string[] | null {
+  if (may(me, ["management", "admin", "ceo"])) return null;
+  const own = (me.divisions ?? (me.channel?.division ? [me.channel.division] : []))
+    .map(divisionOf)
+    .filter((one): one is string => Boolean(one));
+  return own.length ? own : null;
 }
 
 /** Changes a customer the person can see. Area, terms and credit only by those who manage customers. */
@@ -1085,9 +1139,9 @@ export async function saveCustomer(
   const picked = pickedPlace(input.townCode, input.barangayCode);
   const city = picked ? describePlace(picked.town) : clean(input.city);
   await db.transaction(async (tx) => {
-    const [now] = await rows<{ kind: CustomerKind }>(
+    const [now] = await rows<{ kind: CustomerKind; profile: Record<string, ProfileValue> }>(
       tx,
-      sql`${team(me)} select c.kind from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
+      sql`${team(me)} select c.kind, c.profile from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
     );
     if (!now) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
     await samePhoneRefused(tx, now.kind, phoneKey(input.phone), id);
@@ -1118,6 +1172,23 @@ export async function saveCustomer(
             licence_issued = ${clean(input.licenceIssued)}::date
           where id = ${id}`,
     );
+    // The name's parts, the delivery address, the contact person and the answers, when the form sends
+    // them (an older caller sending only the name leaves them as they were).
+    if (input.firstName !== undefined || input.lastName !== undefined || input.title !== undefined)
+      await tx.execute(
+        sql`update customer set title = ${clean(input.title)}, first_name = ${clean(input.firstName)}, last_name = ${clean(input.lastName)} where id = ${id}`,
+      );
+    if (input.deliveryAddress !== undefined)
+      await tx.execute(sql`update customer set delivery_address = ${clean(input.deliveryAddress)} where id = ${id}`);
+    if (input.contactName !== undefined || input.contactRole !== undefined || input.contactPhone !== undefined)
+      await tx.execute(
+        sql`update customer set contact_name = ${clean(input.contactName)}, contact_role = ${clean(input.contactRole)},
+              contact_phone = ${formatPhone(input.contactPhone)} where id = ${id}`,
+      );
+    if (input.profile !== undefined) {
+      const profile = await checkedProfile(tx, now.kind, input.profile, now.profile ?? {}, divisionsAsked(me), false);
+      await tx.execute(sql`update customer set profile = ${JSON.stringify(profile)}::jsonb where id = ${id}`);
+    }
     // The town and barangay, when the form sends them (a picked town, or taken off with null).
     if (input.townCode !== undefined)
       await tx.execute(
@@ -1135,6 +1206,52 @@ export async function saveCustomer(
     // A doctor or hospital whose town lies in a territory is that territory's (30 Nov, the map): the
     // map's HQ stands over one picked by hand.
     await followMap(tx, me.id, { customerId: id, why: "town" });
+  });
+}
+
+/**
+ * Fills what a customer's file still lacks, from the order form (12 Dec, the developer: "the
+ * customer is one record with two ways to fill it", its own form or an order). Only what is sent
+ * and not blank is written; nothing already on file is wiped.
+ */
+export async function completeCustomer(
+  db: Database,
+  me: Me,
+  id: number,
+  input: {
+    tin?: string | null;
+    licenceOwner?: string | null;
+    licenceNo?: string | null;
+    ltoType?: string | null;
+    licenceIssued?: string | null;
+    licenceExpires?: string | null;
+    address?: string | null;
+  },
+): Promise<void> {
+  allow(me, CUSTOMER_ADD_ROLES, "add a customer's papers");
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  for (const key of ["licenceIssued", "licenceExpires"] as const) {
+    const value = clean(input[key]);
+    if (value && !day.test(value)) throw new Refusal(400, "invalid", "Pick a day.", key);
+  }
+  await db.transaction(async (tx) => {
+    const [now] = await rows<{ id: number }>(
+      tx,
+      sql`${team(me)} select c.id from customer c where c.id = ${id} and c.active and ${seen(me)} for update of c`,
+    );
+    if (!now) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+    await tx.execute(
+      sql`update customer set
+            tin = coalesce(${clean(input.tin)}::text, tin),
+            licence_owner = coalesce(${clean(input.licenceOwner)}::text, licence_owner),
+            licence_no = coalesce(${clean(input.licenceNo)}::text, licence_no),
+            lto_type = coalesce(${clean(input.ltoType)}::text, lto_type),
+            licence_issued = coalesce(${clean(input.licenceIssued)}::date, licence_issued),
+            licence_expires = coalesce(${clean(input.licenceExpires)}::date, licence_expires),
+            address = coalesce(nullif(address, ''), ${clean(input.address)}::text)
+          where id = ${id}`,
+    );
   });
 }
 

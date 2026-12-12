@@ -47,6 +47,7 @@ import { InvoiceInPlace } from "./steps/invoice";
 import { PaidStep } from "./steps/paid";
 import { Documents, Papers } from "./steps/papers";
 import { Activity, MoneyCard } from "./steps/side";
+import { APP_HOME } from "../menus";
 
 type StepKey = "placed" | "management" | "finance" | "dispatch" | "delivered" | "paid" | "proof";
 /** What the page opens on the right: a step of the road, or "invoice", the Paid part with the order's
@@ -1356,7 +1357,7 @@ export function Order() {
                   undoUntil > 0 && (
                     <Link
                       key="next"
-                      to="/"
+                      to={APP_HOME}
                       className="mb-1 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-50"
                     >
                       Next order to approve <span aria-hidden="true">→</span>

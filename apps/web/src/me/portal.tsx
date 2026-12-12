@@ -10,7 +10,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { greeting } from "../home/home";
 import { clock } from "../hr/parts";
-import { hasPortal, ownsHrSelf, workspaceApps } from "../menus";
+import { hasPortal, ownsHrSelf, workspaceApps, APP_HOME } from "../menus";
 import { heroLogo } from "../portal/hero-logos";
 import { dayLabel, PageHead, Panel, peso, Tile } from "../ui";
 import { workspaceOf } from "../workspaces";
@@ -29,7 +29,7 @@ export function PortalHome() {
   const papers = useQuery({ queryKey: ["hr", "documents", "mine"], queryFn: () => api<MyDocuments>("/api/hr/documents/mine"), enabled: self });
   if (!person) return null;
   // A desk's shared screen is nobody's own, and the Admin has no portal: straight to their app.
-  if (!hasPortal(person)) return <Navigate to="/" replace />;
+  if (!hasPortal(person)) return <Navigate to={APP_HOME} replace />;
 
   const today = manilaToday();
   const first = person.name.split(" ")[0];

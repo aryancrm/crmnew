@@ -866,3 +866,34 @@ html[data-theme="dark"] .no-results .no-results__shadow {
     display: none;
   }
 }
+
+/* The order form in low fidelity (11 Dec 2026, the developer: "black and white, even the icons
+   removed"): one ink, no colour, no icons, no pictures, no shadows, plain corners. The brand's
+   blue is black there, so a picked choice and the main button read as black; any other colour
+   falls to its grey. Scoped to `.lofi`: the rest of the app keeps its look. */
+.lofi {
+  --color-brand: #111;
+  --color-brand-dark: #000;
+  --color-brand-tint: #ededed;
+  filter: grayscale(1);
+}
+.lofi svg,
+.lofi img {
+  display: none !important;
+}
+.lofi *,
+.lofi *::before,
+.lofi *::after {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+.lofi :is(.rounded-2xl, .rounded-xl, .rounded-\[10px\], .rounded-lg) {
+  border-radius: 6px;
+}
+/* A dialog's close button had only its X: it says so in words. */
+.lofi button[aria-label="Close"]::after {
+  content: "×";
+  font-size: 18px;
+  line-height: 1;
+}
+

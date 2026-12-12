@@ -12,7 +12,7 @@ import { ApiFailure, api } from "../api";
 import { ME, rememberPerson, returnTo, useMe } from "../auth";
 import { DepartmentsMenu } from "./departments-menu";
 import { dayAfterSignIn, keepsDay, StartingDay } from "../me/day-start";
-import { startOf } from "../menus";
+import { startOf, APP_HOME } from "../menus";
 import { DevUserPicker } from "./dev-user-picker";
 import { markActive } from "./idle";
 import { DepartmentCollage } from "../portal/department-collage";
@@ -43,7 +43,9 @@ function Launcher() {
   // The tile pressed opens its department's page, the sign-in below it (the login decides what
   // opens inside, as always).
   // Its address is /login/<key>. The older /login?dept=<key> is still read, then rewritten.
-  const asked = (dept ?? params.get("dept"))?.toLowerCase();
+  // The old seller doors (MedReps, Team leads, Heads, and CRM and PAP of 10 Dec) open Sales Hub now (PLAN 47).
+  const typed = (dept ?? params.get("dept"))?.toLowerCase();
+  const asked = typed && ["sales", "leads", "heads", "crm", "pap"].includes(typed) ? "saleshub" : typed;
   const picked = WORKSPACES.find((one) => one.key === asked) ?? null;
   const address = loginPath(picked?.key);
   // Where the dev-only demo-user picker shows: in the top bar, after "Wrong department?".
@@ -63,8 +65,11 @@ function Launcher() {
   // The home page is the root since 5 Dec 2026: /login alone (an old link) opens it there.
   if (!picked) return <Navigate to={adding ? "/signin?add=1" : { pathname: "/", hash: location.hash }} replace />;
   if (me.data && !adding && !switching) {
+    // Signed in already and an app picked (10 Dec 2026, the user): that app, opened for this sign-in
+    // if it isn't the one open (the server lets in only a login that may open it).
     const back = returnTo(me.data.id, from);
-    return <Navigate to={landing(me.data.role, picked, back === "/" ? startOf(me.data) : back)} replace />;
+    if (back === "/" && me.data.workspace !== picked.key) return <Navigate to={`/open/${picked.key}`} replace />;
+    return <Navigate to={landing(me.data.role, picked, back)} replace />;
   }
   // An app's own sign-in again (10 Dec 2026, the user: "remember the apps in here? Bring it back"):
   // picked on /signin, it signs in to that app, and the server lets in only a login that may open it.
@@ -175,11 +180,11 @@ const HOME_LINK =
 const landing = (role: string, picked: Workspace | null, from: string) =>
   picked?.key === "books" && ["finance", "ceo", "admin"].includes(role)
     ? "/books/home"
-    : picked?.key === "bidding" && (from === "/" || !from)
+    : picked?.key === "bidding" && (from === "/" || from === APP_HOME || !from)
       ? role === "management"
         ? "/tenders/finder"
         : "/bidding"
-      : from;
+      : from === "/" ? APP_HOME : from;
 
 /** The sign-in, the same for every department: login ID and password, as always. With no
  *  department (the navbar's Sign in, Aryan 26 Nov: "first the company's ID and password, then its
@@ -225,15 +230,17 @@ export function SignIn({
     if (adding) {
       rememberWorkspace(workspaceOf(signedIn).key);
       rememberPerson(signedIn.id);
-      window.location.assign(landing(signedIn.role, workspace, startOf(signedIn)));
+      window.location.assign(workspace ? landing(signedIn.role, workspace, APP_HOME) : startOf(signedIn));
       return;
     }
     const back = returnTo(signedIn.id, from);
     markActive();
     queries.setQueryData(ME, signedIn);
     rememberWorkspace(workspaceOf(signedIn).key);
-    // Their portal (4 Dec 2026), unless a page was waiting for them.
-    const to = back === "/" ? startOf(signedIn) : back;
+    // An app picked (10 Dec 2026, the user: "when I picked an app and I have access on it, direct me
+    // to that app"): that app; "Not sure where to go": their portal (4 Dec 2026). A page waiting for
+    // them comes first either way.
+    const to = back === "/" ? (picked ? APP_HOME : startOf(signedIn)) : back;
     navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };

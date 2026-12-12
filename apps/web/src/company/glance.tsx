@@ -44,7 +44,7 @@ function Stack({ rows }: { rows: { label: string; value: number; to?: string | n
           <li key={row.label}>
             {row.to ? (
               // The count opens its list: the same rows, counted the same way.
-              <Link to={row.to} state={{ from: "/" }} title={`Open these ${row.value.toLocaleString("en-PH")}`} className="group -mx-1 flex items-center gap-1.5 rounded px-1 hover:bg-slate-50">
+              <Link to={row.to} state={{ from: "/home" }} title={`Open these ${row.value.toLocaleString("en-PH")}`} className="group -mx-1 flex items-center gap-1.5 rounded px-1 hover:bg-slate-50">
                 <span className="size-2.5 shrink-0 rounded-sm" style={{ background: PALETTE[at % PALETTE.length] }} />
                 <span className="truncate text-slate-600 group-hover:text-brand-dark group-hover:underline">{row.label}</span>
                 <span className="ml-auto font-semibold text-slate-900 tabular-nums">{row.value.toLocaleString("en-PH")}</span>

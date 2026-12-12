@@ -2,6 +2,7 @@
 // old CRM's words, from ./journey.ts), what to do next, which papers the road asks for, and the
 // senior citizen / PWD relief.
 
+import { hasFeature } from "../companies/context";
 import type { Role } from "../people/roles";
 import type {
   DeskStep,
@@ -22,7 +23,7 @@ export const LEAD_WORK_ROLES: readonly Role[] = ["online"];
 /** A PAP MedRep works their own patient-assistance (guarantee letter) cases. */
 export const PAP_CHANNEL = "PAP";
 export const isPapRep = (me: { role: Role; channel: { code: string } | null }) =>
-  me.role === "medrep" && me.channel?.code === PAP_CHANNEL;
+  me.role === "medrep" && me.channel?.code === PAP_CHANNEL && hasFeature("pap");
 /** Who reads them. */
 export const LEAD_READ_ROLES: readonly Role[] = ["online", "admin", "ceo", "management"];
 /** Who sees the desk itself, every case at once (Leads & enquiries, the Inbox): not Management

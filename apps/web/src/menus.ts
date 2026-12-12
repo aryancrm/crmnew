@@ -132,7 +132,9 @@ export type Badge =
   | "returnsToApprove"
   | "returnsToCredit"
   // A business's quotations waiting on the seller (docs/PLAN.md 38): the page's "To do" tab.
-  | "quotations";
+  | "quotations"
+  // Marketing activities waiting on the person (approvals, Finance's queue, their own to fix).
+  | "marketing";
 export type MenuItem = {
   to: string;
   label: string;
@@ -224,7 +226,10 @@ const INVENTORY_PATHS = [
 const under = (pathname: string, paths: string[]) =>
   paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
-const home: MenuItem = { to: "/", label: "Home", icon: House };
+/** The app's own Home (11 Dec 2026: the address "/" is the company's home page for everyone, signed
+ *  in or not; a person's dashboard is here). */
+export const APP_HOME = "/home";
+const home: MenuItem = { to: APP_HOME, label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
 /** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
  *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
@@ -281,6 +286,24 @@ const quotes = (me: Me) =>
   !officeMedrep(me) &&
   !["RX", "PAP", "ONLINE"].includes(me.channel?.code ?? "") &&
   !(me.channel?.code === "TS" && me.business === "RX");
+/** Marketing activities (MKTG, from the old Getmeds system): breakfasts, dine outs and
+ *  sponsorships asked for by the sellers, approved up the line, released and posted by Finance;
+ *  Management and the Admin see all of them. The count is what waits on this person. */
+const marketingLink: MenuItem = { to: "/marketing", label: "Marketing activities", icon: HandCoins, badge: "marketing", short: "Marketing" };
+const MARKETING_ROLES: Role[] = ["medrep", "team_lead", "manager", "management", "admin", "finance", "ceo"];
+export const readsMarketing = (me: Pick<Me, "role">): boolean => MARKETING_ROLES.includes(me.role);
+/** The Marketing activities link in the person's own desk: after Quotations (or the orders), else
+ *  at the end of the first group. */
+function withMarketing(me: Me, space: Space): Space {
+  if (!readsMarketing(me) || space.groups.some((group) => allItems(group.items).some((item) => item.to === marketingLink.to))) return space;
+  const [first, ...rest] = space.groups;
+  if (!first) return space;
+  const items = first.items;
+  const after = [quotationsLink.to, "/orders"].map((to) => items.findIndex((item) => item.to === to || Boolean(item.children?.some((child) => child.to === to)))).find((at) => at >= 0);
+  const placed = after === undefined ? [...items, marketingLink] : [...items.slice(0, after + 1), marketingLink, ...items.slice(after + 1)];
+  return { ...space, groups: [{ ...first, items: placed }, ...rest] };
+}
+
 /** The Quotations link right after the orders link (or the orders folder), where there is one. */
 function withQuotations(me: Me, items: MenuItem[]): MenuItem[] {
   if (!quotes(me) || allItems(items).some((item) => item.to === quotationsLink.to)) return items;
@@ -514,6 +537,7 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
       { to: "/invoices", label: "Invoices", icon: FileText },
       { to: "/books/creditnotes", label: "Credit notes", icon: FileText },
       { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
+      { to: "/finance/promos", label: "Promos & bundles", icon: Gift, short: "Promos" },
       { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
       { to: "/customers", label: "Customers", icon: Users },
     ],
@@ -538,6 +562,8 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
     [
       { to: "/books/expenses", label: "Operating expenses", icon: Receipt },
       { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
+      // Marketing activities to release and liquidations to post (MKTG).
+      marketingLink,
       { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
     ],
     "Expenses",
@@ -760,7 +786,7 @@ export const appsFor = (me: Me): Space[] =>
         me.role === "admin"
           ? onlineApp
           : { ...onlineApp, groups: onlineApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => !ADMIN_ONLY_PAGES.includes(item.to)) })) },
-        papApp,
+        ...(hasPap(me) ? [papApp] : []),
         financeApp,
         dispatchApp,
         inventoryApp(me),
@@ -849,7 +875,7 @@ function deskFor(me: Me): Space {
       ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
       : [];
   // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
-  const homeAt = work.findIndex((item) => item.to === "/");
+  const homeAt = work.findIndex((item) => item.to === APP_HOME);
   const withMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
   // Quotations right under the orders (PLAN 38); the phone's bottom bar keeps the links it had.
   const workWithMap = withQuotations(me, withMap);
@@ -870,6 +896,131 @@ function deskFor(me: Me): Space {
       ...others,
       ...(personal.length && !onTop ? [{ divider: true, items: personal }] : []),
     ],
+  };
+}
+
+// ------------------------------------------------------------------ Sales Hub
+
+/** The seller roles: they all open Sales Hub, in place of the MedReps, Team leads and Heads doors
+ *  (PLAN 47, 10 Dec 2026). */
+export const SELLER_ROLES: Role[] = ["medrep", "team_lead", "manager"];
+/** Whether the company has PAP (our control panel's switch, 11 Dec 2026: PAP is ours, not every
+ *  company's). An older answer without the list: it has. */
+export const hasPap = (me: Pick<Me, "features"> | null | undefined): boolean => (me?.features ?? ["pap"]).includes("pap");
+/** The PAP channel's people: the PAP section of Sales Hub is theirs. */
+export const papPerson = (me: Pick<Me, "channel" | "features">): boolean => me.channel?.code === "PAP" && hasPap(me);
+
+/** PAP's own pages: off every menu in a company without PAP. */
+const PAP_ONLY = ["/pap", "/reports/app/pap"];
+/** A menu without PAP's own pages (an empty folder goes too). */
+export function withoutPap(space: Space): Space {
+  const keep = (item: MenuItem): MenuItem[] => {
+    if (item.children) {
+      const children = item.children.flatMap(keep);
+      if (!children.length) return [];
+      return [{ ...item, to: children.some((kid) => kid.to === item.to) ? item.to : (children[0]?.to ?? item.to), children }];
+    }
+    return underAny(item.to, PAP_ONLY) ? [] : [item];
+  };
+  const { cta, ...rest } = space;
+  return {
+    ...rest,
+    ...(cta && !underAny(cta.to, PAP_ONLY) ? { cta } : {}),
+    groups: space.groups.map((group) => ({ ...group, items: group.items.flatMap(keep) })).filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(keep) } : {}),
+  };
+}
+
+/** The Customers section: the customers, doctors, hospitals, visits, the map, leads and enquiries,
+ *  calls (what was CRM's own app for a day, 10 Dec 2026). */
+const CUSTOMER_PATHS = [
+  "/customers",
+  "/my/area",
+  "/hospital-board",
+  "/hospitals/country",
+  "/to-call",
+  "/rx/doctors",
+  "/field",
+  "/visits",
+  "/places",
+  "/b2b/prospects",
+  "/b2b/accounts",
+  "/clidp/road",
+  "/clidp/listings",
+  "/mt/chains",
+  "/mt/listings",
+  "/leads",
+  "/inbox",
+  "/calls",
+  "/headquarters",
+  "/huddle",
+];
+/** The PAP section: the cases and the guarantee letters' money. */
+const PAP_PATHS = ["/pap", "/finance/gl"];
+/** A lead's team attendance and leave: their approvals sit in the portal (PLAN 47, step 5). */
+const TEAM_PORTAL_PATHS = ["/hr/attendance", "/hr/leave"];
+
+const pathOf = (to: string) => to.split("?")[0] ?? "";
+const underAny = (to: string, paths: string[]) => {
+  const path = pathOf(to);
+  return paths.some((one) => path === one || path.startsWith(`${one}/`));
+};
+
+export type SellerSection = "sell" | "customers" | "pap";
+/** Where a seller's page sits: Sell, Customers or PAP in Sales Hub, or the portal; Home and the
+ *  messages where they always were. */
+export function sellerSectionOf(me: Pick<Me, "channel" | "features">, to: string): SellerSection | "portal" | "all" {
+  const path = pathOf(to);
+  if (path === APP_HOME || path === "/messages") return "all";
+  if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
+  // PAP's people work the cases in their own section; any other seller follows their patients with
+  // PAP from Sell (read only, the order form's "Hand to PAP").
+  if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "sell";
+  if (underAny(to, CUSTOMER_PATHS)) return "customers";
+  return "sell";
+}
+
+/** A seller's whole menu, as their role and channel make it: Sales Hub puts it in sections (the
+ *  tests check no page is lost). */
+export const wholeSellerMenu = (me: Me): Space => deskFor(me);
+
+/** Sales Hub (PLAN 47; 11 Dec 2026, the developer: one app, not Sales Hub, CRM and PAP): the
+ *  seller's own menu, its work in three sections, Sell first (orders, quotations, collections, the
+ *  numbers), then Customers, then PAP for PAP's people. My team (leads and heads) and Look up as
+ *  they were; a lead's team leave and attendance in the portal instead. */
+export function salesHub(me: Me, space: Space): Space {
+  const pick = (section: SellerSection | "all-but-portal") => {
+    const keep = (item: MenuItem): MenuItem[] => {
+      if (item.children) {
+        const children = item.children.flatMap(keep);
+        if (!children.length) return [];
+        // A folder left with one page in this section is that page, as a plain link.
+        if (children.length === 1 && item.children.length > 1) return children;
+        return [{ ...item, to: children[0]?.to ?? item.to, children }];
+      }
+      const of = sellerSectionOf(me, item.to);
+      if (section === "all-but-portal") return of === "portal" ? [] : [item];
+      return of === section || (section === "sell" && of === "all") ? [item] : [];
+    };
+    return keep;
+  };
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: group.items.flatMap(pick("sell")) });
+      groups.push({ title: "Customers", items: group.items.flatMap(pick("customers")) });
+      groups.push({ title: "PAP", items: group.items.flatMap(pick("pap")) });
+      return;
+    }
+    groups.push({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(pick("all-but-portal")) });
+  });
+  return {
+    ...space,
+    key: "saleshub",
+    label: "Sales Hub",
+    icon: ClipboardList,
+    groups: groups.filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(pick("all-but-portal")).slice(0, 5) } : {}),
   };
 }
 
@@ -1206,7 +1357,7 @@ function ownDesk(me: Me): Space {
           cta2: { to: "/field", label: "Visit a doctor" },
         };
       // A PAP MedRep's patients come as cases (the guarantee letter's road), not plain orders.
-      const pap = me.channel?.code === "PAP";
+      const pap = papPerson(me);
       return {
         ...desk([
           home,
@@ -1751,7 +1902,7 @@ function ownDesk(me: Me): Space {
         icon: HandCoins,
         tone: "bg-brand text-white",
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
           { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
           { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
@@ -1760,7 +1911,7 @@ function ownDesk(me: Me): Space {
         groups: [
           {
             items: [
-              ...financeClusters("/", true),
+              ...financeClusters(APP_HOME, true),
               { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
             ],
           },
@@ -1788,8 +1939,8 @@ function ownDesk(me: Me): Space {
             // then the holds and the returns. Home holds the three, one tab each.
             items: [
               { ...home, label: "To pack & ship", icon: PackageCheck, badge: "dispatch", short: "Pack" },
-              { to: "/?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
-              { to: "/?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
+              { to: "/home?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
+              { to: "/home?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
               {
                 to: "/dispatch/hold",
                 label: "On hold",
@@ -1823,7 +1974,7 @@ function ownDesk(me: Me): Space {
         tone: "bg-brand text-white",
         // A phone's bottom bar: HR's daily pages.
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/hr/people", label: "People", icon: Users },
           { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
           { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
@@ -2115,7 +2266,7 @@ function adminPanel(me: Me): Space {
       {
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
-          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: APP_HOME, label: "Overview", icon: LayoutDashboard },
           // Users: each login and its sign-in security.
           { to: "/admin/accounts", label: "Users", icon: KeyRound },
           // The structure is HR's to build; here it is read (the org chart).
@@ -2167,6 +2318,7 @@ function adminPanel(me: Me): Space {
           { to: "/settings", label: "Company details", icon: Building2 },
           // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
           { to: "/settings/apps/orders", label: "Orders settings", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
+          { to: "/admin/customer-form", label: "Customer form", icon: SlidersHorizontal, permission: "crm.customer_form.update", hint: "The questions each Customer Type is asked" },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
@@ -2256,7 +2408,8 @@ const aljeanBidding: Space = {
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
   if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
-  return withPortalBack(me, appSpaceFor(me, pathname));
+  const space = withPortalBack(me, appSpaceFor(me, pathname));
+  return hasPap(me) ? space : withoutPap(space);
 }
 
 // ------------------------------------------------------------------ the employee portal
@@ -2273,7 +2426,7 @@ export const inPortal = (path: string): boolean =>
 export const hasPortal = (me: Pick<Me, "role">): boolean => me.role !== "admin";
 
 /** Where a sign-in opens: the person's portal; the Admin, their app. */
-export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : "/");
+export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : APP_HOME);
 
 /** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
 export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
@@ -2312,18 +2465,19 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const own = WORKSPACES.find((one) => one.roles.includes(seatRole)) ?? workspaceOf(me);
   const here = workspaceOf(me).key;
   const roleApps = me.roleApps ?? [];
-  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
+  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
+  const owned = [{ key: own.key, to: me.seatRole ? `/open/${own.key}` : APP_HOME, label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }];
   return [
     // Their own desk; from an app worked in another role, it takes them back to their seat's.
-    { key: own.key, to: me.seatRole ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" },
+    ...owned,
     ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
     ...given.flatMap((key) => {
       const one = tile(key);
       if (!one) return [];
-      if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      if (roleApps.includes(key)) return [{ key, to: key === here ? APP_HOME : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
       if (key === "bidding") return [{ key, to: "/bidding", label: one.label, icon: logoIcon(key), about: one.about }];
       const app = GIVEN_DOORS[key]?.(me);
       const to = app?.groups[0]?.items[0]?.to;
@@ -2346,12 +2500,20 @@ export function portalSpace(me: Me): Space {
       : []),
   ];
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  // A lead's or head's team leave and attendance approvals sit here, not in Sales Hub or CRM
+  // (PLAN 47, step 5): the links their seller menu had, once each.
+  const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
+  const teamLinks = seller
+    ? allItems(deskFor(me).groups.flatMap((group) => group.items))
+        .filter((item) => !item.children && sellerSectionOf(me, item.to) === "portal")
+        .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
+    : [];
   return {
     key: "portal",
     label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
-    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    groups: [{ items: mine }, ...(teamLinks.length ? [{ title: "My team", items: teamLinks }] : []), { title: "Workspace", items: apps }],
     tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
   };
 }
@@ -2368,7 +2530,8 @@ function appSpaceFor(me: Me, pathname: string): Space {
   if (me.workspace === "bidding") return biddingSpace(me);
   // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
   if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
-  const desk = deskFor(me);
+  // A seller's Sales Hub: their menu in sections (PLAN 47).
+  const desk = SELLER_ROLES.includes(me.role) ? salesHub(me, withMarketing(me, deskFor(me))) : withMarketing(me, deskFor(me));
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
@@ -2379,12 +2542,12 @@ function appSpaceFor(me: Me, pathname: string): Space {
   const listed = desk.groups.some((group) =>
     allItems(group.items).some((item) => {
       const path = item.to.split("?")[0] ?? "";
-      return path !== "/" && (pathname === path || pathname.startsWith(`${path}/`));
+      return path !== APP_HOME && (pathname === path || pathname.startsWith(`${path}/`));
     }),
   );
   if (listed) return desk;
   if (me.role === "management" && under(pathname, INVENTORY_PATHS))
-    return { ...inventoryApp(me), back: { to: "/", label: `Back to ${me.roleLabel}` } };
+    return { ...inventoryApp(me), back: { to: APP_HOME, label: `Back to ${me.roleLabel}` } };
   return desk;
 }
 
@@ -2420,7 +2583,7 @@ export function folderOpen(
     });
   return allItems(item.children ?? [item]).some((one) => {
     const [path = "", query] = one.to.split("?");
-    if (path === "/") return false;
+    if (path === APP_HOME) return false;
     if (query) return location.pathname === path && asked(query);
     if (location.pathname === path) return !filteredElsewhere(path);
     return location.pathname.startsWith(`${path}/`) && !deeperElsewhere(path);

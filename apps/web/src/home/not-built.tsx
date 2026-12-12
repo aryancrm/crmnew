@@ -4,13 +4,14 @@ import type { Me } from "@2mg/api/types";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMe } from "../auth";
+import { APP_HOME } from "../menus";
 
 export function NotBuilt() {
   return (
     <div className="mx-auto flex max-w-xl flex-col items-start gap-3 rounded-2xl bg-white p-6 shadow-card">
       <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight">No such page</h1>
       <p className="text-ink-2">This address isn't one of your screens.</p>
-      <Link to="/" className="font-semibold text-brand">
+      <Link to={APP_HOME} className="font-semibold text-brand">
         Back to Home
       </Link>
     </div>
