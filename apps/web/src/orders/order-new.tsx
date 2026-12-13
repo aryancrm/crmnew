@@ -1589,7 +1589,7 @@ export function OrderNew({
         ...(orderType === "gl" && !papers.gl && !onFile.has("gl") ? ["Guarantee letter"] : []),
         // Only the town is no address a courier delivers to (1 Dec, the order walk: "City of Tarlac,
         // Tarlac" went to Dispatch with no street). An empty one is asked as the settings say.
-        ...(address.trim() && townOnlyAddress ? ["Delivery address"] : []),
+        ...(address.trim() && townOnlyAddress && !(handsToPap && fulfilment === "pickup") ? ["Delivery address"] : []),
         // A referral names its doctor (Aryan, 28 Nov, PLAN 31).
         ...(source === REFERRAL_SOURCE && !doctor ? ["The doctor who sent them"] : []),
         ...(lines.length ? [] : ["At least one medicine"]),
@@ -1627,6 +1627,8 @@ export function OrderNew({
     : [
         ...builtIn,
         ...verdict.missing
+          // Picked up from us (a hand-over to PAP): no delivery address or receiver to ask.
+          .filter((one) => !(handsToPap && fulfilment === "pickup" && ["deliveryAddress", "receiver", "receiverPhone"].includes(one.key)))
           .map((one) => one.label.replace(/ \(paper\)$/, ""))
           .filter((label) => !builtIn.some((said) => said === label || said.startsWith(label))),
         ...verdict.blocks.map((message) => `Rule: ${message}`),
@@ -2896,9 +2898,10 @@ export function OrderNew({
       </Part>
       </>
       )}
-        {/* Handed to PAP: the delivery only when it is delivered, not picked up. */}
-        {(!handsToPap || fulfilment === "deliver") && (
         <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          {/* Handed to PAP and picked up: no delivery part; payment, the doctor and the remarks stay. */}
+          {(!handsToPap || fulfilment === "deliver") && (
+          <>
           <SubHead icon={Truck}>Delivery</SubHead>
           <label className="flex flex-col gap-1 sm:col-span-2">
             <Label text="Delivery address" needed={asked("deliveryAddress")} />
@@ -2928,6 +2931,8 @@ export function OrderNew({
             <Label text="Receiver contact no." needed={asked("receiverPhone")} />
             <PhoneInput aria-label="Receiver contact no." value={receiverPhone} onValue={setReceiverPhone} className={FIELD} />
           </label>
+          )}
+          </>
           )}
           <SubHead icon={CalendarClock}>Payment and timing</SubHead>
           <div className="flex flex-col gap-1" hidden={!shown("paymentTerm")}>
@@ -3136,7 +3141,6 @@ export function OrderNew({
           </label>
           )}
         </div>
-        )}
       </Part>
 
       <Part
