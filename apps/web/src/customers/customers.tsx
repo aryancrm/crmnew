@@ -735,7 +735,7 @@ function CustomerCard({
         </div>
         {toCheck && (
           <span
-            className="mt-2 inline-flex w-fit items-center rounded-full bg-amber-500 px-2.5 py-0.5 text-[11.5px] font-semibold text-white"
+            className="mt-2 inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11.5px] font-semibold text-amber-900"
             title="A new customer: Management checks their papers (licence, BIR 2303) once"
           >
             New: Management checks it
