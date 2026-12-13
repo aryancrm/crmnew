@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { deskLettersToPap } from "../online/service";
-import { fillWebsitePrices } from "../online/website-prices";
+import { fillJoinedWebsitePrices, fillWebsitePrices } from "../online/website-prices";
 import { hqPhase1 } from "../org/hq-phase1";
 import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
@@ -136,6 +136,13 @@ export const DATA_STEPS: DataStep[] = [
     // 0214): nothing changes for a customer, and from now on the price is set here.
     name: "2026-12-13 website-prices",
     run: (db, say) => fillWebsitePrices(db, say),
+  },
+  {
+    // The stock link went on the same day: the medicines the website is joined to, found by the
+    // id they are sent under, given the website's own price where the first fill missed them (a
+    // name spaced differently), so none shows a sale it never had.
+    name: "2026-12-13 website-prices-joined",
+    run: (db, say) => fillJoinedWebsitePrices(db, say),
   },
 ];
 
