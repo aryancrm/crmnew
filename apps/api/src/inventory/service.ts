@@ -26,6 +26,7 @@ import type {
 import {
   addDays,
   BUYER_TYPES,
+  PRICE_LISTS,
   batchState,
   buyerLabel,
   EXPIRING_DAYS,
@@ -426,7 +427,8 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     can,
     today,
     warehouses: places,
-    buyerTypes: BUYER_TYPES,
+    // The medicine's own page shows and sets every price list, the Website one with them.
+    buyerTypes: PRICE_LISTS,
     medicine: { ...facts, reorderLevel: reorder },
     levelNow,
     status: stockStatus(total, levelNow),
@@ -637,7 +639,7 @@ export async function setPrices(
             values (${medicineId}, ${what}, ${old}, ${next}, ${me.id})`,
       );
 
-    for (const { key } of BUYER_TYPES) {
+    for (const { key } of PRICE_LISTS) {
       const old = now.get(key);
       const oldPiece = old?.amount ?? null;
       const oldPack = old?.pack ?? null;

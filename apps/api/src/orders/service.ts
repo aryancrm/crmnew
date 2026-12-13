@@ -323,7 +323,7 @@ const rowColumns = sql`
   o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, rep.name as medrep,
   o.status, (o.payment_terms = 'days') as credit, o.total::int as total, o.delivery_fee::int as "deliveryFee", o.points_used::int as "pointsUsed",
   ${iso("o.created_at")} as "createdAt", ${iso("o.updated_at")} as "updatedAt", o.flag_reason as "flagReason",
-  o.patient_order as "patientOrder", o.patient_name as "patientName", o.note, o.order_type as "orderType", o.division,
+  o.patient_order as "patientOrder", o.website, o.patient_name as "patientName", o.note, o.order_type as "orderType", o.division,
   exists (select 1 from order_version v where v.order_id = o.id and v.kind = 'changed') as changed, ${viaSql} as via, ${papSql} as pap`;
 
 /** The channel an order shows (Aryan, 22 Nov: one list of channels, the target sheet's): its
@@ -645,6 +645,10 @@ function findingsOf(
     papers: PaperKind[];
     /** An order for one patient through a hospital or a doctor. */
     patientOrder?: boolean;
+    /** A plain order that came from a website (13 Dec; no discount, no guarantee letter): the
+     *  website took what it sells with (a prescription for a prescription medicine), so nothing
+     *  more is asked here. A senior citizen's, PWD's or letter's order keeps its papers. */
+    website?: boolean;
     /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
     returning?: boolean;
   },
@@ -663,14 +667,16 @@ function findingsOf(
   // A patient's order (their own, or for them through a hospital): a prescription is required
   // whenever a patient buys (Aryan, 17 Nov), and Management checks it with the patient's ID.
   if (customer.kind === "patient" || customer.patientOrder) {
-    if (!customer.papers.includes("prescription"))
+    // A website's order of over-the-counter medicines alone carries no prescription (13 Dec).
+    if (!customer.papers.includes("prescription") && !(customer.website && !items.some((item) => item.rx)))
       found.push({
         kind: "rx",
         short: "No prescription",
         decide: "a patient's order, no prescription attached",
         text: "A patient buys on it and no prescription is attached: it can't be approved without one",
       });
-    if (!customer.papers.includes("valid_id") && !customer.papers.includes("senior_id"))
+    // A website's order: the website asks for no ID on a plain order, so none is missing (13 Dec).
+    if (!customer.website && !customer.papers.includes("valid_id") && !customer.papers.includes("senior_id"))
       found.push({
         kind: "rx",
         short: "No patient ID",
@@ -725,6 +731,9 @@ function findingsOf(
       // An offer's price was set in Inventory by those who set prices: not a question here.
       item.priceKind !== "offer" &&
       item.priceKind !== item.ownKind &&
+      // A website order at the Website list's price: set in Inventory by those who set prices,
+      // the price every customer of the website sees (13 Dec).
+      item.priceKind !== "website" &&
       item.ownPrice != null &&
       item.unitPrice < item.ownPrice
     )
@@ -742,6 +751,9 @@ function findingsOf(
       item.priceKind !== "promo" &&
       item.priceKind !== "offer" &&
       item.priceKind !== item.ownKind &&
+      // A website order at the Website list's price: set in Inventory by those who set prices,
+      // the price every customer of the website sees (13 Dec).
+      item.priceKind !== "website" &&
       item.ownPrice != null &&
       item.unitPrice > item.ownPrice
     )
@@ -759,6 +771,9 @@ function findingsOf(
       item.priceKind !== "promo" &&
       item.priceKind !== "offer" &&
       item.priceKind !== item.ownKind &&
+      // A website order at the Website list's price: set in Inventory by those who set prices,
+      // the price every customer of the website sees (13 Dec).
+      item.priceKind !== "website" &&
       item.ownPrice == null
     )
       found.push({
@@ -853,9 +868,10 @@ async function findingsOfOrder(db: Runner, orderId: number) {
     gl: boolean;
     leadId: number | null;
     patientOrder: boolean;
+    website: boolean;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder",
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
@@ -875,6 +891,7 @@ async function findingsOfOrder(db: Runner, orderId: number) {
       terms: order.terms,
       papers: papers.get(orderId) ?? [],
       patientOrder: order.patientOrder,
+      website: order.website,
     },
     { owes: money.get(order.customerId), creditLimit: order.creditLimit, total: order.total },
   );
@@ -964,6 +981,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         terms,
         papers: papers.get(row.id) ?? [],
         patientOrder: row.patientOrder,
+        website: row.website && row.orderType === "patient",
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
     );
@@ -1206,6 +1224,7 @@ async function toCards(
         terms: row.paymentTerms,
         days: row.paymentDays,
         patient: row.customerKind === "patient" || row.patientOrder,
+        website: row.website && row.orderType === "patient",
         rx,
         source: row.source ?? null,
         type: row.orderType,
@@ -1230,6 +1249,7 @@ async function toCards(
             terms: row.paymentTerms,
             papers: onFile,
             patientOrder: row.patientOrder,
+            website: row.website && row.orderType === "patient",
             returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
@@ -1936,6 +1956,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       terms: order.paymentTerms,
       papers: onFile,
       patientOrder: order.patientOrder,
+      website: order.website && order.type === "patient",
       returning,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
@@ -1985,6 +2006,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         terms: order.paymentTerms,
         days: order.paymentDays,
         patient: order.customerKind === "patient" || order.patientOrder,
+        website: order.website && order.type === "patient",
         rx: items.some((item) => item.rx),
         source: order.source,
         type: order.type,
@@ -2078,6 +2100,8 @@ export type PlaceOptions = {
   terms?: { terms: PaymentTerms; days: number | null };
   /** An Online or PAP case's order: a senior's or PWD's ID is on the case's papers, not typed. */
   reliefFromCase?: boolean;
+  /** The order of a website order's case: the Website price list and the website's offers. */
+  website?: boolean;
   leadId?: number;
   /** What the customer pays for delivery (a website order's fee), on top of the medicines. */
   deliveryFee?: number;
@@ -2159,6 +2183,9 @@ async function checkedLines(
   patient = false,
   /** The order's Division: Finance's promos and bundles run only in the Divisions given (12 Dec). */
   division: string | null = null,
+  /** The order came from a website (Aryan, 13 Dec): its lines are read against the Website price
+   *  list where the medicine has one, and it takes only the offers made for the website. */
+  website = false,
 ) {
   if (input.items.length === 0)
     throw new Refusal(400, "invalid", "Add at least one medicine.", "items");
@@ -2198,7 +2225,7 @@ async function checkedLines(
         order by medicine_id, amount`,
     ),
   ]);
-  const offers = await activeOffers(db, ids, buyer, today, division);
+  const offers = await activeOffers(db, ids, website ? "website" : buyer, today, division);
   // The buyer's own price of each medicine: what a % or ₱ off promo, and a bundle's share, start from.
   const ownKind = buyer === "government" ? "hospital" : (buyer ?? "patient");
   const ownPrice = (medicineId: number) =>
@@ -2310,7 +2337,7 @@ async function checkedLines(
     // Hospital and Drugstore lists aren't a patient's: a line sent at one of them is read against
     // the patient's price, as an other price, and needs its reason. A running promo or offer
     // carries its own reason, as before.
-    if (patient && !["patient", "promo", "offer", "bundle"].includes(item.priceKind)) {
+    if (patient && !["patient", "promo", "offer", "bundle", ...(website ? ["website"] : [])].includes(item.priceKind)) {
       const patientList = prices.find((row) => row.medicineId === item.medicineId && row.kind === "patient")?.amount;
       const given = item.unitPrice ?? listPrice;
       const other = patientList === undefined || given !== patientList;
@@ -2345,6 +2372,17 @@ async function checkedLines(
         bundleId: item.bundleId ?? null,
       };
     const unitPrice = item.unitPrice ?? listPrice;
+    // A website's line at the price of the offer running for the website: the offer is the reason.
+    if (website && item.priceKind === "website" && offer && unitPrice !== listPrice && unitPrice === promoPrice(offer, listPrice))
+      return {
+        ...item,
+        listPrice,
+        unitPrice,
+        reason: offer.name,
+        free: false,
+        relief: false,
+        offerId: offer.id,
+      };
     // Bought at an offer's price: the offer is the reason.
     if (item.priceKind === "offer" && offer && unitPrice === listPrice)
       return {
@@ -2700,6 +2738,7 @@ export async function placeOrder(
     patientPrices ? "patient" : customer.kind,
     patientPrices,
     divisionPicked(input.division),
+    Boolean(options.website),
   );
   // Made from an accepted quotation (docs/PLAN.md 38): checked before anything is written.
   const quotation = input.quotationId ? await quotationForOrder(db, me, input.quotationId, customer.id) : null;
@@ -2892,7 +2931,7 @@ export async function placeOrder(
           delivery_address, receiver, receiver_phone, note, expected_on, customer_po, invoice_from, doctor_id, total, submitted_at,
           approved_at, approved_by, warehouse_id, lead_id, delivery_fee, division, sub_division, payment_term,
           no_proof_reason, no_proof_note, patient_order, patient_name, relief_kind, relief_id_no, relief_name,
-          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at, doctor_area_id)
+          source, stock_reason, order_type, headquarter, no_rx_reason, gl_number, gl_amount, gl_set_by, gl_set_at, doctor_area_id, website)
         values (${customer.id}, ${whoseId}, ${me.id}, ${whoseChannel}, ${status},
           ${terms.terms}, ${terms.days}, ${("payBy" in terms ? terms.payBy : null) ?? null},
           ${clean(input.deliveryAddress) ?? withCity(customer.address, customer.city)},
@@ -2905,7 +2944,7 @@ export async function placeOrder(
           ${input.source ?? null}, ${clean(input.stockReason)}, ${type}, ${headquarter}, ${clean(input.noRxReason)},
           ${clean(input.glNumber)}, ${input.glAmount ?? null},
           ${clean(input.glNumber) || input.glAmount != null ? me.id : null}, ${clean(input.glNumber) || input.glAmount != null ? sql`now()` : null},
-          ${doctorArea})
+          ${doctorArea}, ${Boolean(options.website)})
         returning id::int as id`,
     );
     const id = made?.id as number;
@@ -3465,9 +3504,11 @@ export async function reviseOrder(
     buyer: CustomerKind | null;
     type: OrderType | null;
     division: string | null;
+    website: boolean;
   }>(
     db,
     sql`select relief_kind as kind, relief_id_no as "idNo", relief_name as name, lead_id::int as lead,
+        website,
         (select c.kind from customer c where c.id = sales_order.customer_id) as buyer, order_type as type, division
       from sales_order where id = ${id}`,
   );
@@ -3498,6 +3539,7 @@ export async function reviseOrder(
     patientPrices ? "patient" : (stored?.buyer ?? null),
     patientPrices,
     division ?? stored?.division ?? null,
+    Boolean(stored?.website),
   );
   await db.transaction(async (tx) => {
     // Changed: its checks are looked at afresh (19 Nov).
