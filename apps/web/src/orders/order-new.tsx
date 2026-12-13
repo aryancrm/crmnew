@@ -168,13 +168,29 @@ function Part({
 /** A field's name: plain words, no capitals (Aryan, 1 Dec), a star when it is needed. */
 function Label({ text, needed }: { text: string; needed?: boolean }) {
   return (
-    <span className="text-[13px] font-medium text-slate-700">
+    <span data-need={text} className="text-[13px] font-medium text-slate-700">
       {text}
       {needed && <span className="text-bad"> *</span>}
     </span>
   );
 }
 const HELP = "text-[11px] text-ink-2";
+
+/** A field's name as the "what is left" marks compare it: no capitals, no "(…)", no "₱", no "the". */
+function plainName(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/\(.*?\)/g, "")
+    .replace(/,?\s*₱/g, "")
+    .replace(/^(the|customer's)\s+/, "")
+    .replace(/[?*:]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+/** What is left whose field goes by another name on the form. */
+const NEED_ALIAS: Record<string, string> = {
+  "A patient's order type (Patient, Senior / PWD or Guarantee letter)": "Order type",
+};
 
 /** Each order type's look: an icon and a colour that mean the same everywhere on the form. */
 /** The order types a customer's kind can have (12 Dec): a patient's own, or a business's PO or none.
@@ -1407,6 +1423,14 @@ export function OrderNew({
       (toFinance ? !warning.startsWith("No proof of payment") : true),
   );
 
+  // The "what is left" marks (13 Dec): kept above the early returns, as hooks must be.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [tried, setTried] = useState(false);
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  // Once tried, the marks follow what is typed: a field filled loses its red.
+  useEffect(() => {
+    if (tried) markMissing();
+  });
   if (fixId && !fixing.data) return <PageState query={fixing} what="the order" />;
   // PAP brings orders by a guarantee letter, from its PAP case (Aryan, 29 Nov: "Fhaye can't place
   // orders: she is only a way to bring letter orders"): the form isn't offered (the API refuses a
@@ -1633,6 +1657,42 @@ export function OrderNew({
           .filter((label) => !builtIn.some((said) => said === label || said.startsWith(label))),
         ...verdict.blocks.map((message) => `Rule: ${message}`),
       ];
+  // What is left is marked on the form itself (13 Dec, the developer: no "Missing" list): placing
+  // with something missing marks each of those fields red and scrolls up to the first one. Done on
+  // the device only; nothing is sent.
+  function markMissing(): HTMLElement | null {
+    const form = formRef.current;
+    if (!form) return null;
+    form.querySelectorAll("[data-missing]").forEach((one) => one.removeAttribute("data-missing"));
+    const named = Array.from(form.querySelectorAll<HTMLElement>("[data-need]"));
+    const names = (one: HTMLElement) => (one.dataset.need ?? "").split("|").map(plainName).filter(Boolean);
+    const left: string[] = [];
+    for (const item of missing) {
+      const want = plainName(NEED_ALIAS[item] ?? item);
+      const found =
+        named.find((one) => names(one).some((have) => have === want)) ??
+        named.find((one) => names(one).some((have) => have.startsWith(want) || want.startsWith(have)));
+      if (!found) {
+        left.push(item);
+        continue;
+      }
+      // A field's name: its whole field is marked (the label around it, or the group it heads).
+      const box = found.tagName === "SPAN" ? (found.closest("label") ?? found.parentElement ?? found) : found;
+      box.setAttribute("data-missing", "");
+    }
+    setUnplaced((before) => (before.join("\n") === left.join("\n") ? before : left));
+    return form.querySelector<HTMLElement>("[data-missing]");
+  }
+  function showMissing() {
+    setTried(true);
+    const first = markMissing();
+    if (!first) return;
+    first.scrollIntoView({ behavior: "smooth", block: "center" });
+    // The cursor goes into a plain field; a search box is only scrolled to, so its list doesn't
+    // open over the other marks.
+    const field = first.querySelector<HTMLElement>("input:not([type=file]):not([type=hidden]), select, textarea, button");
+    if (field && field.getAttribute("role") !== "combobox") field.focus({ preventScroll: true });
+  }
   // A PAP MedRep's patient is paid by a guarantee letter: that starts as a PAP case, where the
   // quotation, the application, the letter and the claim are tracked.
   function submit(event: FormEvent) {
@@ -1643,10 +1703,12 @@ export function OrderNew({
     }
     if (handsToPap) {
       if (!missing.length) setHanding(true);
+      else showMissing();
       return;
     }
     if (missing.length) {
       if (missing.some((item) => item.startsWith("Proof of payment"))) setNoProofAsk(true);
+      showMissing();
       return;
     }
     // Management changing an order saves at once; the field confirms what goes (the hub's window).
@@ -1797,7 +1859,7 @@ export function OrderNew({
 
   return (
     <>
-    <form onSubmit={submit} data-no-draft className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
+    <form ref={formRef} onSubmit={submit} data-no-draft className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       {/* A guarantee letter is handed to PAP in one path (29 Nov, the walk: the full form stayed, with
           a second, greyed "Hand to PAP" at its foot): the hand-over card under the customer. */}
       {handing && (
@@ -2274,7 +2336,7 @@ export function OrderNew({
           // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
           // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
           // PWD order picks which (19 Nov); no other type has it.
-          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+          <div data-need="Senior citizen or PWD|SC / PWD ID number" className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[13px] font-semibold text-slate-900">
                 Senior citizen or PWD?
@@ -2379,7 +2441,7 @@ export function OrderNew({
         ) : null}
           {/* Their PO number: asked on an order with their PO, never on a patient's own (19 Nov). */}
           {orderType === "po" && (
-            <label className="flex max-w-md flex-col gap-1">
+            <label data-need="Their PO number" className="flex max-w-md flex-col gap-1">
               <Label
                 text={picked?.kind === "hospital" ? "Hospital PO number" : "Customer's PO number"}
                 needed={orderType === "po"}
@@ -2711,7 +2773,7 @@ export function OrderNew({
               )}
 
               {!withRelief && line.lower && (
-                <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <div data-need={line.reason.trim() ? undefined : "Why the price is different"} className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-amber-900">
                       {otherTile
@@ -2790,6 +2852,7 @@ export function OrderNew({
         </ul>
         {/* The lines as an invoice, as ovio's quotation sets them out, and the search under them, so
             each medicine found is added at the foot of the list (12 Dec, the developer). */}
+        <div data-need="At least one medicine">
         <MedicineFinder
           id="order-medicine"
           buyer={(patientPrices ? "patient" : picked ? USUAL[picked.kind] : (divisionKinds?.[0] ?? "patient")) as BuyerType}
@@ -2815,6 +2878,7 @@ export function OrderNew({
             </span>
           )}
         />
+        </div>
         {/* Finance's bundles for this Division (12 Dec, as ovio has them): one press adds the set. */}
         {bundlesHere.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -3355,7 +3419,7 @@ export function OrderNew({
         {/* For one patient through a hospital or a doctor: a patient's type for that customer
             (19 Nov), so only the patient's name is asked. */}
         {patientOrder && (
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+          <div data-need="The patient's name" className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
             <span className="text-[13px] font-semibold text-slate-900">For one patient</span>
             <input
               aria-label="The patient's name"
@@ -3431,6 +3495,7 @@ export function OrderNew({
               return (
                 <div
                   key={paper.kind}
+                  data-need={paper.label}
                   className="flex min-h-13 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0"
                 >
                   <div className="min-w-0 flex-1">
@@ -3582,7 +3647,7 @@ export function OrderNew({
       )}
 
       {fixId && (
-        <section className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-4">
+        <section data-need="Your answer to Management" className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-4">
           <label htmlFor="answer" className="text-sm font-semibold text-slate-900">
             {management ? "Why you changed it (the MedRep is told)" : "Your answer to Management"}
           </label>
@@ -3613,11 +3678,13 @@ export function OrderNew({
           {action.problem.message}
         </div>
       )}
-      {missing.length > 0 ? (
-        <Notice icon={TriangleAlert} title="Missing">
-          {missing.join(", ")}
-        </Notice>
-      ) : (
+      {/* Only what has no field to mark (a rule, or a field not on the screen) is said in words. */}
+      {(tried ? unplaced : missing.filter((item) => item.startsWith("Rule: "))).length > 0 && (
+        <div role="alert" className="text-[13px] text-bad">
+          {(tried ? unplaced : missing.filter((item) => item.startsWith("Rule: "))).join(" · ")}
+        </div>
+      )}
+      {missing.length === 0 && (
         !management && (
           <div className="flex items-center gap-2 text-[13px] text-good">
             <Check className="size-4" aria-hidden="true" /> Everything needed is filled. Place it to
@@ -3632,8 +3699,7 @@ export function OrderNew({
       <div className="flex justify-end pt-1">
         <button
           type="submit"
-          disabled={action.busy || missing.length > 0}
-          title={missing.length ? `Missing: ${missing.join(", ")}` : undefined}
+          disabled={action.busy}
           className="h-10 rounded-lg bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
         >
           {action.busy
@@ -4151,7 +4217,7 @@ function CustomerFill(props: {
           {files.map((one) => {
             const file = props.papers[one.key as FillPaper];
             return (
-              <li key={one.key} className="flex items-center justify-between gap-3 py-2 text-[13px]">
+              <li key={one.key} data-need={one.label} className="flex items-center justify-between gap-3 py-2 text-[13px]">
                 <span className="text-slate-900">
                   {one.label}
                   {file && <span className="text-slate-500"> · {file.name}</span>}
