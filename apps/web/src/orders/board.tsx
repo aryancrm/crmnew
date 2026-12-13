@@ -46,7 +46,7 @@ import { DISPATCH_HOLDS, type DispatchAsk, DispatchDialogs } from "../dispatch/p
 import { COLLECT, RECEIVED } from "../finance/old-addresses";
 import { ConfirmPaymentDialog, useMoney } from "../finance/parts";
 import { rememberConfirm } from "../finance/undo";
-import { avatarTone, dayHeading, initials, PRIMARY_SM, QUIET_SM } from "../look";
+import { avatarSolid, avatarTone, dayHeading, initials, PRIMARY_SM, QUIET_SM } from "../look";
 import { Checks, checksOf, customerWordsOf, paperWordsOf, priceWordsOf } from "./checks";
 import { FINANCE_HOLDS, ReasonDialog, useOrderAction, waited } from "./parts";
 import { count, Dialog, dayLabel, PageState, peso } from "../ui";
@@ -150,7 +150,7 @@ const STRIP = ["Placed", "Management", "Finance", "Packed", "Shipped", "Delivere
 const STRIP_SHORT = ["Placed", "Mgmt", "Finance", "Packed", "On way", "Delivered"];
 
 /** The customer's kind as a soft outlined pill, as the Leads card shows its type (Aryan, 13 Dec:
- *  no bold solid colours on cards, everywhere). */
+ *  no bold solid tags on cards, everywhere; the card's background stays). */
 export const KIND_BADGE: Record<string, { label: string; style: string }> = {
   hospital: { label: "Hospital", style: "border-sky-200 bg-sky-50 text-sky-800" },
   doctor: { label: "Doctor", style: "border-indigo-200 bg-indigo-50 text-indigo-800" },
@@ -1294,17 +1294,19 @@ export function OrderCardItem({
         }}
         className={`group relative flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:outline-none ${
           stopped
-            ? "border-rose-200 bg-white hover:border-rose-300"
-            : isNew
-              ? "border-sky-200 bg-white hover:border-sky-300"
-              : "border-slate-200/90 bg-white hover:border-slate-300"
+            ? "border-rose-200/80 bg-rose-50/60 hover:border-rose-300"
+            : finished
+              ? "border-emerald-300 bg-emerald-50 hover:border-emerald-400"
+              : isNew
+                ? "border-sky-200/80 bg-sky-50/40 hover:border-sky-300"
+                : "border-slate-200/90 bg-white hover:border-emerald-300"
         }`}
       >
         <div>
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span
-                className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold shadow-2xs ${avatarTone(card.customer)}`}
+                className={`flex size-10 shrink-0 items-center justify-center rounded-full text-[13px] font-bold ${avatarSolid(card.customer)}`}
               >
                 {initials(card.customer)}
               </span>
