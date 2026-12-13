@@ -223,6 +223,28 @@ const WEBSITE_PRICES_JOINED_2026_12_13: WebsitePrice[] = [
   ["9c6e1a15-ebce-4fb1-a941-f6c371f64c01", "ZoloGet 4 mg", 538560, 1],
 ];
 
+// The last of them: medicines named so differently here that only a person could pair them
+// ("PacliGet 100 mg/16.7 ml" is "PacliGet 100mg 6 mg/ml (100 mg/16.7 ml)").
+const WEBSITE_PRICES_PAIRED_2026_12_13: WebsitePrice[] = [
+  ["62236b4e-b8ea-4cf0-bb6d-49c9ef240f34", "CarboGet 150 mg/15 ml", 237084, 1],
+  ["40002019-74f7-4811-8760-4e464c119a74", "CarboGet 450 mg/45 ml", 722817, 1],
+  ["748876d4-3ded-4c18-b77c-fa59b3b1cf31", "DoseGet 80 mg/2 ml", 1080000, 1],
+  ["8b6b2454-ebca-4e65-ab97-e167e52fa1fc", "DoseGet RTU 20 mg", 450000, 1],
+  ["19505d4b-7a1f-473c-b681-545d520e7f13", "DoseGet RTU 80 mg", 750000, 1],
+  ["25935d48-526d-44ce-8206-4a294247ce16", "EpriGet 25,000 IU/5 ml", 42000, 1],
+  ["66ce1616-5291-4ea8-8055-d5dd55d64e4e", "EpriGet 5,000 IU/5 ml", 18500, 1],
+  ["9a427f61-105c-483e-9bf1-c5a6b1e3eecb", "Getmeds IV Infusion Set with Air Vent and 0.2-micron Filter", 50000, 1],
+  ["358365e5-16f4-4e7b-9cfd-ce4119f97812", "MethoGet 500 mg/5 ml", 145000, 1],
+  ["48298f76-9994-4ec9-873a-439760d5d3ce", "Ondenget 8 mg/4 ml", 270000, 5],
+  ["6018e373-6327-40e0-9d70-0875417eafac", "PacliGet 100 mg/16.7 ml", 557846, 1],
+  ["61a29826-0088-451a-b659-10d10dd47bcd", "PacliGet 260 mg/43.4 ml", 697308, 1],
+  ["ae958c99-5d8b-4eb3-8187-63f080ba6c17", "PacliGet 300 mg/50 ml", 1434462, 1],
+];
+
+/** The medicines paired by hand, given the website's own price of 13 Dec. */
+export const fillPairedWebsitePrices = (db: Database, say: (line: string) => void) =>
+  fill(db, say, WEBSITE_PRICES_PAIRED_2026_12_13);
+
 /** The medicines the website is joined to here, given the website's own price of 13 Dec. */
 export const fillJoinedWebsitePrices = (db: Database, say: (line: string) => void) =>
   fill(db, say, WEBSITE_PRICES_JOINED_2026_12_13);
