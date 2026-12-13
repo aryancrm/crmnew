@@ -149,18 +149,8 @@ const STRIP = ["Placed", "Management", "Finance", "Packed", "Shipped", "Delivere
 /** The same steps named under the strip, short enough for a card (18 Nov: "who has it now"). */
 const STRIP_SHORT = ["Placed", "Mgmt", "Finance", "Packed", "On way", "Delivered"];
 
-/** The customer's kind as the Leads card shows its type pill. */
-/** The order card's kind pill in a bold colour with white words (Aryan, 26 Nov); KIND_BADGE stays
- *  the soft one the customers page uses. */
-const KIND_SOLID: Record<string, string> = {
-  hospital: "bg-[#1d9fda]",
-  doctor: "bg-indigo-600",
-  patient: "bg-teal-600",
-  drugstore: "bg-amber-600",
-  distributor: "bg-violet-600",
-  government: "bg-rose-600",
-};
-
+/** The customer's kind as a soft outlined pill, as the Leads card shows its type (Aryan, 13 Dec:
+ *  no bold solid tags on cards, everywhere; the card's background stays). */
 export const KIND_BADGE: Record<string, { label: string; style: string }> = {
   hospital: { label: "Hospital", style: "border-sky-200 bg-sky-50 text-sky-800" },
   doctor: { label: "Doctor", style: "border-indigo-200 bg-indigo-50 text-indigo-800" },
@@ -1437,7 +1427,7 @@ export function OrderCardItem({
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span
-              className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-medium text-white ${KIND_SOLID[card.customerKind] ?? KIND_SOLID.hospital}`}
+              className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11.5px] font-semibold ${(KIND_BADGE[card.customerKind] ?? KIND_BADGE.hospital)?.style}`}
             >
               {kind?.label}
             </span>
@@ -1449,7 +1439,7 @@ export function OrderCardItem({
             )}
             {card.via && (
               <span
-                className="inline-flex shrink-0 items-center rounded-full bg-violet-600 px-2 py-0.5 text-[11.5px] font-semibold text-white"
+                className="inline-flex shrink-0 items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11.5px] font-semibold text-violet-800"
                 title={`Came in through the Online desk: case ${card.via.code}`}
               >
                 Online · {card.via.source}
@@ -1461,7 +1451,7 @@ export function OrderCardItem({
                   ? `A guarantee-letter order: PAP's${card.pap.by ? `, worked by ${card.pap.by}` : ""}${card.pap.code ? ` (case ${card.pap.code})` : ""}`
                   : undefined
               }
-              className="inline-flex items-center rounded-full bg-slate-700 px-2.5 py-0.5 text-[11.5px] font-medium text-white"
+              className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11.5px] font-semibold text-slate-700"
             >
               {termsOf(card)}
             </span>
