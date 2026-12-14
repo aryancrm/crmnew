@@ -2917,61 +2917,78 @@ export function OrderNew({
             the order; keep it manual in the MedRep's order too"): the case's own question, in its
             words, empty until the seller types it. Optional. */}
         {refillAsked && shown("nextRefill") && (
-          <div className={`${BOX} flex flex-col gap-2`}>
-            <div className="text-[13px] font-semibold text-slate-600">Follow-up · next refill</div>
-            <div className="text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
-            <div className="flex flex-wrap gap-1.5">
-              {REFILL_DAYS.map((days) => {
-                const day = plusDays(manilaToday(), days);
-                return (
-                  <button
-                    key={days}
-                    type="button"
-                    onClick={() => setRefillOn(day)}
-                    className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ring-1 ${refillOn === day ? "bg-emerald-600 text-white ring-emerald-600" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100"}`}
-                  >
-                    {days} days
-                  </button>
-                );
-              })}
+          <div className={`${BOX} flex flex-col gap-3`}>
+            <div>
+              <div className="text-[13px] font-semibold text-slate-900">
+                Next refill <span className="font-normal text-slate-500">(optional)</span>
+              </div>
+              <div className="mt-0.5 text-[12px] text-slate-600">When do their medicines run out? Ask them, or count the tablets.</div>
             </div>
-            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
-              Day
-              <input
-                type="date"
-                aria-label="Next refill day"
-                // The case's own fields (customers/refill.tsx), so both questions look alike.
-                className="field h-9 w-auto"
-                min={manilaToday()}
-                value={refillOn}
-                onChange={(event) => setRefillOn(event.target.value)}
-              />
-              {refillOn && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRefillOn("");
-                    setRefillNote("");
-                  }}
-                  className="text-[12px] font-medium text-slate-500 hover:underline"
-                >
-                  Clear
-                </button>
-              )}
-            </label>
+            {/* The quick gaps as one control, the day beside it at the same height. */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-[13px] font-medium text-slate-700">In</span>
+                <div role="group" aria-label="Next refill in" className="grid h-11 grid-cols-4 overflow-hidden rounded-lg border border-slate-300">
+                  {REFILL_DAYS.map((days) => {
+                    const day = plusDays(manilaToday(), days);
+                    const on = refillOn === day;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setRefillOn(day)}
+                        className={`border-l border-slate-300 text-[13px] font-semibold first:border-l-0 ${on ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        {days} days
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="flex flex-col gap-1">
+                <span className="flex items-center justify-between text-[13px] font-medium text-slate-700">
+                  Or on a day
+                  {refillOn && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setRefillOn("");
+                        setRefillNote("");
+                      }}
+                      className="text-[12px] font-medium text-slate-500 hover:text-slate-900 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </span>
+                <input
+                  type="date"
+                  aria-label="Next refill day"
+                  className={FIELD}
+                  min={manilaToday()}
+                  value={refillOn}
+                  onChange={(event) => setRefillOn(event.target.value)}
+                />
+              </label>
+            </div>
             {action.at("nextRefill.on") && <div className="text-xs text-rose-700">{action.at("nextRefill.on")}</div>}
-            <input
-              className="field h-9"
-              aria-label="Next refill note"
-              placeholder="Note (optional), e.g. 30 tablets, 1 a day"
-              maxLength={200}
-              value={refillNote}
-              onChange={(event) => setRefillNote(event.target.value)}
-            />
-            <div className="text-[11px] text-slate-500">
+            <label className="flex flex-col gap-1">
+              <span className="text-[13px] font-medium text-slate-700">Note</span>
+              <input
+                className={FIELD}
+                aria-label="Next refill note"
+                placeholder="e.g. 30 tablets, 1 a day"
+                maxLength={200}
+                value={refillNote}
+                onChange={(event) => setRefillNote(event.target.value)}
+              />
+            </label>
+            <div className={HELP}>
               {refillOn
                 ? `Their next refill: ${dayLabel(refillOn)}. It is kept on ${picked?.name ?? "the customer"} once the order is placed, and shows on your refills.`
-                : "Optional. Set it and it shows on your refills, their page and My doctors."}
+                : "Set it and it shows on your refills, their page and My doctors."}
             </div>
           </div>
         )}
