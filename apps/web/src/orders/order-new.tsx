@@ -3769,34 +3769,31 @@ export function OrderNew({
             {usual.data?.last && usual.data.last.items.length > 0 && lines.length === 0 && (
               <div>
                 <div className="font-semibold text-slate-900">Same as their last order?</div>
-                <ul className="mt-1 text-slate-600">
+                <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                   {usual.data.last.items.slice(0, 5).map((item) => (
-                    <li key={item.medicineId}>
-                      {item.name} × {count(item.qty)}
+                    <li key={item.medicineId} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0 truncate text-slate-900">{item.name}</span>
+                      <span className="shrink-0 tabular-nums text-slate-600">× {count(item.qty)}</span>
                     </li>
                   ))}
-                  {usual.data.last.items.length > 5 && <li>and {usual.data.last.items.length - 5} more</li>}
+                  {usual.data.last.items.length > 5 && (
+                    <li className="px-3 py-2 text-slate-500">and {usual.data.last.items.length - 5} more</li>
+                  )}
                 </ul>
-                <div className="mt-1 text-slate-500">Its medicines, address, receiver and terms are filled in; change anything after.</div>
+                <div className="mt-2 text-[12px] text-slate-500">
+                  Repeating fills in its medicines, address, receiver and terms. You can change anything after.
+                </div>
               </div>
             )}
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAsking(null);
-                  setCustomerId(null);
-                }}
-                className="rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                Pick another customer
-              </button>
+            {/* The two choices side by side, the way back under them: it all fits the small window. */}
+            <div className="mt-1 flex flex-col gap-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-2">
               {usual.data?.last && usual.data.last.items.length > 0 && lines.length === 0 ? (
                 <>
                   <button
                     type="button"
                     onClick={() => setAsking(null)}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13px] font-semibold text-slate-900 hover:bg-slate-50"
+                    className="h-10 flex-1 whitespace-nowrap rounded-lg border border-slate-300 px-3.5 text-[13px] font-semibold text-slate-900 hover:bg-slate-50"
                   >
                     New order
                   </button>
@@ -3806,7 +3803,7 @@ export function OrderNew({
                       repeatLast();
                       setAsking(null);
                     }}
-                    className="rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-700"
+                    className="h-10 flex-1 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 text-[13px] font-semibold text-white hover:bg-slate-700"
                   >
                     Repeat last order
                   </button>
@@ -3815,11 +3812,22 @@ export function OrderNew({
                 <button
                   type="button"
                   onClick={() => setAsking(null)}
-                  className="rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-700"
+                  className="h-10 flex-1 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 text-[13px] font-semibold text-white hover:bg-slate-700"
                 >
                   Go on with the order
                 </button>
               )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAsking(null);
+                  setCustomerId(null);
+                }}
+                className="mx-auto whitespace-nowrap text-[13px] font-medium text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
+              >
+                Pick another customer
+              </button>
             </div>
           </div>
         </Dialog>
