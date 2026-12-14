@@ -11,7 +11,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Tile } from "../ui";
-import { Box, docPath, docState, KIND_WORD, money, orderStage, shortMoney, StatePill, TD, TH, TABLE, when, ZohoLink } from "./shared";
+import { Box, docPath, docState, KIND_WORD, money, orderStage, shortMoney, StatePill, TD, TH, TABLE, when } from "./shared";
 
 export function PurchasesBoard() {
   const may = useMay();
@@ -25,7 +25,6 @@ export function PurchasesBoard() {
         sub="What is coming in, what to bill and pay, and what to buy again before it runs out"
         actions={
           <>
-            <ZohoLink to="/books/purchaseorders" />
             <Button onClick={() => navigate("/purchases/vendors")}>
               <Factory size={16} aria-hidden="true" /> Vendors
             </Button>

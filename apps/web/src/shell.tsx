@@ -474,7 +474,9 @@ export function Shell() {
               }
               className={({ isActive }) =>
                 `flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${
-                  (item.children ? folderOpen(item, location, allItems(flat)) : openOf(item.to, isActive))
+                  (item.children
+                    ? folderOpen(item, location, allItems(flat))
+                    : openOf(item.to, isActive) || Boolean(item.also?.includes(location.pathname)))
                     ? "font-semibold text-brand"
                     : "text-slate-500"
                 }`
@@ -812,7 +814,8 @@ function MenuList({
 
   const link = (item: MenuItem, inner = false) => {
     // "Company view" / "Whole team" isn't lit while one of the teams under it is open.
-    const lit = (isActive: boolean) => openOf(item.to, isActive) && !(item.teams && unitHere);
+    const lit = (isActive: boolean) =>
+      (openOf(item.to, isActive) || Boolean(item.also?.includes(location.pathname))) && !(item.teams && unitHere);
     const leaves = leavesTo(item.to);
     if (rail)
       return (

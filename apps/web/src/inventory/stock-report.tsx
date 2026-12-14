@@ -11,6 +11,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Card, count, dayLabel, inPacks, PageHead, PageState, Pill, peso, Tile } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
+import { StockViews } from "./views";
 
 // The API's answer (StockReport in apps/api/src/inventory/stock-report.ts), written out here: the
 // web reads the API's types only through @2mg/api/types.
@@ -90,7 +91,7 @@ const signed = (value: number) =>
   value > 0 ? `+${count(value)}` : value < 0 ? `−${count(-value)}` : "—";
 
 export function StockReportPage({
-  title = "Stock report",
+  title = "Medicines & stock",
   sub,
 }: {
   /** Another page's own name for it (Dispatch's Medicines & stock, 29 Nov). */
@@ -162,6 +163,7 @@ export function StockReportPage({
           </a>
         }
       />
+      <StockViews />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[16rem] flex-[1_1_18rem]">

@@ -11,7 +11,6 @@ import {
   ArrowLeftRight,
   FilePlus2,
   BadgeCheck,
-  BookOpen,
   Briefcase,
   LayoutDashboard,
   FileBarChart,
@@ -147,6 +146,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** Other addresses that are this same page seen another way (Medicines & stock: by warehouse, by
+   *  batch): the link stays lit on them. Exact addresses only. */
+  also?: string[];
   /** One short line saying what the page is for, shown on hover and read out with the label
    *  (9 Dec: a new Admin didn't know what "Data access" or "Access reviews" were). */
   hint?: string;
@@ -414,7 +416,14 @@ function inventoryApp(me: Me): Space {
       {
         title: "Items",
         items: [
-          { to: "/medicines", label: "Medicines & prices", icon: Pill },
+          // One list, three ways to see it: prices & details, by warehouse, by batch (14 Dec: three
+          // menu items listed the same 248 medicines). The page's own switch picks the view.
+          {
+            to: "/medicines",
+            label: "Medicines & stock",
+            icon: Pill,
+            also: ["/inventory", "/inventory/stock-report"],
+          },
           {
             to: "/inventory/requests",
             label: "Medicine requests",
@@ -426,16 +435,14 @@ function inventoryApp(me: Me): Space {
       {
         title: "Inventory",
         items: [
-          { to: "/inventory", label: "Stock by warehouse", icon: Boxes },
-          // Every batch, as Zoho's batch report and more, downloadable as Excel (Aryan, 19 Nov).
-          { to: "/inventory/stock-report", label: "Stock report", icon: FileBarChart },
-          // The app's own reports and Look it up (Aryan, 9 Dec: "every app its reports beside it", PLAN 46).
-          ...(me.role === "regulatory" ? [] : [{ to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3 }]),
           { to: "/adjustments", label: "Adjustments", icon: SlidersHorizontal },
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
-          // Where a batch went, for a recall (ERP phase 3).
-          { to: "/inventory/trace", label: "Batch trace", icon: ScanSearch },
           { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
+          // The app's own reports, the stock report and the batch trace among them (Aryan, 9 Dec:
+          // "every app its reports beside it", PLAN 46; 14 Dec: one menu item for them all).
+          me.role === "regulatory"
+            ? { to: "/inventory/trace", label: "Batch trace", icon: ScanSearch }
+            : { to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3, also: ["/inventory/trace"] },
         ],
       },
       // Purchases in this CRM's own look (Aryan, 18 Nov): the same records as Zoho's screens,
@@ -461,8 +468,8 @@ function inventoryApp(me: Me): Space {
             ? [
                 { to: "/purchases/bills", label: "Bills", icon: ReceiptText },
                 { to: "/purchases/payments", label: "Payments made", icon: Banknote },
+                // The Books app has the same records in its own look; no second way in here (14 Dec).
                 { to: "/purchases/credits", label: "Vendor credits", icon: Undo2 },
-                { to: "/books/purchaseorders", label: "Books view", icon: BookOpen },
               ]
             : []),
         ],

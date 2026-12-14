@@ -85,7 +85,6 @@ export function PurchaseOrdersPage() {
         sub="Every order to a vendor, the old system's and those made here, by where it stands"
         actions={
           <>
-            <ZohoLink to="/books/purchaseorders" />
             {may.order && (
               <Button variant="primary" onClick={() => navigate("/purchases/orders/new")}>
                 <Plus size={16} aria-hidden="true" /> New purchase order
@@ -246,7 +245,8 @@ export function PurchaseOrderPage() {
         }
         actions={
           <>
-            <ZohoLink to={`/books/purchaseorders/${id}`} />
+            {/* Only an old system's order keeps its way into the books: its receives are there (14 Dec). */}
+            {order.fromZoho && <ZohoLink to={`/books/purchaseorders/${id}`} />}
             <Button onClick={() => window.print()} title="Print it, or save it as a PDF to send the vendor">
               <Printer size={16} aria-hidden="true" /> Print / PDF
             </Button>
@@ -1061,7 +1061,6 @@ export function NewPurchaseOrder() {
       <PageHead
         title={draft.data ? `Change ${draft.data.number}` : "New purchase order"}
         sub={draft.data ? "A draft, not sent to the vendor yet: change it, then save or send" : `Number ${choices.next.purchaseOrder} · what we buy, from whom, delivered where`}
-        actions={<ZohoLink to="/books/purchaseorders/new" />}
       />
       <section className={card}>
         {head(1, "Vendor and delivery", "Who sells it, where it comes, when and how we pay")}

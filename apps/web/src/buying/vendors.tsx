@@ -11,7 +11,7 @@ import { api } from "../api";
 import { useMay } from "../books/forms";
 import { EmptyState, NoResults } from "../no-results";
 import { Button, count, Dialog, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
-import { Box, docPath, docState, Fact, FIELD, KIND_WORD, LABEL, money, orderStage, Pager, qty, SearchBox, StatePill, TABLE, TD, TH, useBookList, when, ZohoLink } from "./shared";
+import { Box, docPath, docState, Fact, FIELD, KIND_WORD, LABEL, money, orderStage, Pager, qty, SearchBox, StatePill, TABLE, TD, TH, useBookList, when } from "./shared";
 
 // ------------------------------------------------------------------ the list
 
@@ -43,7 +43,6 @@ export function VendorsPage() {
         sub="Who we buy from, what we owe each one, and their credits not used yet"
         actions={
           <>
-            <ZohoLink to="/books/vendors" />
             {/* Who may add or change a vendor is the server's rule: the stock desk and Finance (7 Dec:
                 Finance, who pays them and types their bills, saw neither button). */}
             {may.bill && (
@@ -144,7 +143,6 @@ export function VendorPage() {
         sub={vendor.company && vendor.company !== vendor.name ? vendor.company : `Bills in ${vendor.currency}`}
         actions={
           <>
-            <ZohoLink to={`/books/vendors/${id}`} />
             {may.bill && (
               <Button onClick={() => setEditing(true)}>
                 <Pencil size={16} aria-hidden="true" /> Edit
