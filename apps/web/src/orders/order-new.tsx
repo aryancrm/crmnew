@@ -58,10 +58,6 @@ import {
   FileCheck2,
   FileText,
   Gift,
-  HandHeart,
-  Landmark,
-  CircleEllipsis,
-  Ticket,
   Truck,
   CalendarClock,
   Stethoscope,
@@ -177,6 +173,10 @@ function Label({ text, needed }: { text: string; needed?: boolean }) {
 const HELP = "text-[11px] text-ink-2";
 
 /** A field's name as the "what is left" marks compare it: no capitals, no "(…)", no "₱", no "the". */
+/** The sources that are an agency paying by a guarantee letter, and the letter's agency for each. */
+const GL_SOURCES = ["PCSO", "DSWD", "Office of the President", "IAPF"];
+const AGENCY_OF_SOURCE: Record<string, string> = { PCSO: "pcso", DSWD: "dswd", "Office of the President": "op" };
+
 function plainName(name: string) {
   return name
     .toLowerCase()
@@ -213,12 +213,6 @@ const TYPE_LOOK: Record<OrderTypeKey, { icon: typeof Pill; tone: string }> = {
   patient: { icon: UserRound, tone: "bg-sky-50 text-sky-700" },
   senior_pwd: { icon: Accessibility, tone: "bg-violet-50 text-violet-700" },
   gl: { icon: ScrollText, tone: "bg-amber-50 text-amber-700" },
-};
-const PROGRAM_LOOK: Record<string, typeof Pill> = {
-  DSWD: HandHeart,
-  PCSO: Ticket,
-  "Office of the President": Landmark,
-  Other: CircleEllipsis,
 };
 
 /** One choice of a few (the order type, the programme): its icon, its name, what it means, and a
@@ -703,6 +697,29 @@ export function OrderNew({
   // The hub's rule for the Division (and a guarantee letter's order in its five Divisions): a fixed
   // Sub-division shows as it is, B2B's is CRR or NBD; the Headquarter starts as the Division's.
   const pap = orderType === "gl" && PAP_DIVISIONS.includes(pickedDivision);
+  // A guarantee letter is picked in the Source (14 Dec, the developer: "one setup"): an agency
+  // (PCSO, DSWD…) as a patient's source in a PAP Division makes it a guarantee letter's order.
+  const canGl = picked?.kind === "patient" && PAP_DIVISIONS.includes(pickedDivision) && !management;
+  const glSources = canGl ? sourceChoices.filter((name) => GL_SOURCES.includes(name)) : [];
+  const otherSources = sourceChoices.filter((name) => !glSources.includes(name));
+  function pickSource(name: string) {
+    setSource(name);
+    if (!canGl) return;
+    if (GL_SOURCES.includes(name)) {
+      if (orderType !== "gl") {
+        setGlSenior(orderType === "senior_pwd");
+        setOrderType("gl");
+        setHeadquarter(null);
+      }
+      setProgram(programChoices.includes(name) ? name : "Other");
+      const agency = AGENCY_OF_SOURCE[name];
+      if (agency) setGlAgency(agency);
+    } else if (orderType === "gl") {
+      setOrderType(glSenior ? "senior_pwd" : "patient");
+      setProgram("");
+      setHeadquarter(null);
+    }
+  }
   const rule = divisionRule(pickedDivision, pap);
   // RX Business has no Sub-division, and its Headquarter is the MedRep's own HQ, filled by itself
   // (Aryan, 28 Nov: "the hierarchy is built on the Headquarters"; PLAN 31): TAFT for Marwin.
@@ -2293,7 +2310,7 @@ export function OrderNew({
           />
         )}
         {/* The order's type follows the customer (12 Dec, the developer): a patient's order is
-            Patient or Senior / PWD, with "Guarantee letter" a tick of its own; a business's is With
+            Patient or Senior / PWD (a guarantee letter is picked in the Source); a business's is With
             their PO or No PO. Nothing to pick before the customer. */}
         {picked && (
         <div className="flex flex-col gap-1.5">
@@ -2328,26 +2345,6 @@ export function OrderNew({
                 />
               ))}
           </div>
-          {picked.kind === "patient" && PAP_DIVISIONS.includes(pickedDivision) && (
-            <label className="flex items-center gap-2 text-[13px] text-slate-800">
-              <input
-                type="checkbox"
-                checked={orderType === "gl"}
-                disabled={management}
-                onChange={(event) => {
-                  if (event.target.checked) {
-                    setGlSenior(orderType === "senior_pwd");
-                    setOrderType("gl");
-                  } else {
-                    setOrderType(glSenior ? "senior_pwd" : "patient");
-                    setProgram("");
-                  }
-                  setHeadquarter(null);
-                }}
-              />
-              Guarantee letter: an agency pays for it
-            </label>
-          )}
           {picked.kind === "patient" && (seniorOrder || relief) ? (
           // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
           // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
@@ -2475,68 +2472,7 @@ export function OrderNew({
           )}
         </div>
         )}
-        {/* A guarantee letter's order: its programme, as the hub's Patient Assistance Program; it
-            is the order's Source, and the Sub-division and Headquarter become Telesales. */}
-        {pap && !handsToPap && (
-          <div className="flex flex-col gap-1.5">
-            <Label text="Programme" needed />
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="Programme">
-              {programChoices.map((name) => (
-                <ChoiceTile
-                  key={name}
-                  on={program === name}
-                  disabled={management}
-                  icon={PROGRAM_LOOK[name] ?? CircleEllipsis}
-                  tone="bg-amber-50 text-amber-700"
-                  title={name}
-                  onPick={() => {
-                    setProgram(name);
-                    if (sourceChoices.includes(name)) setSource(name);
-                  }}
-                />
-              ))}
-            </div>
-            <span className={HELP}>
-              {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
-              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
-            </span>
-            {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
-                here when the letter is already in, else on the order when it comes. */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <Label text="Letter number (when it is in)" />
-                <input value={glNumber} onChange={(event) => setGlNumber(event.target.value)} className={FIELD} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <Label text="Amount on the letter, ₱ (when it is in)" />
-                <input
-                  inputMode="decimal"
-                  value={glAmount}
-                  onChange={(event) => setGlAmount(event.target.value)}
-                  className={FIELD}
-                  placeholder="What the agency approves"
-                />
-              </label>
-            </div>
-          </div>
-        )}
       {/* The customer first, then the medicines at that customer's price (12 Dec, the developer). */}
-      {handsToPap && (
-        <PapHandoffFields
-          agency={glAgency}
-          onAgency={setGlAgency}
-          number={glNumber}
-          onNumber={setGlNumber}
-          date={glDate}
-          onDate={setGlDate}
-          amount={glAmount}
-          onAmount={setGlAmount}
-          cash={cashAdded}
-          onCash={setCashAdded}
-          fulfilment={fulfilment}
-          onFulfilment={setFulfilment}
-        />
-      )}
       {(
       <>
       {/* 3 · Medicines: price from Inventory by the buyer's kind, VAT shown (the hub's third part) */}
@@ -3127,10 +3063,19 @@ export function OrderNew({
             <Label text="Source" needed={asked("source")} />
             <select
               value={source}
-              onChange={(event) => setSource(event.target.value)}
+              onChange={(event) => pickSource(event.target.value)}
               className={SELECT}
             >
               <option value="">-- Pick the source --</option>
+              {glSources.length > 0 && (
+                <optgroup label="Guarantee letter: an agency pays">
+                  {glSources.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               {pickedDivision === "RX Business" ? (
                 // The doctor's two ways first, in the words of Javed's screens (28 Nov, PLAN 31); every
                 // other source still one pick away.
@@ -3143,15 +3088,23 @@ export function OrderNew({
                     ))}
                   </optgroup>
                   <optgroup label="Other sources">
-                    {sourceChoices.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
+                    {otherSources.filter((name) => !DOCTOR_WAYS.some(([way]) => way === name)).map((name) => (
                       <option key={name} value={name}>
                         {name}
                       </option>
                     ))}
                   </optgroup>
                 </>
+              ) : glSources.length > 0 ? (
+                <optgroup label="Other sources">
+                  {otherSources.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
               ) : (
-                sourceChoices.map((name) => (
+                otherSources.map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
@@ -3160,6 +3113,54 @@ export function OrderNew({
             </select>
             {action.at("source") && <span className="text-xs text-rose-700">{action.at("source")}</span>}
           </label>
+          {/* A guarantee letter's order (its agency is the Source above): the Sub-division and
+              Headquarter become Telesales, and the letter's number and amount when it is in. */}
+          {pap && !handsToPap && (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-slate-300 px-4 py-3 sm:col-span-2">
+            <div className="text-[13px] font-semibold text-slate-900">Guarantee letter</div>
+            <span className={HELP}>
+              {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
+              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
+            </span>
+            {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
+                here when the letter is already in, else on the order when it comes. */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <Label text="Letter number (when it is in)" />
+                <input value={glNumber} onChange={(event) => setGlNumber(event.target.value)} className={FIELD} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <Label text="Amount on the letter, ₱ (when it is in)" />
+                <input
+                  inputMode="decimal"
+                  value={glAmount}
+                  onChange={(event) => setGlAmount(event.target.value)}
+                  className={FIELD}
+                  placeholder="What the agency approves"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+          {handsToPap && (
+          <div className="sm:col-span-2">
+        <PapHandoffFields
+          showAgency={!AGENCY_OF_SOURCE[source]}
+          agency={glAgency}
+          onAgency={setGlAgency}
+          number={glNumber}
+          onNumber={setGlNumber}
+          date={glDate}
+          onDate={setGlDate}
+          amount={glAmount}
+          onAmount={setGlAmount}
+          cash={cashAdded}
+          onCash={setCashAdded}
+          fulfilment={fulfilment}
+          onFulfilment={setFulfilment}
+        />
+          </div>
+          )}
           {shown("expectedOn") && (
           <label className="flex flex-col gap-1">
             <Label text="Date needed" needed={asked("expectedOn")} />
@@ -4012,6 +4013,7 @@ export function OrderNew({
 
 /** The letter's own details, asked before a guarantee-letter patient is handed to PAP (12 Dec). */
 function PapHandoffFields(props: {
+  showAgency: boolean;
   agency: string;
   onAgency: (value: string) => void;
   number: string;
@@ -4032,6 +4034,8 @@ function PapHandoffFields(props: {
         <span className="font-normal text-slate-500"> · PAP works the case; the sale stays yours</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
+        {/* The agency is the Source; asked here only when the Source doesn't name one (IAPF). */}
+        {props.showAgency && (
         <label className="flex flex-col gap-1">
           <Label text="Agency" needed />
           <select value={props.agency} onChange={(event) => props.onAgency(event.target.value)} className={SELECT}>
@@ -4043,6 +4047,7 @@ function PapHandoffFields(props: {
             ))}
           </select>
         </label>
+        )}
         <label className="flex flex-col gap-1">
           <Label text="GL #" needed />
           <input value={props.number} onChange={(event) => props.onNumber(event.target.value)} className={FIELD} />
