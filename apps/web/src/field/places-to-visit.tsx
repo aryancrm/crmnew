@@ -35,7 +35,7 @@ export function PlacesToVisit({ data, me }: { data: FieldDashboard; me: { id: nu
         <div className="lg:col-span-3">
           <PeopleMap people={[]} visits={spots} className="h-[340px]" />
           <p className="mt-2 text-[12px] text-slate-500">
-            Orange: planned visits. Red: on your list, not seen yet this month.
+            Blue: planned visits. Red: on your list, not seen yet this month.
             {withoutPin ? ` ${withoutPin} planned place${withoutPin === 1 ? " has" : "s have"} no pin yet: pin it at the first check-in.` : ""}
           </p>
         </div>

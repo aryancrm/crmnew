@@ -16,7 +16,10 @@ export type PersonPlaces = {
   day: string[];
 };
 
-const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+// The full-colour street map (14 Dec, the developer: "it doesn't look like a real map"): roads in
+// their colours, parks, water, buildings, and the names of shops, clinics and hospitals. Positron,
+// the grey one, stays under the Territory Map, where the regions are coloured on top.
+const BASEMAP = "https://tiles.openfreemap.org/styles/liberty";
 const PHILIPPINES: [number, number, number, number] = [116.9, 4.5, 126.7, 21.2];
 
 /** "14.5995,120.9842" as [longitude, latitude]; null when it isn't a place. */
@@ -64,10 +67,11 @@ export function addPeopleLayers(map: MapLibre, source = "people"): void {
     source,
     filter: ["==", ["get", "kind"], "visit"],
     paint: {
-      "circle-color": ["match", ["get", "state"], "done", "#16a34a", "missed", "#dc2626", "#f59e0b"],
-      "circle-radius": 5,
+      // Blue still to do (amber was lost among the colour map's roads), green done, red missed.
+      "circle-color": ["match", ["get", "state"], "done", "#16a34a", "missed", "#dc2626", "#2563eb"],
+      "circle-radius": 7,
       "circle-stroke-color": "#ffffff",
-      "circle-stroke-width": 1.5,
+      "circle-stroke-width": 2,
     },
   });
   map.addLayer({
