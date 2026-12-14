@@ -9,7 +9,7 @@ import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { Button, Dialog, PageHead, PageState, Panel, Problem, Tabs, useAction } from "../ui";
+import { Button, Dialog, PageHead, PageState, Panel, Problem, Tabs, useAction, Label } from "../ui";
 import { RemoveDialog } from "./remove-dialog";
 import { type GridPermission, SetGrid } from "./set-grid";
 
@@ -22,17 +22,6 @@ const KEPT_ROLES = ["admin", "ceo"];
 function Badge({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "brand" | "violet" }) {
   const look = tone === "brand" ? "bg-brand-tint text-brand-dark" : tone === "violet" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600";
   return <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${look}`}>{children}</span>;
-}
-
-function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{label}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
 }
 
 function FindBox({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
@@ -213,12 +202,12 @@ function NewRoleDialog({ data, onClose }: { data: AccessRoles; onClose: () => vo
     <Dialog title="New role" sub="Start from a preset if you're new to the system; you can change it after." onClose={onClose} busy={action.busy} wide>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Name *" error={action.at("label")}>
+          <Label text="Name *" error={action.at("label")}>
             <input value={values.label} onChange={(event) => setValues({ ...values, label: event.target.value })} className={FIELD} placeholder="Collections clerk" />
-          </Field>
-          <Field label="What it's for">
+          </Label>
+          <Label text="What it's for">
             <input value={values.description} onChange={(event) => setValues({ ...values, description: event.target.value })} className={FIELD} placeholder="Confirms payments for NCR" />
-          </Field>
+          </Label>
         </div>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1.5 text-xs font-semibold text-slate-600">Start from</legend>
@@ -473,9 +462,9 @@ export function SetsPage() {
             }}
             className="flex flex-col gap-4"
           >
-            <Field label="Name *" error={action.at("label")}>
+            <Label text="Name *" error={action.at("label")}>
               <input value={label} onChange={(event) => setLabel(event.target.value)} className={FIELD} placeholder={making.copyFrom ? `${making.copyFrom.label} (copy)` : "Night shift stock"} />
-            </Field>
+            </Label>
             <Problem message={action.general(["label"])} />
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
               <Button onClick={() => setMaking(null)}>Cancel</Button>
@@ -746,7 +735,7 @@ function GiveRoleDialog({
         }}
         className="flex flex-col gap-4"
       >
-        <Field label="Role *" error={action.at("role")}>
+        <Label text="Role *" error={action.at("role")}>
           <select value={role} onChange={(event) => setRole(event.target.value)} className={FIELD}>
             <option value="">Pick a role…</option>
             {/* The Admin's and the CEO's roles come with their own logins: never given on top. */}
@@ -759,22 +748,22 @@ function GiveRoleDialog({
                 </option>
               ))}
           </select>
-        </Field>
+        </Label>
         <p className="-mt-2 text-xs text-slate-500">
           It opens the role's pages, lists and records, under "Given to you" in their menu, and the CEO is told. An order's own steps (approving it, confirming its payment,
           invoicing, packing, shipping) stay with the people seated at Management, Finance and Dispatch.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Over">
+          <Label text="Over">
             <select value={kind} onChange={(event) => (setKind(event.target.value as typeof kind), setPart(""))} className={FIELD}>
               <option value="company">The whole company</option>
               <option value="channel">A channel</option>
               <option value="area">An area</option>
               <option value="org_unit">A unit and everything under it</option>
             </select>
-          </Field>
+          </Label>
           {kind !== "company" && (
-            <Field label="Which *" error={action.at("scope")}>
+            <Label text="Which *" error={action.at("scope")}>
               <select value={part} onChange={(event) => setPart(event.target.value)} className={FIELD}>
                 <option value="">Pick…</option>
                 {(parts ?? []).map((one) => (
@@ -783,7 +772,7 @@ function GiveRoleDialog({
                   </option>
                 ))}
               </select>
-            </Field>
+            </Label>
           )}
         </div>
         {kind !== "company" && (
@@ -791,9 +780,9 @@ function GiveRoleDialog({
             Over part of the company it opens that part's orders and people's records; elsewhere it opens nothing yet.
           </p>
         )}
-        <Field label="Why *" error={action.at("reason")}>
+        <Label text="Why *" error={action.at("reason")}>
           <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="Covers Finance while Fiona is on leave" />
-        </Field>
+        </Label>
         <Problem message={action.general(["role", "reason", "scope"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>
@@ -820,9 +809,9 @@ function ReasonDialog({ title, button, onClose, send }: { title: string; button:
         }}
         className="flex flex-col gap-4"
       >
-        <Field label="Why *" error={action.at("reason")}>
+        <Label text="Why *" error={action.at("reason")}>
           <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="Back from leave" />
-        </Field>
+        </Label>
         <Problem message={action.general(["reason"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose}>Cancel</Button>

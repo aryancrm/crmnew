@@ -14,7 +14,7 @@ import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
 import { clock } from "../hr/parts";
 import { FIELD } from "../org/dialogs";
-import { Button, CARD, Dialog, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Problem, Tabs, useAction, Label } from "../ui";
 
 export const REACTION_WORDS: Record<VisitReaction, string> = {
   will_prescribe: "Will prescribe",
@@ -66,17 +66,6 @@ function whereAmI(): Promise<string | null> {
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
     );
   });
-}
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
 }
 
 type View = "planned" | "done" | "skipped";

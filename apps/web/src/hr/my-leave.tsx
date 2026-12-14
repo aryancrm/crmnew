@@ -33,7 +33,7 @@ import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction, Label } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
 import { MySignatureCard } from "./signature";
@@ -66,17 +66,6 @@ export const spanWords = (from: string, to: string) => {
 export const daysWords = (line: LeaveLine) =>
   line.halfDay ? "half a day" : `${line.days} ${line.days === 1 ? "day" : "days"}`;
 const LEAD_ROLES = ["team_lead", "manager"];
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
-}
 
 /** A leave's papers as links: its first one (older rows) or each proof file. */
 export function LeavePapers({ line }: { line: LeaveLine }) {
