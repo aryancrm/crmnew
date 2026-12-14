@@ -9923,3 +9923,24 @@ export type AppAccess = {
   apps: { key: string; label: string; roles: string[]; team: boolean }[];
   can: { change: boolean };
 };
+
+/** One timeline per customer (PLAN 49): everything with them, newest first. */
+export type TimelineKind = "order" | "payment" | "quotation" | "call" | "visit" | "sample" | "follow_up" | "paper";
+
+export type TimelineItem = {
+  /** One item's own key ("visit:12"), also the cursor's tie-break. */
+  key: string;
+  kind: TimelineKind;
+  at: string;
+  /** What happened, in words ("2MG-500001 Approved by Management"). */
+  text: string;
+  /** A short second line (the call's note, the visit's notes). */
+  note: string | null;
+  by: string | null;
+  /** Where it opens, when it has a page of its own. */
+  to: string | null;
+  /** A peso amount, in centavos, when it has one (a payment). */
+  amount: number | null;
+};
+
+export type Timeline = { items: TimelineItem[]; next: string | null };

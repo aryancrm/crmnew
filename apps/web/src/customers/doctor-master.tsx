@@ -8,6 +8,7 @@
 // (customers/doctor.ts: Headquarters' rows for the HQs the one looking reads). Nothing of the old
 // page is lost: what is rarely used sits under More or in a fold.
 
+import { CustomerTimeline } from "./timeline";
 import { hasPap } from "../menus";
 import type { ClientPage, FieldProfile } from "@2mg/api/mr";
 import { DAY_WORDS, DAYS, MEETING_WORDS, OBJECTIVE_WORDS, PHONE_OUTCOME_WORDS } from "@2mg/api/mr";
@@ -39,7 +40,7 @@ import { shortPeso } from "../ceo";
 import { Choices, FIELD, Label } from "../mr/parts";
 import { Crumbs, StatePill } from "../record";
 import { Button, count, Dialog, dayLabel, manilaDay, peso, Problem, useAction, useOpenOnPress } from "../ui";
-import { Activity, Cases, CreditCard, Details, FilesPanel, Medicines, Money, TermsDialog } from "./customer";
+import { Cases, CreditCard, Details, FilesPanel, Medicines, Money, TermsDialog } from "./customer";
 import type { useCustomerWork } from "./customer-work";
 import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
@@ -313,8 +314,8 @@ export function DoctorMaster({
               </div>
             </Fold>
             <DetailsFold data={data} field={field} />
-            <Fold title={`What happened on his orders · ${count(data.events.length)}`}>
-              <Activity data={data} />
+            <Fold title="Timeline">
+              <CustomerTimeline customerId={customer.id} />
             </Fold>
             {data.cases && data.cases.length > 0 && (
               <Fold title={`Enquiries · ${count(data.cases.length)}`}>

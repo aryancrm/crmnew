@@ -18,7 +18,8 @@ export type Workspace = {
 };
 
 const LOOK: Record<string, Pick<Workspace, "about" | "group">> = {
-  saleshub: { group: "selling", about: "Orders, customers, visits, your numbers" },
+  saleshub: { group: "selling", about: "Orders, quotations, collections, your numbers" },
+  crm: { group: "selling", about: "Customers, doctors, visits, who needs a call" },
   management: { group: "operations", about: "Order approvals, customers" },
   finance: { group: "operations", about: "Payments, invoices, the books" },
   dispatch: { group: "operations", about: "Packing and delivery" },
@@ -52,8 +53,8 @@ export const SOON_SYSTEMS: Workspace[] = [
 /** Every system to show in a list: the live workspaces, then the ones on the way. */
 export const ALL_SYSTEMS: Workspace[] = [...WORKSPACES, ...SOON_SYSTEMS];
 
-/** The apps a session stays in once opened: Bidding, and the sellers' Sales Hub (PLAN 47). */
-const STAYS = ["bidding", "saleshub"];
+/** The apps a session stays in once opened: Bidding, and the sellers' Sales Hub and CRM (PLAN 47, 49). */
+const STAYS = ["bidding", "saleshub", "crm"];
 
 /** The workspace a person's own login opens (their role decides, not the tile pressed), but for
  *  Bidding: a session opened there stays Bidding's (its own menu and name, 2 Dec 2026). */

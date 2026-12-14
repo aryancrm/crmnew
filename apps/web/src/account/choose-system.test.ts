@@ -23,7 +23,8 @@ describe("the portal's menu", () => {
     const { portalSpace, workspaceApps } = await import("../menus");
     const medrep = portalSpace(person("medrep"));
     expect(medrep.groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile", "Leave & forms", "Payslips", "My documents"]);
-    expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "Sales Hub", to: "/home" }] });
+    // A seller's two apps (PLAN 49): Sales Hub, the one open, and the CRM.
+    expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "Sales Hub", to: "/home" }, { label: "CRM", to: "/open/crm" }] });
     expect(workspaceApps(person("finance")).map((one) => one.label)).toEqual(["Finance", "Books"]);
     // HR keeps the CEO's and the Admin's leave and pay.
     expect(portalSpace(person("ceo")).groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile"]);

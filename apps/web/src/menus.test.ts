@@ -64,8 +64,13 @@ const plain = (space: Space) => ({
 describe("each MedRep's menu", () => {
   for (const [kind, seat] of Object.entries(MEDREPS))
     it(`${kind} sees the same menu`, () => {
-      // Sales Hub (PLAN 47): the one menu in sections, Sell, Customers, PAP for PAP's people.
+      // Sales Hub (PLAN 47): the selling, and PAP for PAP's people.
       expect(plain(spaceFor(medrep(seat), "/"))).toMatchSnapshot();
+    });
+  for (const [kind, seat] of Object.entries(MEDREPS))
+    it(`${kind} sees the same CRM menu`, () => {
+      // The CRM (PLAN 49): Today, the customers and the work around them, the deals and the clean-up.
+      expect(plain(spaceFor({ ...medrep(seat), workspace: "crm" } as Me, "/home"))).toMatchSnapshot();
     });
 });
 
@@ -459,9 +464,13 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
   ];
   const titled = (space: Space, title: string) => space.groups.find((group) => group.title === title);
 
-  it("loses no page: each one of a seller's menu is in Sales Hub or the portal", () => {
+  it("loses no page: each one of a seller's menu is in Sales Hub, the CRM or the portal", () => {
     for (const me of sellers) {
-      const shown = new Set([...pagesOf(spaceFor(me, "/")), ...pagesOf(portalSpace(me))]);
+      const shown = new Set([
+        ...pagesOf(spaceFor(me, "/")),
+        ...pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/")),
+        ...pagesOf(portalSpace(me)),
+      ]);
       for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
     }
   });
@@ -479,21 +488,30 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
     }
   });
 
-  it("is one app on every page, whatever app an old sign-in named", () => {
+  it("shows the app of the page: an order in Sales Hub, a customer in the CRM, Home in the app opened (PLAN 49)", () => {
     for (const me of sellers)
-      for (const workspace of [null, "saleshub", "crm", "pap"])
-        for (const page of ["/", "/orders", "/field/clients", "/pap"]) expect(spaceFor({ ...me, workspace } as Me, page).label, String(me.title)).toBe("Sales Hub");
+      for (const workspace of [null, "saleshub", "crm", "pap"]) {
+        const at = (page: string) => spaceFor({ ...me, workspace } as Me, page).label;
+        expect(at("/orders"), String(me.title)).toBe("Sales Hub");
+        const theirCustomers = pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/")).find((to) => to !== "/home" && !to.startsWith("/crm") && !to.startsWith("/messages"));
+        if (theirCustomers) expect(at(theirCustomers.split("?")[0] ?? ""), `${me.title}: ${theirCustomers}`).toBe("CRM");
+        expect(at("/home"), String(me.title)).toBe(workspace === "crm" ? "CRM" : "Sales Hub");
+      }
   });
 
-  it("puts the orders first and the customers, doctors and visits under Customers", () => {
-    const chc = spaceFor(medrep(MEDREPS["Hospital CHC"] as Seat), "/");
+  it("keeps the selling in Sales Hub and the customers, doctors and visits in the CRM (PLAN 49)", () => {
+    const chcMe = medrep(MEDREPS["Hospital CHC"] as Seat);
+    const chc = spaceFor(chcMe, "/");
     const work = allItems(chc.groups[0]?.items ?? []).map((one) => one.to);
     expect(work.slice(0, 2)).toEqual(["/home", "/orders"]);
-    expect(work.some((to) => sellerSectionOf(medrep(MEDREPS["Hospital CHC"] as Seat), to) === "customers")).toBe(false);
-    expect(chc.groups[1]?.title).toBe("Customers");
-    expect(pagesOf({ ...chc, groups: [titled(chc, "Customers") as never] })).toContain("/field/clients");
+    expect(pagesOf(chc).some((to) => sellerSectionOf(chcMe, to) === "customers")).toBe(false);
     expect(chc.cta?.to).toBe("/orders/new");
-    expect(chc.cta2).toEqual(wholeSellerMenu(medrep(MEDREPS["Hospital CHC"] as Seat)).cta2);
+    const crm = spaceFor({ ...chcMe, workspace: "crm" } as Me, "/");
+    expect(crm.label).toBe("CRM");
+    expect(pagesOf(crm)).toContain("/field/clients");
+    expect(pagesOf(crm)).toContain("/crm/deals");
+    expect(pagesOf(crm).some((to) => to.startsWith("/orders"))).toBe(false);
+    expect(allItems(crm.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Today" });
   });
 
   it("gives PAP's people a PAP section, and the others their patients with PAP among their work", () => {

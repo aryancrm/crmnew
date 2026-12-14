@@ -8,6 +8,7 @@ import type { Role } from "../people/roles";
 
 export type WorkspaceKey =
   | "saleshub"
+  | "crm"
   | "management"
   | "finance"
   | "dispatch"
@@ -36,6 +37,8 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   // leads and Heads doors; 11 Dec: CRM and PAP folded into it as sections); what they see inside
   // follows their role and the server's scope.
   { key: "saleshub", label: "Sales Hub", roles: ["medrep", "team_lead", "manager"] },
+  // The CRM, its own app again (PLAN 49, 14 Dec 2026): the customers and the work around them.
+  { key: "crm", label: "CRM", roles: ["medrep", "team_lead", "manager"] },
   { key: "management", label: "Management", roles: ["management"] },
   { key: "finance", label: "Finance", roles: ["finance"] },
   { key: "dispatch", label: "Dispatch", roles: ["dispatch"] },
@@ -53,11 +56,11 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   { key: "bidding", label: "Bidding", roles: ["medrep", "team_lead", "management"], team: "bidding" },
 ];
 
-/** The seller doors before Sales Hub (PLAN 47): the MedReps, Team leads and Heads doors, and CRM and
- *  PAP (their own apps for a day, 10 Dec 2026). An old link, a bookmark or a session opened there
- *  still works, in Sales Hub. */
-export const OLD_SELLER_DOORS = ["sales", "leads", "heads", "crm", "pap"] as const;
-export const SELLER_APPS: WorkspaceKey[] = ["saleshub"];
+/** The seller doors before Sales Hub (PLAN 47): the MedReps, Team leads and Heads doors, and PAP
+ *  (its own app for a day, 10 Dec 2026). An old link, a bookmark or a session opened there still
+ *  works, in Sales Hub. The CRM is its own app again since 14 Dec (PLAN 49). */
+export const OLD_SELLER_DOORS = ["sales", "leads", "heads", "pap"] as const;
+export const SELLER_APPS: WorkspaceKey[] = ["saleshub", "crm"];
 /** A door's key as it is now: an old seller door is Sales Hub. */
 export const doorKey = (key: string): string => ((OLD_SELLER_DOORS as readonly string[]).includes(key) ? "saleshub" : key);
 
