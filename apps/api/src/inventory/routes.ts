@@ -18,6 +18,8 @@ import {
   endPromo,
   listInventory,
   medicineDetail,
+  moveMany,
+  countMany,
   moveStock,
   openNews,
   postNews,
@@ -337,6 +339,44 @@ export function inventoryRoutes(
     const counted = await countStock(db, c.get("me"), input);
     if (counted.difference > 0) await afterStockIn(db);
     return c.json(counted);
+  });
+
+  // A transfer or an adjustment of several lines at once, all or none (14 Dec).
+  app.post("/api/inventory/move-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "move stock");
+    const input = await readBody(
+      c,
+      z.object({
+        fromWarehouseId: id("Pick the warehouse it is in."),
+        toWarehouseId: id("Pick the warehouse it goes to."),
+        note: optional(300),
+        lines: z.array(z.object({ batchId: id("Pick a batch."), qty: pieces })).min(1, "Add a medicine to move.").max(200),
+      }),
+    );
+    return c.json(await moveMany(db, c.get("me"), input));
+  });
+
+  app.post("/api/inventory/count-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "count stock");
+    const input = await readBody(
+      c,
+      z.object({
+        warehouseId: id("Pick a warehouse."),
+        reason: optional(300),
+        lines: z
+          .array(
+            z.object({
+              batchId: id("Pick a batch."),
+              counted: z.number({ error: "Type what you counted." }).int("Use a whole number.").min(0, "Use zero or more.").max(1_000_000),
+            }),
+          )
+          .min(1, "Add a medicine you counted.")
+          .max(200),
+      }),
+    );
+    const done = await countMany(db, c.get("me"), input);
+    if (done.added) await afterStockIn(db);
+    return c.json(done);
   });
 
   app.get("/api/stock-news", async (c) => c.json({ news: await openNews(db) }));

@@ -211,6 +211,50 @@ describe("moving and counting", () => {
     const same = await post("marco", "/api/inventory/count", count);
     expect(await same.json()).toEqual({ difference: 0 });
   });
+
+  it("moves several medicines in one transfer, all or none, under one reference (14 Dec)", async () => {
+    const one = await named("Bortezomib");
+    const two = await named("Imatinib");
+    const batchOf = async (id: number) => (await detail(id)).batches.find((row) => row.warehouseId === one.main)?.batchId;
+    const lines = [
+      { batchId: await batchOf(one.medicine.id), qty: 10 },
+      { batchId: await batchOf(two.medicine.id), qty: 5 },
+    ];
+    const body = { fromWarehouseId: one.main, toWarehouseId: one.cebu, lines };
+    expect((await post("fiona", "/api/inventory/move-many", body)).status).toBe(403);
+
+    // The second line wants more than the shelf has: nothing moves, and it says which line.
+    const tooMany = await post("marco", "/api/inventory/move-many", { ...body, lines: [lines[0], { ...lines[1], qty: 99_999 }] });
+    expect(tooMany.status).toBe(409);
+    const refused = (await tooMany.json()).error;
+    expect(refused.message).toMatch(/^Line 2: /);
+    expect(refused.field).toBe("lines.1.qty");
+    expect((await named("Bortezomib")).medicine.stock[one.main]).toBe(one.medicine.stock[one.main]);
+
+    const done = await post("marco", "/api/inventory/move-many", body);
+    expect(done.status).toBe(200);
+    const { ref } = (await done.json()) as { ref: string };
+    expect((await named("Bortezomib")).medicine.stock[one.cebu]).toBe((one.medicine.stock[one.cebu] ?? 0) + 10);
+    expect((await named("Imatinib")).medicine.stock[one.cebu]).toBe((two.medicine.stock[one.cebu] ?? 0) + 5);
+    expect((await detail(two.medicine.id)).moves[0]?.ref).toBe(ref);
+  });
+
+  it("counts several batches in one adjustment, with one reason for the differences", async () => {
+    const one = await named("Bortezomib");
+    const two = await named("Imatinib");
+    const shelf = async (id: number) => (await detail(id)).batches.find((row) => row.warehouseId === one.main);
+    const a = await shelf(one.medicine.id);
+    const b = await shelf(two.medicine.id);
+    const lines = [
+      { batchId: a?.batchId, counted: (a?.qty ?? 0) - 1 },
+      { batchId: b?.batchId, counted: b?.qty },
+    ];
+    const noReason = await post("marco", "/api/inventory/count-many", { warehouseId: one.main, lines });
+    expect((await noReason.json()).error.field).toBe("lines.0.reason");
+    const done = await post("marco", "/api/inventory/count-many", { warehouseId: one.main, reason: "Monthly count", lines });
+    expect(await done.json()).toEqual({ changed: 1, added: false });
+    expect((await shelf(one.medicine.id))?.qty).toBe((a?.qty ?? 0) - 1);
+  });
 });
 
 describe("prices and promos", () => {

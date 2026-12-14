@@ -2,13 +2,15 @@
 // counted and corrected), Transfers (stock moved between warehouses) and Receives (stock that
 // came in). Nothing is typed here; the lines are written when stock is received, moved or counted.
 
-import type { Catalogue, MoveKind, MoveList } from "@2mg/api/types";
+import type { InventoryList, MoveKind, MoveList } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Button, Card, count, dayLabel, PageHead, PageState, timeLabel } from "../ui";
 import { EmptyState } from "../no-results";
-import { medicineLabel } from "./names";
+import { ManyLinesDialog } from "./many";
 
 /** Where each is done from: a count or a move starts on the medicine in Stock by warehouse, a
  *  receive on its purchase order (Aryan, 23 Nov: the empty list didn't say where to begin). */
@@ -18,25 +20,19 @@ const START: Record<MoveKind, { to: string; label: string }> = {
   receive: { to: "/purchases", label: "Receive a purchase order" },
 };
 
-/** A count or a move starts here: the medicine is picked and its count or move opens at once
- *  (7 Dec: the button led to the stock list, where the medicine had to be found and opened). */
+/** A count or a move of several medicines at once (14 Dec; it was one medicine picked from a list
+ *  of 248, then its own page). Only the stock desks may; the others read the list. */
 function StartOn({ kind }: { kind: "adjust" | "transfer" }) {
-  const navigate = useNavigate();
-  const catalogue = useQuery({ queryKey: ["inventory", "medicines"], queryFn: () => api<Catalogue>("/api/inventory/medicines") });
+  const list = useQuery({ queryKey: ["inventory", "list"], queryFn: () => api<InventoryList>("/api/inventory") });
+  const [open, setOpen] = useState(false);
+  if (!list.data?.can.stock) return null;
   return (
-    <select
-      aria-label={START[kind].label}
-      className="h-10 max-w-80 rounded-[10px] border border-brand bg-brand px-3 text-sm font-semibold text-white"
-      value=""
-      onChange={(event) => event.target.value && navigate(`/medicines/${event.target.value}?do=${kind === "adjust" ? "count" : "move"}`)}
-    >
-      <option value="">{START[kind].label}: pick the medicine…</option>
-      {(catalogue.data?.rows ?? []).map((row) => (
-        <option key={row.id} value={row.id} className="bg-white text-slate-900">
-          {medicineLabel(row.name, row.strength)}
-        </option>
-      ))}
-    </select>
+    <>
+      <Button variant="primary" onClick={() => setOpen(true)}>
+        <Plus size={16} aria-hidden="true" /> {kind === "adjust" ? "New adjustment" : "New transfer"}
+      </Button>
+      {open && <ManyLinesDialog kind={kind} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -45,13 +41,13 @@ const WORDS: Record<MoveKind, { title: string; sub: string; empty: string; empty
     title: "Inventory adjustments",
     sub: "Stock counted on the shelf and corrected",
     empty: "No stock has been adjusted yet.",
-    emptySub: "Open a medicine in Stock by warehouse and count it: the correction shows here.",
+    emptySub: "Press New adjustment and type what you counted: each correction shows here.",
   },
   transfer: {
     title: "Transfers",
     sub: "Stock moved from one warehouse to another",
     empty: "No stock has been moved between warehouses yet.",
-    emptySub: "Open a medicine in Stock by warehouse and move it: the move shows here.",
+    emptySub: "Press New transfer and add what moves: each move shows here.",
   },
   receive: {
     title: "Receives",

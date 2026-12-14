@@ -860,6 +860,8 @@ export async function moveStock(
     toWarehouseId: number;
     qty: number;
     note?: string | null;
+    /** One transfer of several lines shares one reference (14 Dec). */
+    ref?: string;
   },
 ): Promise<void> {
   if (input.fromWarehouseId === input.toWarehouseId)
@@ -868,7 +870,7 @@ export async function moveStock(
     const batch = await batchOf(tx, input.batchId);
     await activeWarehouse(tx, input.fromWarehouseId, "fromWarehouseId");
     await activeWarehouse(tx, input.toWarehouseId, "toWarehouseId");
-    const ref = `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const ref = input.ref ?? `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
     const shared = {
       medicineId: batch.medicineId,
       batchId: batch.id,
@@ -924,6 +926,55 @@ export async function countStock(
     });
     return { difference };
   });
+}
+
+/** Several lines saved as one, as Zoho files an adjustment or a transfer (14 Dec: one medicine at
+ *  a time, picked from a list of 248): every line or none. A refused line says which one it is. */
+async function eachLine<T>(lines: T[], work: (line: T) => Promise<unknown>): Promise<void> {
+  for (const [at, line] of lines.entries()) {
+    try {
+      await work(line);
+    } catch (error) {
+      if (error instanceof Refusal && lines.length > 1)
+        throw new Refusal(error.status, error.code, `Line ${at + 1}: ${error.message}`, `lines.${at}.${error.field ?? "qty"}`);
+      throw error;
+    }
+  }
+}
+
+/** A transfer of several medicines from one warehouse to another, under one reference. */
+export async function moveMany(
+  db: Database,
+  me: Me,
+  input: { fromWarehouseId: number; toWarehouseId: number; note?: string | null; lines: { batchId: number; qty: number }[] },
+): Promise<{ ref: string }> {
+  const ref = `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
+  await db.transaction(async (tx) => {
+    const inner = tx as unknown as Database;
+    await eachLine(input.lines, (line) =>
+      moveStock(inner, me, { ...line, fromWarehouseId: input.fromWarehouseId, toWarehouseId: input.toWarehouseId, note: input.note, ref }),
+    );
+  });
+  return { ref };
+}
+
+/** An adjustment of several batches counted in one warehouse; one reason for the differences. */
+export async function countMany(
+  db: Database,
+  me: Me,
+  input: { warehouseId: number; reason?: string | null; lines: { batchId: number; counted: number }[] },
+): Promise<{ changed: number; added: boolean }> {
+  let changed = 0;
+  let added = false;
+  await db.transaction(async (tx) => {
+    const inner = tx as unknown as Database;
+    await eachLine(input.lines, async (line) => {
+      const { difference } = await countStock(inner, me, { ...line, warehouseId: input.warehouseId, reason: input.reason });
+      if (difference !== 0) changed += 1;
+      if (difference > 0) added = true;
+    });
+  });
+  return { changed, added };
 }
 
 // ---------------------------------------------------------------- stock news
