@@ -1684,7 +1684,7 @@ Modern Trade playbook.
 
 Read from the chart (the two boxes cropped alone, 17 Nov): the Digital Marketing Coaching Department
 has Ms. Kriscel Calbayar (Digital Marketing Coach) and Mr. Arnel Catome (Multimedia Artist); the IT
-Division has five Employee Happiness Coachees (Mr. Jade Atyla Madigal, Mr. Linus Aurin, Mr. Cendric
+Division has five Employee Happiness Coachees (Mr. Jade Atyla Madigal, Mr. Linus Aurin, Mr. Cedric
 Angelo Gencianos, Mr. Aaron Manila, Mr. Zildian Bermas). No head is drawn in either box: they report
 to the Founder. They sell nothing. Aryan (17 Nov): they may write their day in the CRM, what they did,
 what they are doing today and tomorrow; optional, nothing is chased. A "Leads by source" screen for
