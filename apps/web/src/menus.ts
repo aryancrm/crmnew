@@ -422,7 +422,7 @@ function inventoryApp(me: Me): Space {
             to: "/medicines",
             label: "Medicines & stock",
             icon: Pill,
-            also: ["/inventory", "/inventory/stock-report"],
+            also: ["/inventory", "/inventory/stock-report", "/inventory/website"],
           },
           {
             to: "/inventory/requests",

@@ -9940,3 +9940,5 @@ export type AppAccess = {
   apps: { key: string; label: string; roles: string[]; team: boolean }[];
   can: { change: boolean };
 };
+
+export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";

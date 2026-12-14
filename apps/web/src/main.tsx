@@ -84,6 +84,7 @@ import { HqEditPage } from "./team/hq-edit";
 import { SalesVsTargetPage } from "./team/sales-target";
 import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
+import { WebsitePage } from "./inventory/website";
 import { NotBuilt, OnlyFor } from "./home/not-built";
 import { Order } from "./orders/order";
 import { MarketingApproveLink } from "./marketing/approve-link";
@@ -472,6 +473,7 @@ createRoot(root).render(
             <Route path="sales-vs-target" element={<SalesVsTargetPage />} />
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />
+            <Route path="inventory/website" element={<WebsitePage />} />
             <Route path="people" element={<OrgPage />} />
             <Route path="approvers" element={<ApproversPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
