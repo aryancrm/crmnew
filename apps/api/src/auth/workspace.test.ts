@@ -45,14 +45,20 @@ describe("signing in at a department", () => {
     expect(((await me.json()) as { me: Me }).me.workspace).toBe("saleshub");
   });
 
-  it("opens Sales Hub at the old MedReps, Team leads, Heads, CRM and PAP doors (PLAN 47)", async () => {
-    for (const [who, door] of [["ryan", "sales"], ["daniel", "leads"], ["ryan", "heads"], ["ryan", "crm"], ["daniel", "pap"]] as const) {
+  it("opens Sales Hub at the old MedReps, Team leads, Heads and PAP doors (PLAN 47)", async () => {
+    for (const [who, door] of [["ryan", "sales"], ["daniel", "leads"], ["ryan", "heads"], ["daniel", "pap"]] as const) {
       const response = await login(`${who}@2mg.test`, PASSWORD, door);
       expect(response.status, `${who} ${door}`).toBe(200);
       expect(((await response.json()) as { me: Me }).me.workspace).toBe("saleshub");
     }
     // A desk that doesn't sell is still refused there.
     expect((await login("fiona@2mg.test", PASSWORD, "crm")).status).toBe(403);
+  });
+
+  it("opens the CRM, its own app again, for a seller (PLAN 49)", async () => {
+    const response = await login("ryan@2mg.test", PASSWORD, "crm");
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(((await response.json()) as { me: Me }).me.workspace).toBe("crm");
   });
 
   it("refuses a right password on another department, and opens no session", async () => {

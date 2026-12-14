@@ -1,5 +1,193 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`each MedRep's menu > Any other MedRep sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "MapPin",
+              "label": "My area",
+              "to": "/field/clients",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Customers to call",
+              "to": "/to-call",
+            },
+          ],
+          "icon": "MapPin",
+          "label": "Customers",
+          "short": "Customers",
+          "to": "/field/clients",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "MapPin",
+          "label": "My area",
+          "to": "/field/clients",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Customers to call",
+          "to": "/to-call",
+        },
+      ],
+      "icon": "MapPin",
+      "label": "Customers",
+      "short": "Customers",
+      "to": "/field/clients",
+    },
+    {
+      "children": [
+        {
+          "icon": "Smartphone",
+          "label": "My day",
+          "to": "/field",
+        },
+        {
+          "icon": "CalendarCheck",
+          "label": "My visits",
+          "to": "/visits",
+        },
+        {
+          "icon": "CalendarRange",
+          "label": "Tour plan",
+          "to": "/field/plan",
+        },
+        {
+          "icon": "Receipt",
+          "label": "My expenses",
+          "to": "/visits/expenses",
+        },
+      ],
+      "icon": "CalendarCheck",
+      "label": "Visits",
+      "short": "Visits",
+      "to": "/field",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
+    },
+  ],
+}
+`;
+
 exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
 {
   "cta": {
@@ -62,68 +250,6 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
           "to": "/my/score",
         },
       ],
-    },
-    {
-      "items": [
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "children": [
-            {
-              "icon": "MapPin",
-              "label": "My area",
-              "to": "/field/clients",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Customers to call",
-              "to": "/to-call",
-            },
-          ],
-          "icon": "MapPin",
-          "label": "Customers",
-          "short": "Customers",
-          "to": "/field/clients",
-        },
-        {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
     },
     {
       "items": [
@@ -193,56 +319,9 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "MapPin",
-          "label": "My area",
-          "to": "/field/clients",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Customers to call",
-          "to": "/to-call",
-        },
-      ],
-      "icon": "MapPin",
-      "label": "Customers",
-      "short": "Customers",
-      "to": "/field/clients",
-    },
-    {
-      "children": [
-        {
-          "icon": "Smartphone",
-          "label": "My day",
-          "to": "/field",
-        },
-        {
-          "icon": "CalendarCheck",
-          "label": "My visits",
-          "to": "/visits",
-        },
-        {
-          "icon": "CalendarRange",
-          "label": "Tour plan",
-          "to": "/field/plan",
-        },
-        {
-          "icon": "Receipt",
-          "label": "My expenses",
-          "to": "/visits/expenses",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
-      ],
-      "icon": "CalendarCheck",
-      "label": "Visits",
-      "short": "Visits",
-      "to": "/field",
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
     },
     {
       "children": [
@@ -256,16 +335,126 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
           "label": "Sales performance",
           "to": "/sales-performance",
         },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
       ],
       "icon": "Gauge",
       "label": "My numbers",
       "short": "Numbers",
       "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > B2B CRR sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Accounts to call",
+          "short": "Call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "My accounts",
+          "short": "Accounts",
+          "to": "/b2b/accounts",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "badge": "refills",
+      "icon": "PhoneCall",
+      "label": "Accounts to call",
+      "short": "Call",
+      "to": "/to-call",
+    },
+    {
+      "icon": "BuildingComplex",
+      "label": "My accounts",
+      "short": "Accounts",
+      "to": "/b2b/accounts",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
     },
   ],
 }
@@ -349,29 +538,6 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
     {
       "items": [
         {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Accounts to call",
-          "short": "Call",
-          "to": "/to-call",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "My accounts",
-          "short": "Accounts",
-          "to": "/b2b/accounts",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -430,19 +596,6 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
       "to": "/home",
     },
     {
-      "badge": "refills",
-      "icon": "PhoneCall",
-      "label": "Accounts to call",
-      "short": "Call",
-      "to": "/to-call",
-    },
-    {
-      "icon": "BuildingComplex",
-      "label": "My accounts",
-      "short": "Accounts",
-      "to": "/b2b/accounts",
-    },
-    {
       "children": [
         {
           "badge": "sentBack",
@@ -465,6 +618,151 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
       "icon": "HandCoins",
       "label": "Collections",
       "to": "/collections",
+    },
+    {
+      "children": [
+        {
+          "icon": "Gauge",
+          "label": "My score",
+          "to": "/my/score",
+        },
+        {
+          "icon": "TrendingUp",
+          "label": "Sales performance",
+          "to": "/sales-performance",
+        },
+      ],
+      "icon": "Gauge",
+      "label": "My numbers",
+      "short": "Numbers",
+      "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > B2B NBD sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "children": [
+            {
+              "icon": "BuildingComplex",
+              "label": "My prospects",
+              "to": "/b2b/prospects",
+            },
+            {
+              "icon": "UserCheck",
+              "label": "Handed over",
+              "to": "/b2b/prospects?view=handed",
+            },
+          ],
+          "icon": "BuildingComplex",
+          "label": "Prospects",
+          "short": "Prospects",
+          "to": "/b2b/prospects",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "short": "Calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "BuildingComplex",
+          "label": "My prospects",
+          "to": "/b2b/prospects",
+        },
+        {
+          "icon": "UserCheck",
+          "label": "Handed over",
+          "to": "/b2b/prospects?view=handed",
+        },
+      ],
+      "icon": "BuildingComplex",
+      "label": "Prospects",
+      "short": "Prospects",
+      "to": "/b2b/prospects",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "short": "Calls",
+      "to": "/calls",
     },
   ],
 }
@@ -531,35 +829,6 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
     {
       "items": [
         {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "My prospects",
-              "to": "/b2b/prospects",
-            },
-            {
-              "icon": "UserCheck",
-              "label": "Handed over",
-              "to": "/b2b/prospects?view=handed",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Prospects",
-          "short": "Prospects",
-          "to": "/b2b/prospects",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "short": "Calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -618,24 +887,6 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
       "to": "/home",
     },
     {
-      "children": [
-        {
-          "icon": "BuildingComplex",
-          "label": "My prospects",
-          "to": "/b2b/prospects",
-        },
-        {
-          "icon": "UserCheck",
-          "label": "Handed over",
-          "to": "/b2b/prospects?view=handed",
-        },
-      ],
-      "icon": "BuildingComplex",
-      "label": "Prospects",
-      "short": "Prospects",
-      "to": "/b2b/prospects",
-    },
-    {
       "badge": "sentBack",
       "icon": "ClipboardList",
       "label": "My orders",
@@ -654,17 +905,158 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
           "label": "Sales performance",
           "to": "/sales-performance",
         },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "short": "Calls",
-          "to": "/calls",
-        },
       ],
       "icon": "Gauge",
       "label": "My numbers",
       "short": "Numbers",
       "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > CLIDP sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "children": [
+            {
+              "icon": "BuildingComplex",
+              "label": "Pharmacies and distributors",
+              "to": "/clidp/road",
+            },
+            {
+              "icon": "BuildingComplex",
+              "label": "My accounts",
+              "to": "/my/area",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Accounts to call",
+              "to": "/to-call",
+            },
+            {
+              "icon": "FileText",
+              "label": "Listings",
+              "to": "/clidp/listings",
+            },
+          ],
+          "icon": "BuildingComplex",
+          "label": "Accounts",
+          "short": "Accounts",
+          "to": "/clidp/road",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "BuildingComplex",
+          "label": "Pharmacies and distributors",
+          "to": "/clidp/road",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "My accounts",
+          "to": "/my/area",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Accounts to call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "FileText",
+          "label": "Listings",
+          "to": "/clidp/listings",
+        },
+      ],
+      "icon": "BuildingComplex",
+      "label": "Accounts",
+      "short": "Accounts",
+      "to": "/clidp/road",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
     },
   ],
 }
@@ -723,45 +1115,6 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
     {
       "items": [
         {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "Pharmacies and distributors",
-              "to": "/clidp/road",
-            },
-            {
-              "icon": "BuildingComplex",
-              "label": "My accounts",
-              "to": "/my/area",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Accounts to call",
-              "to": "/to-call",
-            },
-            {
-              "icon": "FileText",
-              "label": "Listings",
-              "to": "/clidp/listings",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Accounts",
-          "short": "Accounts",
-          "to": "/clidp/road",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -820,38 +1173,9 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
       "to": "/home",
     },
     {
-      "children": [
-        {
-          "icon": "BuildingComplex",
-          "label": "Pharmacies and distributors",
-          "to": "/clidp/road",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "My accounts",
-          "to": "/my/area",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Accounts to call",
-          "to": "/to-call",
-        },
-        {
-          "icon": "FileText",
-          "label": "Listings",
-          "to": "/clidp/listings",
-        },
-        {
-          "icon": "HandCoins",
-          "label": "Collections",
-          "to": "/collections",
-        },
-      ],
-      "icon": "BuildingComplex",
-      "label": "Accounts",
-      "short": "Accounts",
-      "to": "/clidp/road",
+      "icon": "HandCoins",
+      "label": "Collections",
+      "to": "/collections",
     },
     {
       "badge": "sentBack",
@@ -861,22 +1185,98 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
+      "icon": "TrendingUp",
+      "label": "Sales performance",
+      "to": "/sales-performance",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > Government Bidding sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
         {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
         },
         {
           "icon": "PhoneCall",
           "label": "My calls",
           "to": "/calls",
         },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
       ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/sales-performance",
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
     },
   ],
 }
@@ -931,16 +1331,6 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
           "to": "/sales-performance",
         },
       ],
-    },
-    {
-      "items": [
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
     },
     {
       "items": [
@@ -1015,22 +1405,212 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
       "to": "/collections",
     },
     {
-      "children": [
+      "icon": "TrendingUp",
+      "label": "Sales performance",
+      "to": "/sales-performance",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > Hospital CHC sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
         {
-          "icon": "TrendingUp",
-          "label": "Sales performance",
-          "to": "/sales-performance",
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "BuildingComplex",
+              "label": "My hospitals",
+              "to": "/hospital-board",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Hospitals to call",
+              "to": "/to-call",
+            },
+            {
+              "icon": "BuildingComplex",
+              "label": "All my customers",
+              "to": "/field/clients",
+            },
+          ],
+          "icon": "BuildingComplex",
+          "label": "Hospitals",
+          "short": "Hospitals",
+          "to": "/hospital-board",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "Megaphone",
+          "label": "Tonight's huddle",
+          "to": "/huddle",
         },
         {
           "icon": "PhoneCall",
           "label": "My calls",
           "to": "/calls",
         },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
       ],
-      "icon": "Gauge",
-      "label": "My numbers",
-      "short": "Numbers",
-      "to": "/sales-performance",
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "BuildingComplex",
+          "label": "My hospitals",
+          "to": "/hospital-board",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Hospitals to call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "All my customers",
+          "to": "/field/clients",
+        },
+      ],
+      "icon": "BuildingComplex",
+      "label": "Hospitals",
+      "short": "Hospitals",
+      "to": "/hospital-board",
+    },
+    {
+      "children": [
+        {
+          "icon": "Smartphone",
+          "label": "My day",
+          "to": "/field",
+        },
+        {
+          "icon": "CalendarCheck",
+          "label": "My visits",
+          "to": "/visits",
+        },
+        {
+          "icon": "CalendarRange",
+          "label": "Tour plan",
+          "to": "/field/plan",
+        },
+        {
+          "icon": "Receipt",
+          "label": "My expenses",
+          "to": "/visits/expenses",
+        },
+      ],
+      "icon": "CalendarCheck",
+      "label": "Visits",
+      "short": "Visits",
+      "to": "/field",
+    },
+    {
+      "icon": "Megaphone",
+      "label": "Tonight's huddle",
+      "to": "/huddle",
     },
   ],
 }
@@ -1107,78 +1687,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
     {
       "items": [
         {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "My hospitals",
-              "to": "/hospital-board",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Hospitals to call",
-              "to": "/to-call",
-            },
-            {
-              "icon": "BuildingComplex",
-              "label": "All my customers",
-              "to": "/field/clients",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Hospitals",
-          "short": "Hospitals",
-          "to": "/hospital-board",
-        },
-        {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
-        },
-        {
-          "icon": "Megaphone",
-          "label": "Tonight's huddle",
-          "to": "/huddle",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1244,6 +1752,175 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
       "to": "/orders",
     },
     {
+      "icon": "HandCoins",
+      "label": "Collections",
+      "to": "/collections",
+    },
+    {
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
+    },
+    {
+      "children": [
+        {
+          "icon": "Gauge",
+          "label": "My score",
+          "to": "/my/score",
+        },
+        {
+          "icon": "TrendingUp",
+          "label": "Sales performance",
+          "to": "/sales-performance",
+        },
+      ],
+      "icon": "Gauge",
+      "label": "My numbers",
+      "short": "Numbers",
+      "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > Hospital bidding coachee sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "BuildingComplex",
+              "label": "My hospitals",
+              "to": "/hospital-board",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Hospitals to call",
+              "to": "/to-call",
+            },
+            {
+              "icon": "BuildingComplex",
+              "label": "All my customers",
+              "to": "/field/clients",
+            },
+          ],
+          "icon": "BuildingComplex",
+          "label": "Hospitals",
+          "short": "Hospitals",
+          "to": "/hospital-board",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
       "children": [
         {
           "icon": "BuildingComplex",
@@ -1255,11 +1932,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
           "icon": "PhoneCall",
           "label": "Hospitals to call",
           "to": "/to-call",
-        },
-        {
-          "icon": "HandCoins",
-          "label": "Collections",
-          "to": "/collections",
         },
         {
           "icon": "BuildingComplex",
@@ -1294,11 +1966,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
           "label": "My expenses",
           "to": "/visits/expenses",
         },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
       ],
       "icon": "CalendarCheck",
       "label": "Visits",
@@ -1306,9 +1973,9 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
       "to": "/field",
     },
     {
-      "icon": "Megaphone",
-      "label": "Tonight's huddle",
-      "to": "/huddle",
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
     },
   ],
 }
@@ -1413,73 +2080,6 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
     {
       "items": [
         {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "children": [
-            {
-              "icon": "BuildingComplex",
-              "label": "My hospitals",
-              "to": "/hospital-board",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Hospitals to call",
-              "to": "/to-call",
-            },
-            {
-              "icon": "BuildingComplex",
-              "label": "All my customers",
-              "to": "/field/clients",
-            },
-          ],
-          "icon": "BuildingComplex",
-          "label": "Hospitals",
-          "short": "Hospitals",
-          "to": "/hospital-board",
-        },
-        {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1545,66 +2145,14 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "BuildingComplex",
-          "label": "My hospitals",
-          "to": "/hospital-board",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Hospitals to call",
-          "to": "/to-call",
-        },
-        {
-          "icon": "HandCoins",
-          "label": "Collections",
-          "to": "/collections",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "All my customers",
-          "to": "/field/clients",
-        },
-      ],
-      "icon": "BuildingComplex",
-      "label": "Hospitals",
-      "short": "Hospitals",
-      "to": "/hospital-board",
+      "icon": "HandCoins",
+      "label": "Collections",
+      "to": "/collections",
     },
     {
-      "children": [
-        {
-          "icon": "Smartphone",
-          "label": "My day",
-          "to": "/field",
-        },
-        {
-          "icon": "CalendarCheck",
-          "label": "My visits",
-          "to": "/visits",
-        },
-        {
-          "icon": "CalendarRange",
-          "label": "Tour plan",
-          "to": "/field/plan",
-        },
-        {
-          "icon": "Receipt",
-          "label": "My expenses",
-          "to": "/visits/expenses",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
-      ],
-      "icon": "CalendarCheck",
-      "label": "Visits",
-      "short": "Visits",
-      "to": "/field",
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
     },
     {
       "children": [
@@ -1633,6 +2181,119 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
       "label": "Tenders",
       "short": "Tenders",
       "to": "/tenders",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > MD Telesales Anesthesia sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Customers to call",
+          "short": "Call",
+          "to": "/to-call",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "My customers",
+          "to": "/my/area",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "badge": "refills",
+      "icon": "PhoneCall",
+      "label": "Customers to call",
+      "short": "Call",
+      "to": "/to-call",
+    },
+    {
+      "icon": "BuildingComplex",
+      "label": "My customers",
+      "to": "/my/area",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
     },
   ],
 }
@@ -1704,28 +2365,6 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
     {
       "items": [
         {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Customers to call",
-          "short": "Call",
-          "to": "/to-call",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "My customers",
-          "to": "/my/area",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1784,13 +2423,6 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
       "to": "/home",
     },
     {
-      "badge": "refills",
-      "icon": "PhoneCall",
-      "label": "Customers to call",
-      "short": "Call",
-      "to": "/to-call",
-    },
-    {
       "badge": "sentBack",
       "icon": "ClipboardList",
       "label": "My orders",
@@ -1798,22 +2430,9 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "BuildingComplex",
-          "label": "My customers",
-          "to": "/my/area",
-        },
-        {
-          "icon": "HandCoins",
-          "label": "Collections",
-          "to": "/collections",
-        },
-      ],
-      "icon": "BuildingComplex",
-      "label": "Customers",
-      "short": "Customers",
-      "to": "/my/area",
+      "icon": "HandCoins",
+      "label": "Collections",
+      "to": "/collections",
     },
     {
       "children": [
@@ -1827,16 +2446,115 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
           "label": "Sales performance",
           "to": "/sales-performance",
         },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
       ],
       "icon": "Gauge",
       "label": "My numbers",
       "short": "Numbers",
       "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > MD Telesales Oncology sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "badge": "refills",
+          "icon": "Pill",
+          "label": "Refills due",
+          "short": "Refills",
+          "to": "/to-call",
+        },
+        {
+          "children": [
+            {
+              "icon": "Users",
+              "label": "My patients",
+              "to": "/my/area",
+            },
+          ],
+          "icon": "Users",
+          "label": "Patients",
+          "short": "Patients",
+          "to": "/my/area",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
     },
   ],
 }
@@ -1896,36 +2614,6 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
     {
       "items": [
         {
-          "badge": "refills",
-          "icon": "Pill",
-          "label": "Refills due",
-          "short": "Refills",
-          "to": "/to-call",
-        },
-        {
-          "children": [
-            {
-              "icon": "Users",
-              "label": "My patients",
-              "to": "/my/area",
-            },
-          ],
-          "icon": "Users",
-          "label": "Patients",
-          "short": "Patients",
-          "to": "/my/area",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1978,6 +2666,194 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
     },
   ],
   "tabs": null,
+}
+`;
+
+exports[`each MedRep's menu > MedRep with no channel sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "MapPin",
+              "label": "My area",
+              "to": "/field/clients",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Customers to call",
+              "to": "/to-call",
+            },
+          ],
+          "icon": "MapPin",
+          "label": "Customers",
+          "short": "Customers",
+          "to": "/field/clients",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "MapPin",
+          "label": "My area",
+          "to": "/field/clients",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Customers to call",
+          "to": "/to-call",
+        },
+      ],
+      "icon": "MapPin",
+      "label": "Customers",
+      "short": "Customers",
+      "to": "/field/clients",
+    },
+    {
+      "children": [
+        {
+          "icon": "Smartphone",
+          "label": "My day",
+          "to": "/field",
+        },
+        {
+          "icon": "CalendarCheck",
+          "label": "My visits",
+          "to": "/visits",
+        },
+        {
+          "icon": "CalendarRange",
+          "label": "Tour plan",
+          "to": "/field/plan",
+        },
+        {
+          "icon": "Receipt",
+          "label": "My expenses",
+          "to": "/visits/expenses",
+        },
+      ],
+      "icon": "CalendarCheck",
+      "label": "Visits",
+      "short": "Visits",
+      "to": "/field",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
+    },
+  ],
 }
 `;
 
@@ -2047,68 +2923,6 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
     {
       "items": [
         {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "children": [
-            {
-              "icon": "MapPin",
-              "label": "My area",
-              "to": "/field/clients",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Customers to call",
-              "to": "/to-call",
-            },
-          ],
-          "icon": "MapPin",
-          "label": "Customers",
-          "short": "Customers",
-          "to": "/field/clients",
-        },
-        {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -2174,56 +2988,9 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "MapPin",
-          "label": "My area",
-          "to": "/field/clients",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Customers to call",
-          "to": "/to-call",
-        },
-      ],
-      "icon": "MapPin",
-      "label": "Customers",
-      "short": "Customers",
-      "to": "/field/clients",
-    },
-    {
-      "children": [
-        {
-          "icon": "Smartphone",
-          "label": "My day",
-          "to": "/field",
-        },
-        {
-          "icon": "CalendarCheck",
-          "label": "My visits",
-          "to": "/visits",
-        },
-        {
-          "icon": "CalendarRange",
-          "label": "Tour plan",
-          "to": "/field/plan",
-        },
-        {
-          "icon": "Receipt",
-          "label": "My expenses",
-          "to": "/visits/expenses",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
-      ],
-      "icon": "CalendarCheck",
-      "label": "Visits",
-      "short": "Visits",
-      "to": "/field",
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
     },
     {
       "children": [
@@ -2237,16 +3004,119 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
           "label": "Sales performance",
           "to": "/sales-performance",
         },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
       ],
       "icon": "Gauge",
       "label": "My numbers",
       "short": "Numbers",
       "to": "/my/score",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > Online B2C sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Inbox",
+          "label": "Leads & enquiries",
+          "short": "Leads",
+          "to": "/leads",
+        },
+        {
+          "badge": "inbox",
+          "icon": "MessagesSquare",
+          "label": "Inbox",
+          "to": "/inbox",
+        },
+        {
+          "badge": "refills",
+          "icon": "Pill",
+          "label": "Refills due",
+          "short": "Refills",
+          "to": "/to-call",
+        },
+        {
+          "icon": "Users",
+          "label": "Patients",
+          "to": "/customers",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
     },
   ],
 }
@@ -2315,40 +3185,6 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
     {
       "items": [
         {
-          "icon": "Inbox",
-          "label": "Leads & enquiries",
-          "short": "Leads",
-          "to": "/leads",
-        },
-        {
-          "badge": "inbox",
-          "icon": "MessagesSquare",
-          "label": "Inbox",
-          "to": "/inbox",
-        },
-        {
-          "badge": "refills",
-          "icon": "Pill",
-          "label": "Refills due",
-          "short": "Refills",
-          "to": "/to-call",
-        },
-        {
-          "icon": "Users",
-          "label": "Patients",
-          "to": "/customers",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
-    },
-    {
-      "items": [
-        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -2401,6 +3237,194 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
     },
   ],
   "tabs": null,
+}
+`;
+
+exports[`each MedRep's menu > PAP MedRep sees the same CRM menu 1`] = `
+{
+  "cta": null,
+  "cta2": null,
+  "desk": "CRM",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
+        },
+        {
+          "icon": "Map",
+          "label": "My territory",
+          "to": "/places",
+        },
+        {
+          "children": [
+            {
+              "icon": "Users",
+              "label": "My patients",
+              "to": "/field/clients?kind=patient",
+            },
+            {
+              "badge": "refills",
+              "icon": "PhoneCall",
+              "label": "Patients to call",
+              "to": "/to-call",
+            },
+          ],
+          "icon": "Users",
+          "label": "Patients",
+          "short": "Patients",
+          "to": "/field/clients?kind=patient",
+        },
+        {
+          "children": [
+            {
+              "icon": "Smartphone",
+              "label": "My day",
+              "to": "/field",
+            },
+            {
+              "icon": "CalendarCheck",
+              "label": "My visits",
+              "to": "/visits",
+            },
+            {
+              "icon": "CalendarRange",
+              "label": "Tour plan",
+              "to": "/field/plan",
+            },
+            {
+              "icon": "Receipt",
+              "label": "My expenses",
+              "to": "/visits/expenses",
+            },
+          ],
+          "icon": "CalendarCheck",
+          "label": "Visits",
+          "short": "Visits",
+          "to": "/field",
+        },
+        {
+          "icon": "PhoneCall",
+          "label": "My calls",
+          "to": "/calls",
+        },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
+      ],
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "Users",
+          "label": "My patients",
+          "to": "/field/clients?kind=patient",
+        },
+        {
+          "badge": "refills",
+          "icon": "PhoneCall",
+          "label": "Patients to call",
+          "to": "/to-call",
+        },
+      ],
+      "icon": "Users",
+      "label": "Patients",
+      "short": "Patients",
+      "to": "/field/clients?kind=patient",
+    },
+    {
+      "children": [
+        {
+          "icon": "Smartphone",
+          "label": "My day",
+          "to": "/field",
+        },
+        {
+          "icon": "CalendarCheck",
+          "label": "My visits",
+          "to": "/visits",
+        },
+        {
+          "icon": "CalendarRange",
+          "label": "Tour plan",
+          "to": "/field/plan",
+        },
+        {
+          "icon": "Receipt",
+          "label": "My expenses",
+          "to": "/visits/expenses",
+        },
+      ],
+      "icon": "CalendarCheck",
+      "label": "Visits",
+      "short": "Visits",
+      "to": "/field",
+    },
+    {
+      "icon": "PhoneCall",
+      "label": "My calls",
+      "to": "/calls",
+    },
+  ],
 }
 `;
 
@@ -2459,68 +3483,6 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
           "to": "/my/score",
         },
       ],
-    },
-    {
-      "items": [
-        {
-          "icon": "Map",
-          "label": "My territory",
-          "to": "/places",
-        },
-        {
-          "children": [
-            {
-              "icon": "Users",
-              "label": "My patients",
-              "to": "/field/clients?kind=patient",
-            },
-            {
-              "badge": "refills",
-              "icon": "PhoneCall",
-              "label": "Patients to call",
-              "to": "/to-call",
-            },
-          ],
-          "icon": "Users",
-          "label": "Patients",
-          "short": "Patients",
-          "to": "/field/clients?kind=patient",
-        },
-        {
-          "children": [
-            {
-              "icon": "Smartphone",
-              "label": "My day",
-              "to": "/field",
-            },
-            {
-              "icon": "CalendarCheck",
-              "label": "My visits",
-              "to": "/visits",
-            },
-            {
-              "icon": "CalendarRange",
-              "label": "Tour plan",
-              "to": "/field/plan",
-            },
-            {
-              "icon": "Receipt",
-              "label": "My expenses",
-              "to": "/visits/expenses",
-            },
-          ],
-          "icon": "CalendarCheck",
-          "label": "Visits",
-          "short": "Visits",
-          "to": "/field",
-        },
-        {
-          "icon": "PhoneCall",
-          "label": "My calls",
-          "to": "/calls",
-        },
-      ],
-      "title": "Customers",
     },
     {
       "items": [
@@ -2619,99 +3581,37 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "Users",
-          "label": "My patients",
-          "to": "/field/clients?kind=patient",
-        },
-        {
-          "badge": "refills",
-          "icon": "PhoneCall",
-          "label": "Patients to call",
-          "to": "/to-call",
-        },
-      ],
-      "icon": "Users",
-      "label": "Patients",
-      "short": "Patients",
-      "to": "/field/clients?kind=patient",
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
     },
   ],
 }
 `;
 
-exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
+exports[`each MedRep's menu > Rx CHC sees the same CRM menu 1`] = `
 {
   "cta": {
-    "label": "Create New Order",
-    "short": "New order",
-    "to": "/orders/new",
-  },
-  "cta2": {
     "label": "Visit a doctor",
+    "short": "Visit",
     "to": "/field",
   },
-  "desk": "Sales Hub",
+  "cta2": null,
+  "desk": "CRM",
   "groups": [
     {
       "items": [
         {
-          "icon": "House",
-          "label": "Home",
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
           "to": "/home",
         },
         {
-          "badge": "sentBack",
-          "icon": "ClipboardList",
-          "label": "My orders",
-          "short": "Orders",
-          "to": "/orders",
+          "icon": "BellRing",
+          "label": "Today",
+          "to": "/crm/today",
         },
-        {
-          "badge": "marketing",
-          "icon": "HandCoins",
-          "label": "Marketing activities",
-          "short": "Marketing",
-          "to": "/marketing",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
-        },
-        {
-          "icon": "HeartHandshake",
-          "label": "My patients with PAP",
-          "to": "/pap",
-        },
-        {
-          "children": [
-            {
-              "icon": "Gauge",
-              "label": "My score",
-              "to": "/my/score",
-            },
-            {
-              "icon": "TrendingUp",
-              "label": "Sales performance",
-              "to": "/sales-performance",
-            },
-            {
-              "icon": "HandCoins",
-              "label": "Collections",
-              "to": "/collections",
-            },
-          ],
-          "icon": "Gauge",
-          "label": "My numbers",
-          "short": "Numbers",
-          "to": "/my/score",
-        },
-      ],
-    },
-    {
-      "items": [
         {
           "icon": "Map",
           "label": "My territory",
@@ -2775,8 +3675,184 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
           "label": "My phone calls",
           "to": "/calls",
         },
+        {
+          "icon": "Handshake",
+          "label": "Deals",
+          "to": "/crm/deals",
+        },
+        {
+          "icon": "Sparkles",
+          "label": "Clean-up",
+          "to": "/crm/clean-up",
+        },
       ],
-      "title": "Customers",
+    },
+    {
+      "divider": true,
+      "items": [
+        {
+          "children": [
+            {
+              "badge": "important",
+              "icon": "BellRing",
+              "label": "Needs you",
+              "to": "/messages?box=important",
+            },
+            {
+              "badge": "updates",
+              "icon": "Inbox",
+              "label": "Updates",
+              "to": "/messages?box=updates",
+            },
+            {
+              "badge": "messages",
+              "icon": "MessageCircle",
+              "label": "Chats",
+              "to": "/messages",
+            },
+          ],
+          "icon": "MessageCircle",
+          "label": "Messages",
+          "short": "Messages",
+          "to": "/messages?box=important",
+        },
+      ],
+    },
+  ],
+  "tabs": [
+    {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
+      "icon": "BellRing",
+      "label": "Today",
+      "to": "/crm/today",
+    },
+    {
+      "children": [
+        {
+          "icon": "Stethoscope",
+          "label": "My doctors",
+          "to": "/rx/doctors",
+        },
+        {
+          "icon": "BuildingComplex",
+          "label": "All my customers",
+          "to": "/field/clients",
+        },
+      ],
+      "icon": "Stethoscope",
+      "label": "Doctors",
+      "short": "Doctors",
+      "to": "/rx/doctors",
+    },
+    {
+      "children": [
+        {
+          "icon": "Smartphone",
+          "label": "My day",
+          "to": "/field",
+        },
+        {
+          "icon": "CalendarCheck",
+          "label": "My visits",
+          "to": "/visits",
+        },
+        {
+          "icon": "CalendarRange",
+          "label": "Tour plan",
+          "to": "/field/plan",
+        },
+        {
+          "icon": "Receipt",
+          "label": "My expenses",
+          "to": "/visits/expenses",
+        },
+      ],
+      "icon": "CalendarCheck",
+      "label": "Visits",
+      "short": "Visits",
+      "to": "/field",
+    },
+    {
+      "badge": "refills",
+      "icon": "Pill",
+      "label": "Refills due",
+      "short": "Refills",
+      "to": "/to-call",
+    },
+  ],
+}
+`;
+
+exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
+{
+  "cta": {
+    "label": "Create New Order",
+    "short": "New order",
+    "to": "/orders/new",
+  },
+  "cta2": null,
+  "desk": "Sales Hub",
+  "groups": [
+    {
+      "items": [
+        {
+          "icon": "House",
+          "label": "Home",
+          "to": "/home",
+        },
+        {
+          "badge": "sentBack",
+          "icon": "ClipboardList",
+          "label": "My orders",
+          "short": "Orders",
+          "to": "/orders",
+        },
+        {
+          "badge": "marketing",
+          "icon": "HandCoins",
+          "label": "Marketing activities",
+          "short": "Marketing",
+          "to": "/marketing",
+        },
+        {
+          "icon": "Gift",
+          "label": "My samples & gifts",
+          "to": "/me/samples",
+        },
+        {
+          "icon": "HeartHandshake",
+          "label": "My patients with PAP",
+          "to": "/pap",
+        },
+        {
+          "children": [
+            {
+              "icon": "Gauge",
+              "label": "My score",
+              "to": "/my/score",
+            },
+            {
+              "icon": "TrendingUp",
+              "label": "Sales performance",
+              "to": "/sales-performance",
+            },
+            {
+              "icon": "HandCoins",
+              "label": "Collections",
+              "to": "/collections",
+            },
+          ],
+          "icon": "Gauge",
+          "label": "My numbers",
+          "short": "Numbers",
+          "to": "/my/score",
+        },
+      ],
     },
     {
       "items": [
@@ -2846,62 +3922,37 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
       "to": "/orders",
     },
     {
-      "children": [
-        {
-          "icon": "Stethoscope",
-          "label": "My doctors",
-          "to": "/rx/doctors",
-        },
-        {
-          "icon": "BuildingComplex",
-          "label": "All my customers",
-          "to": "/field/clients",
-        },
-      ],
-      "icon": "Stethoscope",
-      "label": "Doctors",
-      "short": "Doctors",
-      "to": "/rx/doctors",
+      "icon": "Gift",
+      "label": "My samples & gifts",
+      "to": "/me/samples",
+    },
+    {
+      "icon": "HeartHandshake",
+      "label": "My patients with PAP",
+      "to": "/pap",
     },
     {
       "children": [
         {
-          "icon": "Smartphone",
-          "label": "My day",
-          "to": "/field",
+          "icon": "Gauge",
+          "label": "My score",
+          "to": "/my/score",
         },
         {
-          "icon": "CalendarCheck",
-          "label": "My visits",
-          "to": "/visits",
+          "icon": "TrendingUp",
+          "label": "Sales performance",
+          "to": "/sales-performance",
         },
         {
-          "icon": "CalendarRange",
-          "label": "Tour plan",
-          "to": "/field/plan",
-        },
-        {
-          "icon": "Receipt",
-          "label": "My expenses",
-          "to": "/visits/expenses",
-        },
-        {
-          "icon": "Gift",
-          "label": "My samples & gifts",
-          "to": "/me/samples",
+          "icon": "HandCoins",
+          "label": "Collections",
+          "to": "/collections",
         },
       ],
-      "icon": "CalendarCheck",
-      "label": "Visits",
-      "short": "Visits",
-      "to": "/field",
-    },
-    {
-      "badge": "refills",
-      "icon": "Pill",
-      "label": "Refills due",
-      "short": "Refills",
-      "to": "/to-call",
+      "icon": "Gauge",
+      "label": "My numbers",
+      "short": "Numbers",
+      "to": "/my/score",
     },
   ],
 }

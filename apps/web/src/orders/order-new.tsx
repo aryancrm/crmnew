@@ -1501,15 +1501,20 @@ export function OrderNew({
   // The field says why there is no proof of payment on any order (the hub's rule; Management
   // doesn't). A customer on credit or cash on delivery starts as "on payment terms".
   const asksProof = !management && me?.role !== "management";
-  const proofMissing = asksProof && !papers.payment_proof;
+  // Only terms paid before delivery ask for a proof (the developer, 14 Dec: "not every term is paid
+  // right away"): advance, cash, due on receipt, and a down payment's first part. Cash on delivery
+  // and credit ask nothing; the order goes "on payment terms".
+  const termText = paymentTerm.trim().toLowerCase();
+  const paysFirst = orderTerms === "advance" || /\bdp\b|down ?payment|partial/.test(termText);
+  const proofMissing = asksProof && paysFirst && !papers.payment_proof;
   // Why there is no slip, by the order's own terms unless the seller says otherwise (29 Nov, the walk:
   // a cash-on-delivery order still asked for a proof of payment or a reason; Finance's step says it
   // isn't needed). Cash on delivery: "Pays on delivery", asked of nobody; credit: on payment terms.
   // Only a prefill: the seller can pick another reason, and attach a slip when there is one.
-  const autoReason: NoProofReason | "" = orderTerms === "cod" || orderTerms === "days" ? "on_terms" : "";
+  const autoReason: NoProofReason | "" = !paysFirst && (orderTerms === "cod" || orderTerms === "days") ? "on_terms" : "";
   const proofReason: NoProofReason | "" = noProof || autoReason;
   const proofNote = noProofNote.trim() || (!noProof && orderTerms === "cod" ? "Pays on delivery" : "");
-  const paysOnDelivery = !noProof && orderTerms === "cod";
+  const paysOnDelivery = !noProof && orderTerms === "cod" && !paysFirst;
   const forPatient = isPatientType(orderType) || picked?.kind === "patient" || patientOrder;
   // "Next refill" is asked on a patient's order and a doctor's own buying (29 Nov, decision 17), on a
   // new order (not a fix, nor Management's change).
@@ -1804,8 +1809,8 @@ export function OrderNew({
       type: orderType,
       patientOrder,
       patientName: patientOrder ? patientName.trim() || null : null,
-      noProofReason: proofMissing && proofReason ? proofReason : null,
-      noProofNote: proofMissing && proofReason ? proofNote || null : null,
+      noProofReason: asksProof && !papers.payment_proof && proofReason ? proofReason : null,
+      noProofNote: asksProof && !papers.payment_proof && proofReason ? proofNote || null : null,
       source: source || null,
       stockReason: shortLines.length ? stockReason.trim() || null : null,
     };
@@ -1889,6 +1894,134 @@ export function OrderNew({
     ),
   ].slice(0, 5);
   const lineError = (index: number, name: string) => action.at(`items.${index}.${name}`);
+  /** One paper's row: its name, whether it is needed or on file, and Add photo. */
+  const renderPaper = (paper: (typeof PAPERS)[number]) => {
+              const file = papers[paper.kind];
+              const theirs = !onFile.has(paper.kind) && onTheirFile.has(paper.kind);
+              // Their purchase order's file sits on the quotation this order is made from: it
+              // comes onto the order by itself, so it isn't asked for again (PLAN 38).
+              const onQuotation =
+                paper.kind === "po" && Boolean(quotationId) && Boolean(quoted.data?.files.some((one) => one.kind === "po"));
+              const already = onFile.has(paper.kind) || theirs || onQuotation;
+              // Whenever a patient buys, the prescription is needed (Aryan, 17 Nov).
+              // The type's own papers are asked for too (19 Nov): Management's Documents check
+              // reads them; only the prescription keeps the order from going.
+              const needed = paperNeeded(paper.kind);
+              return (
+                <div
+                  key={paper.kind}
+                  data-need={paper.label}
+                  data-need-row=""
+                  className="flex min-h-13 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] text-slate-900">
+                      {paper.label}
+                      {needed && !file && !already && (
+                        <span className="ml-2 rounded bg-bad-tint px-1.5 py-0.5 text-[10px] font-semibold text-bad">
+                          {sentBackFor.includes(paper.kind) ? "Management asked for it" : "Needed"}
+                        </span>
+                      )}
+                      {already && !file && (
+                        <span className="ml-2 text-[11px] text-good">
+                          {onQuotation ? "On the quotation: it comes onto the order by itself" : theirs ? "On their file already" : "On the order already"}
+                        </span>
+                      )}
+                      {theyLack(paper) && !file && (
+                        <span className="ml-2 text-[11px] text-ink-2">Missing from their file</span>
+                      )}
+                    </div>
+                    {paper.kind === "payment_proof" && asksProof && !file && !already && paysOnDelivery && (
+                        // Cash on delivery: nothing to ask (29 Nov), in Finance's own words; a slip
+                        // can still be added when they paid first.
+                        <div id="no-proof" className="mt-0.5 text-[12px] text-ink-2">
+                          <span className="font-semibold text-good">Not needed</span> · pays on delivery
+                        </div>
+                      )}
+                    {/* The reason's note and the warning stay under the name; the reason itself is
+                        on the right, beside Add photo (Aryan, 1 Dec). */}
+                    {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (proofReason || noProofAsk) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          {proofReason && (
+                            <input
+                              aria-label="A word for Finance"
+                              value={noProofNote}
+                              maxLength={300}
+                              onChange={(event) => setNoProofNote(event.target.value)}
+                              placeholder={
+                                proofReason === "other"
+                                  ? "Say what (needed)"
+                                  : "A word for Finance (optional)"
+                              }
+                              className={`h-8 min-w-40 flex-1 rounded-lg border bg-white px-2 text-xs ${noProofAsk && proofReason === "other" && !noProofNote.trim() ? "border-rose-400" : "border-slate-200"}`}
+                            />
+                          )}
+                          {noProofAsk && (
+                            <span className="w-full text-[11px] text-rose-700">
+                              Add the proof, or say why it isn't here yet
+                            </span>
+                          )}
+                        </div>
+                      )}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                  {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (
+                    <select
+                      id="no-proof"
+                      aria-label="Why there is no proof yet"
+                      value={proofReason}
+                      onChange={(event) => {
+                        setNoProof(event.target.value as NoProofReason | "");
+                        setNoProofAsk(false);
+                      }}
+                      className={`h-8 max-w-48 rounded-lg border bg-white select-arrow pl-2 pr-8 text-xs ${noProofAsk && !proofReason ? "border-rose-400" : "border-slate-200"}`}
+                    >
+                      <option value="">Why no proof yet?</option>
+                      {NO_PROOF_REASONS.map((one) => (
+                        <option key={one.value} value={one.value}>
+                          {one.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {file ? (
+                    <div className="flex min-w-0 items-center gap-2 text-xs">
+                      <FileCheck2 className="size-4 shrink-0 text-emerald-600" />
+                      <span
+                        className="max-w-40 truncate font-semibold text-emerald-700"
+                        title={file.name}
+                      >
+                        {file.name}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove the ${paper.label.toLowerCase()}`}
+                        onClick={() => setPapers((all) => ({ ...all, [paper.kind]: undefined }))}
+                        className="grid size-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
+                      <Camera className="size-4" /> Add photo
+                      <input
+                        type="file"
+                        accept={PAPER_ACCEPT}
+                        className="sr-only"
+                        onChange={(event) => {
+                          const chosen = event.target.files?.[0];
+                          if (chosen) setPapers((all) => ({ ...all, [paper.kind]: chosen }));
+                          event.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+                  </div>
+                </div>
+              );
+            };
+  const proofPaper = PAPERS.find((paper) => paper.kind === "payment_proof") as (typeof PAPERS)[number];
 
   return (
     <>
@@ -3052,6 +3185,10 @@ export function OrderNew({
               delivery={expectedOn}
               empty={lines.length === 0}
             />
+            {/* Paid before delivery: its proof right here, under the terms that ask for it. */}
+            {(paysFirst || Boolean(papers.payment_proof) || onFile.has("payment_proof")) && !management && (
+              <div className="mt-1 flex flex-col rounded-xl border border-slate-200 bg-white">{renderPaper(proofPaper)}</div>
+            )}
             {filledFrom && (
               <span className={HELP}>
                 Filled from their last order, {filledFrom.code} ({dayLabel(filledFrom.on)}): {filledFrom.what.join(", ")}.
@@ -3483,7 +3620,7 @@ export function OrderNew({
         )}
         {!morePapers && (
           <button type="button" onClick={() => setMorePapers(true)} className="self-start text-[13px] font-semibold text-emerald-700 hover:underline">
-            + Another paper (their PO, licence, prescription, proof of payment…)
+            + Another paper (their PO, licence, prescription…)
           </button>
         )}
         <div className="flex flex-col rounded-2xl border border-slate-200 bg-white empty:hidden">
@@ -3506,6 +3643,8 @@ export function OrderNew({
             // A business's paper missing from its file is asked in "The customer's licence and papers"
             // above and kept on its file (12 Dec): not twice.
             .filter((paper) => fixId || management || !theyLack(paper))
+            // The proof of payment sits under Payment terms, asked only when the terms pay first.
+            .filter((paper) => paper.kind !== "payment_proof")
             .filter(
               (paper) =>
                 morePapers ||
@@ -3514,132 +3653,7 @@ export function OrderNew({
                 Boolean(papers[paper.kind]) ||
                 onFile.has(paper.kind),
             )
-            .map((paper) => {
-              const file = papers[paper.kind];
-              const theirs = !onFile.has(paper.kind) && onTheirFile.has(paper.kind);
-              // Their purchase order's file sits on the quotation this order is made from: it
-              // comes onto the order by itself, so it isn't asked for again (PLAN 38).
-              const onQuotation =
-                paper.kind === "po" && Boolean(quotationId) && Boolean(quoted.data?.files.some((one) => one.kind === "po"));
-              const already = onFile.has(paper.kind) || theirs || onQuotation;
-              // Whenever a patient buys, the prescription is needed (Aryan, 17 Nov).
-              // The type's own papers are asked for too (19 Nov): Management's Documents check
-              // reads them; only the prescription keeps the order from going.
-              const needed = paperNeeded(paper.kind);
-              return (
-                <div
-                  key={paper.kind}
-                  data-need={paper.label}
-                  data-need-row=""
-                  className="flex min-h-13 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] text-slate-900">
-                      {paper.label}
-                      {needed && !file && !already && (
-                        <span className="ml-2 rounded bg-bad-tint px-1.5 py-0.5 text-[10px] font-semibold text-bad">
-                          {sentBackFor.includes(paper.kind) ? "Management asked for it" : "Needed"}
-                        </span>
-                      )}
-                      {already && !file && (
-                        <span className="ml-2 text-[11px] text-good">
-                          {onQuotation ? "On the quotation: it comes onto the order by itself" : theirs ? "On their file already" : "On the order already"}
-                        </span>
-                      )}
-                      {theyLack(paper) && !file && (
-                        <span className="ml-2 text-[11px] text-ink-2">Missing from their file</span>
-                      )}
-                    </div>
-                    {paper.kind === "payment_proof" && asksProof && !file && !already && paysOnDelivery && (
-                        // Cash on delivery: nothing to ask (29 Nov), in Finance's own words; a slip
-                        // can still be added when they paid first.
-                        <div id="no-proof" className="mt-0.5 text-[12px] text-ink-2">
-                          <span className="font-semibold text-good">Not needed</span> · pays on delivery
-                        </div>
-                      )}
-                    {/* The reason's note and the warning stay under the name; the reason itself is
-                        on the right, beside Add photo (Aryan, 1 Dec). */}
-                    {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (proofReason || noProofAsk) && (
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          {proofReason && (
-                            <input
-                              aria-label="A word for Finance"
-                              value={noProofNote}
-                              maxLength={300}
-                              onChange={(event) => setNoProofNote(event.target.value)}
-                              placeholder={
-                                proofReason === "other"
-                                  ? "Say what (needed)"
-                                  : "A word for Finance (optional)"
-                              }
-                              className={`h-8 min-w-40 flex-1 rounded-lg border bg-white px-2 text-xs ${noProofAsk && proofReason === "other" && !noProofNote.trim() ? "border-rose-400" : "border-slate-200"}`}
-                            />
-                          )}
-                          {noProofAsk && (
-                            <span className="w-full text-[11px] text-rose-700">
-                              Add the proof, or say why it isn't here yet
-                            </span>
-                          )}
-                        </div>
-                      )}
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                  {paper.kind === "payment_proof" && asksProof && !file && !already && !paysOnDelivery && (
-                    <select
-                      id="no-proof"
-                      aria-label="Why there is no proof yet"
-                      value={proofReason}
-                      onChange={(event) => {
-                        setNoProof(event.target.value as NoProofReason | "");
-                        setNoProofAsk(false);
-                      }}
-                      className={`h-8 max-w-48 rounded-lg border bg-white select-arrow pl-2 pr-8 text-xs ${noProofAsk && !proofReason ? "border-rose-400" : "border-slate-200"}`}
-                    >
-                      <option value="">Why no proof yet?</option>
-                      {NO_PROOF_REASONS.map((one) => (
-                        <option key={one.value} value={one.value}>
-                          {one.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {file ? (
-                    <div className="flex min-w-0 items-center gap-2 text-xs">
-                      <FileCheck2 className="size-4 shrink-0 text-emerald-600" />
-                      <span
-                        className="max-w-40 truncate font-semibold text-emerald-700"
-                        title={file.name}
-                      >
-                        {file.name}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Remove the ${paper.label.toLowerCase()}`}
-                        onClick={() => setPapers((all) => ({ ...all, [paper.kind]: undefined }))}
-                        className="grid size-7 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      >
-                        <span aria-hidden="true">×</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
-                      <Camera className="size-4" /> Add photo
-                      <input
-                        type="file"
-                        accept={PAPER_ACCEPT}
-                        className="sr-only"
-                        onChange={(event) => {
-                          const chosen = event.target.files?.[0];
-                          if (chosen) setPapers((all) => ({ ...all, [paper.kind]: chosen }));
-                          event.target.value = "";
-                        }}
-                      />
-                    </label>
-                  )}
-                  </div>
-                </div>
-              );
-            })}
+            .map(renderPaper)}
         </div>
       </Part>
 

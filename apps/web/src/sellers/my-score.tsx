@@ -87,7 +87,9 @@ function KpiRow({ kpi, to, onQuestion }: { kpi: ScoreCard["kpis"][number]; to?: 
   const open = useOpenOnPress();
   const gate = kpi.weight === 0;
   const passed = gate && kpi.band === "Pass";
-  const share = gate ? (kpi.value === null ? 0 : Math.min(1, kpi.value / 100)) : kpi.points === null ? 0 : kpi.points / kpi.weight;
+  // A KPI shown but not weighed (Field's day reports, PLAN 50) fills by its value.
+  const share =
+    gate || !kpi.weight ? (kpi.value === null ? 0 : Math.min(1, kpi.value / 100)) : kpi.points === null ? 0 : kpi.points / kpi.weight;
   const color = gate ? (passed ? "bg-emerald-500" : "bg-red-500") : kpi.points === null ? "bg-slate-200" : share >= 0.8 ? "bg-emerald-500" : share >= 0.4 ? "bg-amber-400" : "bg-red-500";
   return (
     <div

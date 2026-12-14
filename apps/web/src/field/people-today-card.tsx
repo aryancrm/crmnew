@@ -2,7 +2,7 @@
 // page, a map like that: where each will visit today, whom, and how much work is done so far; Vanessa's,
 // Subir's and Javed's people, each a screen of its own, shown well"). The CEO picks a business; a head
 // sees their own people. On the map: where each one is now, their day's places, and the day's visits
-// at their customers' pins (green done, amber still to do, red missed); beside it, each person's day:
+// at their customers' pins (green done, blue still to do, red missed); beside it, each person's day:
 // started or not, visits done of the day's, orders booked, and whom they visit next.
 
 import type { LivePeople } from "@2mg/api/types";
@@ -165,7 +165,7 @@ export function PeopleTodayCard({ businesses }: { businesses?: { id: number; nam
               <span className="size-2.5 rounded-full bg-emerald-600" aria-hidden="true" /> Visit done
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full bg-amber-500" aria-hidden="true" /> To visit
+              <span className="size-2.5 rounded-full bg-blue-600" aria-hidden="true" /> To visit
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="size-2.5 rounded-full bg-red-600" aria-hidden="true" /> Missed
