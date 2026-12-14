@@ -3769,6 +3769,56 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
   sales against them, the hourly reminders, Finance's "Record actual sales", the Head's assistants, the
   printed form, and journal accounts filled in for Finance (which accounts: to ask).
 
+## 49. The CRM, its own app again (14 Dec 2026, plan)
+
+The developer, 14 Dec: the CRM is **its own app again**, beside Sales Hub. This replaces 11 Dec's "one
+app" (47) for the customer side. The worry then was a thin CRM (1 to 5 pages for most teams). Four parts
+from ovio now fill it, so every seller has a real reason to open it.
+
+**What goes where.**
+- **Sales Hub keeps the selling:** Home with the numbers, Create order, orders, quotations, collections,
+  tenders, Marketing activities, scores and targets, and PAP's section for PAP's people.
+- **The CRM gets the people we sell to and the work around them:**
+  - customers, doctors and hospitals
+  - prospects and accounts (B2B, CLIDP, MT)
+  - leads and enquiries
+  - calls, call lists and refills
+  - visits, the tour plan and its calendar, the field map, samples, field reports and tonight's huddle
+  - My team for leads and heads (their team's visits, calls and customers)
+- **The two link to each other:** a customer's page has New order, which opens Sales Hub's order form with
+  the customer picked. An order's customer opens their page in the CRM. One sign-in covers both, and the
+  app switcher moves between them.
+
+**The four new parts, from ovio** (`../ovio/frontend/src/modules/crm`):
+1. **Attention and win-back** (ovio: attention, retention, win-back): one list of who needs action today.
+   It covers customers who stopped ordering (past their usual gap; the gaps set by the Admin per Customer
+   Type), refills late, follow-ups overdue and quotations with no answer. A "win them back" step logs
+   the call or visit and its outcome. It is the CRM's home for a seller.
+2. **One timeline per customer** (ovio: activities, calendar): every visit, call, order, quotation,
+   payment, sample, note and paper on the customer's page in one feed, newest first, plus a calendar of
+   the seller's visits, calls and follow-ups.
+3. **Deals pipeline** (ovio: deals, deal stages, deal targets): big sales (a hospital's listing, a
+   distributor, a tender we follow) tracked through stages to won or lost, with the expected amount and
+   date. Stages are set by the Admin. Targets are per seller and per month, and a won deal links to its
+   orders.
+4. **Clean-up tools** (ovio: duplicates, transfer, sharing, list views, bulk):
+   - find and merge duplicate customers (the history moves to the one kept; nothing is deleted)
+   - hand a customer to another seller, or share one, with Management's OK where the rule asks
+   - saved list filters, and bulk changes such as owner, tag or area
+
+**Steps (to build one at a time, each shown before the next).**
+1. The CRM app on the sign-in list and the app switcher. Its menu takes the Customers pages out of Sales
+   Hub; old links still open the right page. `menus.test.ts` keeps checking that no page is lost.
+2. The timeline on the customer's page (it reads what we already keep; no new data).
+3. Attention and win-back, as the CRM's home.
+4. Clean-up tools.
+5. Deals pipeline.
+
+**Load** (scale-safe): the attention list and the timeline read each customer's own rows through
+indexes and come a page at a time. The attention counts are worked out once a night (and when an order
+is placed), not on every page open. Merging and bulk changes run as one transaction each, and are
+capped per press.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5797,3 +5847,4 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
 - 14 Dec (459), the developer ("fix ui first"): the "Same as their last order?" window is tidied. Its medicines sit in a small list, the name on the left and how many on the right. Under it, New order and Repeat last order sit side by side at the same size, and "Pick another customer" is a plain link under them, so nothing wraps or gets cut off in the small window. No server cost.
 - 14 Dec (460), the developer ("this too"): the order form's next refill box is tidied. Its title is "Next refill (optional)" with the question under it. The 15, 30, 60 and 90 days sit as one joined set of buttons, with "Or on a day" beside it at the same height and Clear at its corner. The Note has its own label and is the same size as the other fields. No server cost.
 - 14 Dec (461), the developer ("the GL and the sources are redundant, put it in the Sources, one setup"): the "Guarantee letter: an agency pays for it" tick and the Programme tiles are gone. For a patient in a PAP Division, the Source list starts with a group "Guarantee letter: an agency pays" (PCSO, IAPF, DSWD, Office of the President). Picking one makes it a guarantee letter's order: its programme and agency follow the Source, and the letter's details open right under the Source. Patient or Senior / PWD stays picked as before. Picking any other source makes it a plain order again. The agency is still asked only for IAPF, which names none. No server change.
+- 14 Dec (462), the developer: plan for **the CRM as its own app again** (49), beside Sales Hub. Sales Hub keeps the selling; the CRM takes customers, doctors, hospitals, prospects and accounts, leads, calls and refills, visits and the field. Four parts from ovio fill it: Attention and win-back (its home), one timeline per customer, a Deals pipeline, and clean-up tools (merge duplicates, hand over or share a customer, saved filters, bulk changes). Plan only; built in five steps.
