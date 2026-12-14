@@ -478,6 +478,8 @@ function NewPromo({
                     {t.label}
                   </option>
                 ))}
+                {/* A website's orders take only a promo made for them, and no other order takes it. */}
+                <option value="website">Website orders (shown on the website)</option>
               </select>
             </>
           )}

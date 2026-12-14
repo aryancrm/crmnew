@@ -15,8 +15,18 @@ export const BUYER_TYPES: { key: BuyerType; label: string }[] = [
 // team, approved, and the lowest wins; it is the tender's (tender_line), never a list price. The
 // rows kept from the old price sheet stay as history and are offered nowhere.
 
+/** The price lists a medicine keeps: one for each kind of buyer, and the Website list — what the
+ *  company's websites sell it for (Aryan, 13 Dec). The Website list is no kind of buyer: it is
+ *  set with the other prices in Inventory and offered on no order form; a website's order is
+ *  priced from it and the stock link sends it to the website. */
+export const WEBSITE_PRICE = "website" as const;
+export const PRICE_LISTS: { key: BuyerType; label: string }[] = [
+  ...BUYER_TYPES,
+  { key: WEBSITE_PRICE, label: "Website" },
+];
+
 export const buyerLabel = (key: string) =>
-  BUYER_TYPES.find((type) => type.key === key)?.label ?? key;
+  PRICE_LISTS.find((type) => type.key === key)?.label ?? key;
 
 /** Who receives, moves and counts stock, and posts stock news. */
 export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch"];

@@ -33,7 +33,9 @@ export const offerWords = (offer: { buy: number; take: number; price: number | n
 export async function activeOffers(
   db: Runner,
   medicineIds: number[],
-  buyer: CustomerKind | null,
+  /** "website": an order that came from a website takes only the offers made for the website
+   *  (Aryan, 13 Dec), never a patient's or every buyer's; no other order takes those. */
+  buyer: CustomerKind | "website" | null,
   today: string,
   /** The order's Division: a promo given to some Divisions runs only in those (12 Dec). */
   division: string | null = null,
@@ -50,7 +52,7 @@ export async function activeOffers(
         sql`, `,
       )})
         and o.ended_at is null and o.starts_on <= ${today}::date and (o.ends_on is null or o.ends_on >= ${today}::date)
-        and (o.buyer_kind is null or o.buyer_kind = ${buyer})
+        and ${buyer === "website" ? sql`o.buyer_kind = 'website'` : sql`(o.buyer_kind is null or o.buyer_kind = ${buyer})`}
         and (cardinality(o.divisions) = 0 or ${division}::text = any(o.divisions))
       order by o.medicine_id, (o.buyer_kind is null), o.created_at desc`,
   );

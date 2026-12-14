@@ -643,6 +643,9 @@ export function RecordPaymentDialog({
     if (!about.data || payerSet.current) return;
     payerSet.current = true;
     if (agencyPaid) setPayer("patient");
+    // Cash on delivery comes in as cash (13 Dec: the form opened on "Bank transfer" for an order
+    // Dispatch had just marked "cash collected"). Set once; Finance can still change it.
+    if (about.data.order.type !== "gl" && about.data.order.paymentTerms === "cod") setMethod("cash");
   }, [about.data, agencyPaid]);
   const typed = amount.trim() ? centavos(amount) : 0;
   const withheldTyped = withheld.trim() ? centavos(withheld) : 0;

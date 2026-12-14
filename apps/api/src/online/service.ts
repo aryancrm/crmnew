@@ -260,7 +260,17 @@ function factsOf(row: LeadRow): CaseFacts {
     // A prescription is asked for whenever a patient buys (Aryan, 17 Nov), over the counter or not:
     // Management approves the order only with it. A business buying (a drugstore through the
     // desk) is not a patient's purchase: the order line checks its licence instead.
-    rxNeeded: !row.buyerKind,
+    // An order placed on a website is the exception (Aryan, 13 Dec: "see what the website already
+    // took; don't check it again"): the website sells a prescription medicine only with its
+    // prescription, so an order of over-the-counter medicines alone asks for none here either.
+    rxNeeded:
+      !row.buyerKind &&
+      !(
+        row.caseType === "website_order" &&
+        row.quoteLines.length > 0 &&
+        row.quoteLines.every((line) => !line.rx)
+      ),
+    website: row.caseType === "website_order" && row.road === "regular",
     files: new Set(row.kinds),
     glApplied: Boolean(row.glAppliedOn),
     glLetter: Boolean(row.glLetterNo) || row.kinds.includes("gl_letter"),
@@ -295,7 +305,7 @@ function cardOf(row: LeadRow): LeadCard {
   const facts = factsOf(row);
   const step = roadStepOf(facts);
   const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
-  const needed = papersFor(row.road, facts.rxNeeded);
+  const needed = papersFor(row.road, facts.rxNeeded, facts.website);
   return {
     id: row.id,
     code: row.code,
@@ -919,7 +929,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
   const facts = factsOf(row);
   const step = roadStepOf(facts);
   const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
-  const needed = papersFor(row.road, facts.rxNeeded);
+  const needed = papersFor(row.road, facts.rxNeeded, facts.website);
   // Senior / PWD is one road with one ID (18 Nov): its slot holds either card, each file saying
   // which it is; the PWD ID's own slot is left out there.
   const oneId = discountRoad(row.road);
@@ -1656,12 +1666,14 @@ export async function saveQuote(
       "lines",
     );
   // Priced from the buyer's own list: the patient price, or a business's (a drugstore's).
-  const [buying] = await rows<{ buyer: BuyerBusiness | null }>(
+  const [buying] = await rows<{ buyer: BuyerBusiness | null; website: boolean }>(
     db,
-    sql`select buyer_kind as buyer from lead where id = ${id}`,
+    sql`select buyer_kind as buyer, (case_type = 'website_order' and road = 'regular') as website from lead where id = ${id}`,
   );
   const buyer = buying?.buyer ?? null;
   const list = priceListOf(buyer);
+  // A plain website order's case is priced from the Website list where the medicine has one (13 Dec).
+  const website = Boolean(buying?.website) && !buyer;
   const medicines = await rows<{
     id: number;
     name: string;
@@ -1673,7 +1685,8 @@ export async function saveQuote(
     db,
     // The medicine said once (medicine_label, the full check: "AnnaGet 1mg 1mg" on the quotation).
     sql`select m.id::int as id, medicine_label(m.name, m.strength) as name, m.vat, m.rx, m.pack_size::int as "packSize",
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list}) as price
+        coalesce(${website ? sql`(select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website')` : sql`null::int`},
+          (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list})) as price
       from medicine m where m.active and m.id in (${sql.join(
         ids.map((value) => sql`${value}`),
         sql`, `,
@@ -2261,6 +2274,22 @@ export async function orderFromLead(
         ? "senior"
         : row.road;
   const relief = discountRoad(row.road) ? { kind: reliefKind as "senior" | "pwd" } : null;
+  // A website order's lines are read against the Website list where the medicine has a price on
+  // it (Aryan, 13 Dec: the website's price is the CRM's own, so it is no price above the list).
+  const siteOrder = row.caseType === "website_order" && !row.buyerKind;
+  const onWebsiteList = new Set(
+    siteOrder && row.road === "regular" && row.quoteLines.length
+      ? (
+          await rows<{ id: number }>(
+            db,
+            sql`select medicine_id::int as id from medicine_price where buyer_type = 'website' and medicine_id in (${sql.join(
+              row.quoteLines.map((line) => sql`${line.medicineId}`),
+              sql`, `,
+            )})`,
+          )
+        ).map((one) => one.id)
+      : [],
+  );
   return placeOrder(
     db,
     me,
@@ -2276,7 +2305,7 @@ export async function orderFromLead(
       items: row.quoteLines.map((line) => ({
         medicineId: line.medicineId,
         qty: line.qty,
-        priceKind: priceListOf(row.buyerKind),
+        priceKind: onWebsiteList.has(line.medicineId) ? "website" : priceListOf(row.buyerKind),
         unitPrice: line.unitPrice,
         reason: line.reason ?? (line.unitPrice !== line.listPrice ? `As quoted on ${row.code}` : null),
       })),
@@ -2300,6 +2329,7 @@ export async function orderFromLead(
             : { terms: paying === "cod" ? "cod" : "advance", days: null },
       deliveryFee: website?.deliveryFee ?? 0,
       reliefFromCase: true,
+      website: siteOrder,
       leadId: pap ? undefined : id,
       // A case that came to PAP from someone: the sale is theirs (their channel, seat and target).
       creditTo: pap ? (row.originPersonId ?? undefined) : undefined,
