@@ -3898,7 +3898,7 @@ Beside them: today's route and visits left, the doctors not seen this month, sam
 
 **The Field work card** (`scores/recipes.ts`, interim weights, 23) changes to the four: Calls a field
 day 25 · Coverage 20 · Frequency 15 · Tour plan kept 15 · Sales from their area 25. Day reports sent
-stays shown, no longer weighed. *To confirm:* these weights.
+stays shown, no longer weighed. The developer took these weights on 14 Dec ("complete it").
 
 **Steps (one at a time, each shown before the next).**
 1. The Field app on the sign-in list and the switcher for field seats and their leads; its menu takes
@@ -3909,6 +3909,25 @@ stays shown, no longer weighed. *To confirm:* these weights.
 
 **Load** (scale-safe): the KPIs read the month's own visits, plans and orders through their indexes,
 per person; a lead's view is one row per person, capped.
+
+**Built (14 Dec 2026, change log 472-475).**
+- **Who opens Field:** `in_field_team` (migration 0217): a MedRep whose seat works in the field, or a
+  lead or head with field people up to four levels under them. Read with who is asking (`me.field`)
+  and checked on every sign-in and app switch (`opensApp`); an office MedRep is refused.
+- **Apps:** a field MedRep has Field and Sales Hub (no CRM: their customers are in Field) and a plain
+  sign-in opens Field; a lead or head with field people has Sales Hub, the CRM and Field; everyone else
+  as before. Sales Hub is kept for every field MedRep: no rule yet says an Rx field MedRep places no
+  orders, so it isn't taken away (to decide).
+- **Menu:** the field pages (My day, visits, tour plan, expenses, samples, the evening huddle; a lead's
+  Team today, approvals, Visit reports, People today, team samples) leave Sales Hub and the CRM for
+  whoever opens Field; the Visit button is Field's. `menus.test.ts` checks no page is lost.
+- **Dashboard** (`GET /api/field/dashboard`): the four KPIs as the Field work card reads them, the
+  card's score, today's route, who on their list isn't seen yet (8 shown, most asked first), samples in
+  hand; for a lead or head, each field person's KPIs side by side (40 shown, then "and N more").
+- **Field work card:** the new weights; "Sales from their area" = this month's orders from the
+  customers they visited in the last 90 days, whoever placed them, ÷ their sales target.
+- **Sample data:** `scripts/sample-crm.ts` adds field days, visits, today's route, visit classes, a
+  target and samples for each field sample seller.
 
 ## 13. Questions waiting for Aryan
 
@@ -5948,3 +5967,7 @@ per person; a lead's view is one row per person, capped.
 - 14 Dec (469), the developer: **sample CRM and Sales Hub work** on the practice copy (`scripts/sample-crm.ts`): for every sample seller in 2MG and Getmeds, past orders with gaps, three customers who stopped ordering (due, late, lost), follow-ups, a call to make back, a quotation with no answer, deals at each stage (one won, one lost) with a target, a look-alike customer, and new orders placed through the app. Runs again without doubling.
 - 14 Dec (470), the developer: **the CRM's Dashboard** is its first page (from ovio's seller home); Today moves under it (`/crm/today`). Four figures (won this month against the target, open deals, quoted this month, customers kept), the orders of the last 12 months (the old system's included), To do (due now, next 2 weeks), My customers (kept, due or late, at risk, lost), deals by stage, deals closing soon, and the latest quotations. A seller sees their own, a lead or head their team's. Each part is a few capped rows or twelve month sums.
 - 14 Dec (471), the developer: plan for **Field, an app of its own** (50) for the seats that work in the field and their leads: My day, tour plan, visits, samples, expenses and their own customers move there from the CRM; its Dashboard shows the field KPIs (calls a field day, coverage and frequency, tour plan kept, sales from their area). Plan only.
+- 14 Dec (472), the developer ("complete it"): **Field is its own app** (50): field MedReps and the leads and heads with field people open it (checked on every sign-in); a field MedRep's apps are Field and Sales Hub, and a plain sign-in opens Field; the field pages leave Sales Hub and the CRM for them. Office MedReps are unchanged.
+- 14 Dec (473): **Field's Dashboard**: calls a field day, coverage and frequency, tour plan kept, sales from their area, the field score, today's route, who isn't seen yet this month, samples in hand.
+- 14 Dec (474): **the Field work card's new weights**: calls 25, coverage 20, frequency 15, tour plan kept 15, sales from their area 25 (new: this month's orders from the customers they visited in the last 90 days, against their target); day reports sent shown, not weighed.
+- 14 Dec (475): **the lead's field view** on Field's Dashboard: each field person's four KPIs and score side by side (40 shown). Sample field work for the practice copy.

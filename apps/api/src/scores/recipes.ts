@@ -284,26 +284,33 @@ export const FIELD: Recipe = {
   source: INTERIM,
   kpis: [
     {
-      key: "calls", label: "Calls a field day", how: "Calls closed ÷ field days (days with Start working)", weight: 30, unit: "count", better: "high",
-      bands: countBands(30, [8, 6, 4, 2]),
+      key: "calls", label: "Calls a field day", how: "Calls closed ÷ field days (days with Start working)", weight: 25, unit: "count", better: "high",
+      bands: countBands(25, [8, 6, 4, 2]),
     },
     // An Rx CHC's doctors on their list count by their tier, the tier winning over a class (Aryan,
     // 29 Nov, decision 10: one doctor reads the same here and on My doctors).
     {
-      key: "coverage", label: "Coverage · customers seen (tier or class)", how: "Customers with a visit class (A–D), and the doctors on an Rx CHC's list, seen at least once this month ÷ all of them", weight: 25, unit: "%", better: "high",
-      bands: pctBands(25),
+      key: "coverage", label: "Coverage · customers seen (tier or class)", how: "Customers with a visit class (A–D), and the doctors on an Rx CHC's list, seen at least once this month ÷ all of them", weight: 20, unit: "%", better: "high",
+      bands: pctBands(20),
     },
     {
-      key: "frequency", label: "Frequency · seen as often as the tier or class asks", how: "Seen this month as often as asked: class A 4, B 2, C and D once; a listed doctor by his tier (Tier 1 four, Tier 2 twice, Tier 3 once) ÷ all of them", weight: 20, unit: "%", better: "high",
-      bands: pctBands(20),
+      key: "frequency", label: "Frequency · seen as often as the tier or class asks", how: "Seen this month as often as asked: class A 4, B 2, C and D once; a listed doctor by his tier (Tier 1 four, Tier 2 twice, Tier 3 once) ÷ all of them", weight: 15, unit: "%", better: "high",
+      bands: pctBands(15),
     },
     {
       key: "tour", label: "Tour plan kept", how: "Planned visits up to today that were done ÷ planned visits up to today", weight: 15, unit: "%", better: "high",
       bands: pctBands(15),
     },
+    // PLAN 50 (14 Dec 2026): the sales from the customers they visit, even when the office places
+    // the order (the order-taker's own card still counts it as theirs).
     {
-      key: "reports", label: "Day reports sent", how: "Field days with the day report sent ÷ field days done", weight: 10, unit: "%", better: "high",
-      bands: pctBands(10),
+      key: "area", label: "Sales from their area", how: "This month's orders from the customers I visited in the last 90 days ÷ my sales target", weight: 25, unit: "%", better: "high",
+      bands: pctBands(25),
+    },
+    // Still shown, no longer weighed (PLAN 50).
+    {
+      key: "reports", label: "Day reports sent", how: "Field days with the day report sent ÷ field days done (shown, not weighed)", weight: 0, unit: "%", better: "high",
+      bands: pctBands(0),
     },
   ],
 };

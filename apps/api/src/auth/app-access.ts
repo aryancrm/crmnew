@@ -52,10 +52,16 @@ export async function opensApp(db: Database, key: WorkspaceKey, personId: number
   const team = workspaceByKey(key)?.team;
   if (
     workspaceAllows(key, role) &&
-    (team === "bidding" ? await inBiddingTeam(db, personId) : true)
+    (team === "bidding" ? await inBiddingTeam(db, personId) : team === "field" ? await inFieldTeam(db, personId) : true)
   )
     return true;
   return (await givenApps(db, personId, role)).includes(key);
+}
+
+/** Whether a person opens Field (PLAN 50): a field MedRep, or a lead or head with field people. */
+export async function inFieldTeam(db: Database, personId: number): Promise<boolean> {
+  const [found] = await rows<{ ok: boolean }>(db, sql`select coalesce(in_field_team(${personId}), false) as ok`);
+  return found?.ok === true;
 }
 
 export async function readAppAccess(db: Database, me: Me): Promise<AppAccess> {

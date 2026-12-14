@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, appsFor, folderOpen, type MenuItem, portalSpace, sellerSectionOf, type Space, spaceFor, wholeSellerMenu } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, portalSpace, sellerSectionOf, type Space, spaceFor, wholeSellerMenu, workspaceApps } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -473,6 +473,36 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
       ]);
       for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
     }
+  });
+
+  it("gives Field its own app (PLAN 50): the field's pages leave Sales Hub and the CRM, no page lost", () => {
+    for (const plain of sellers) {
+      const me = { ...plain, field: true } as Me;
+      const field = spaceFor({ ...me, workspace: "field" } as Me, "/");
+      const shown = new Set([
+        ...pagesOf(spaceFor({ ...me, workspace: "saleshub" } as Me, "/")),
+        ...(me.role === "medrep" ? [] : pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/"))),
+        ...pagesOf(field),
+        ...pagesOf(portalSpace(me)),
+      ]);
+      for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
+      expect(field.label, String(me.title)).toBe("Field");
+      expect(allItems(field.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Dashboard" });
+      const hub = pagesOf(spaceFor({ ...me, workspace: "saleshub" } as Me, "/"));
+      expect(hub.some((to) => sellerSectionOf(me, to) === "field"), String(me.title)).toBe(false);
+      expect(spaceFor({ ...me, workspace: "field" } as Me, "/field/plan").label).toBe("Field");
+    }
+    const rep = { ...medrep(MEDREPS["Hospital CHC"] as Seat), field: true } as Me;
+    expect(workspaceApps(rep).map((one) => one.key).slice(0, 2)).toEqual(["field", "saleshub"]);
+    expect(workspaceApps(rep).some((one) => one.key === "crm")).toBe(false);
+    // Their plain sign-in opens Field.
+    expect(spaceFor(rep, "/").label).toBe("Field");
+    // A field MedRep's customers open in Field, and the CRM's Visit button is Field's.
+    expect(pagesOf(spaceFor({ ...rep, workspace: "field" } as Me, "/")).some((to) => sellerSectionOf(rep, to) === "customers")).toBe(true);
+    const mentor = { ...lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager"), field: true } as Me;
+    expect(workspaceApps(mentor).map((one) => one.key)).toEqual(expect.arrayContaining(["saleshub", "crm", "field"]));
+    // Without field people, nothing changes.
+    expect(workspaceApps(medrep(MEDREPS["Hospital CHC"] as Seat)).some((one) => one.key === "field")).toBe(false);
   });
 
   it("has no PAP page in a company without PAP (our control panel's switch, 11 Dec)", () => {

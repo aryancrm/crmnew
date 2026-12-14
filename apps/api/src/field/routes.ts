@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import { type Env, idParam, Refusal, readBody } from "../http";
 import type { ExpenseInput, ExpenseKind, VisitClass } from "../types";
+import { fieldDashboard } from "./dashboard";
 import { fieldCalendar, fieldCalendarDay, tellWhere, whereIsTheTeam } from "./calendar";
 import {
   addExpense,
@@ -66,6 +67,8 @@ const words = (max: number) => z.string().max(max).nullish();
 
 export function fieldRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>) {
   app.use("/api/field/*", signedIn);
+  // Field's Dashboard (PLAN 50).
+  app.get("/api/field/dashboard", async (c) => c.json(await fieldDashboard(db, c.get("me"))));
   app.get("/api/field/day", async (c) =>
     c.json(
       await fieldDay(db, c.get("me"), {

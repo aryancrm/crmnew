@@ -299,6 +299,79 @@ async function fill(one: Running) {
 
     console.log(`  ${seller.email}: ${done.length ? done.join(", ") : "already filled"}`);
   }
+
+  // 7. Field work (PLAN 50) for each field seller: this month's field days with their visits and
+  //    day reports, today's route, visit classes on their customers, a sales target and samples in
+  //    hand, so Field's Dashboard has something to show. Once per seller and month.
+  const fieldSellers = await rows<{ id: number; email: string }>(
+    db,
+    sql`select p.id::int as id, p.email from person p where p.active and p.email like 'sample.%' and p.role = 'medrep'
+      and person_works(p.id) = 'field' and exists (select 1 from customer c where c.added_by = p.id and c.active and c.kind <> 'patient')
+      order by p.email`,
+  );
+  for (const seller of fieldSellers) {
+    const [had] = await rows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from visit where person_id = ${seller.id} and day >= date_trunc('month', (now() at time zone 'Asia/Manila'))::date`,
+    );
+    if (had?.n) {
+      console.log(`  ${seller.email}: field work already filled`);
+      continue;
+    }
+    const customers = await rows<{ id: number }>(
+      db,
+      sql`select id::int as id from customer where added_by = ${seller.id} and active and merged_into is null and kind <> 'patient' order by id limit 8`,
+    );
+    const classes = ["A", "B", "C", "B", "A", "C", "D", "B"];
+    for (const [at, one] of customers.entries())
+      await db.execute(sql`update customer set visit_class = ${classes[at] ?? "C"} where id = ${one.id} and visit_class is null`);
+    const days = await rows<{ day: string }>(
+      db,
+      sql`select d::date::text as day from generate_series(date_trunc('month', (now() at time zone 'Asia/Manila'))::date,
+          (now() at time zone 'Asia/Manila')::date - 1, interval '1 day') d
+        where extract(isodow from d) < 6 order by d desc limit 6`,
+    );
+    let visits = 0;
+    for (const [at, { day }] of days.entries()) {
+      await db.execute(
+        sql`insert into field_day (person_id, day, work_type, started_at, ended_at, report_status, sent_at)
+          values (${seller.id}, ${day}::date, 'hq', ${day}::date + time '08:30' at time zone 'Asia/Manila',
+            ${day}::date + time '17:00' at time zone 'Asia/Manila', ${at % 3 === 2 ? "open" : "sent"},
+            ${at % 3 === 2 ? null : sql`${day}::date + time '17:30' at time zone 'Asia/Manila'`})
+          on conflict (person_id, day) do nothing`,
+      );
+      const seen = customers.slice(at % 3, (at % 3) + 3);
+      for (const one of seen) {
+        await db.execute(
+          sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
+            values (${seller.id}, ${one.id}, ${day}::date, 'done', ${day}::date + time '10:00' at time zone 'Asia/Manila',
+              ${day}::date + time '10:30' at time zone 'Asia/Manila', ${seller.id})
+            on conflict do nothing`,
+        );
+        visits++;
+      }
+    }
+    // Today's route: three planned, the first done.
+    for (const [at, one] of customers.slice(3, 6).entries())
+      await db.execute(
+        sql`insert into visit (person_id, customer_id, day, status, checked_in_at, done_at, made_by)
+          values (${seller.id}, ${one.id}, (now() at time zone 'Asia/Manila')::date, ${at === 0 ? "done" : "planned"},
+            ${at === 0 ? sql`now()` : null}, ${at === 0 ? sql`now()` : null}, ${seller.id})
+          on conflict do nothing`,
+      );
+    await db.execute(
+      sql`insert into sales_target (person_id, month, amount, set_by)
+        values (${seller.id}, date_trunc('month', (now() at time zone 'Asia/Manila'))::date, 30000000, ${admin?.id ?? seller.id})
+        on conflict (person_id, month) do nothing`,
+    );
+    const batches = await rows<{ id: number }>(db, sql`select id::int as id from batch order by id limit 2`);
+    for (const [at, batch] of batches.entries())
+      await db.execute(
+        sql`insert into sample_stock (person_id, kind, batch_id, qty) values (${seller.id}, 'samples', ${batch.id}, ${12 + at * 6})
+          on conflict (person_id, kind, batch_id) do nothing`,
+      );
+    console.log(`  ${seller.email}: ${days.length} field days, ${visits} visits, today's route, a target, samples`);
+  }
 }
 
 for (const one of companies) await fill(one);

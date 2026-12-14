@@ -9,6 +9,7 @@ import type { Role } from "../people/roles";
 export type WorkspaceKey =
   | "saleshub"
   | "crm"
+  | "field"
   | "management"
   | "finance"
   | "dispatch"
@@ -28,7 +29,7 @@ export type WorkspaceAccess = {
   roles: Role[];
   /** The role alone isn't enough: only the Government Bidding team of those roles signs in here
    *  (the API asks inBiddingTeam, tenders/service.ts, on every sign-in). */
-  team?: "bidding";
+  team?: "bidding" | "field";
 };
 
 // In the order line's order (Aryan, 19 Nov). Books last, so a person's own department stays theirs.
@@ -39,6 +40,10 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
   { key: "saleshub", label: "Sales Hub", roles: ["medrep", "team_lead", "manager"] },
   // The CRM, its own app again (PLAN 49, 14 Dec 2026): the customers and the work around them.
   { key: "crm", label: "CRM", roles: ["medrep", "team_lead", "manager"] },
+  // Field, its own app (PLAN 50, 14 Dec 2026): the day, the tour plan, visits, samples, expenses and
+  // the field's KPIs. Only field MedReps and the leads and heads with field people under them
+  // (in_field_team, migration 0217).
+  { key: "field", label: "Field", roles: ["medrep", "team_lead", "manager"], team: "field" },
   { key: "management", label: "Management", roles: ["management"] },
   { key: "finance", label: "Finance", roles: ["finance"] },
   { key: "dispatch", label: "Dispatch", roles: ["dispatch"] },
@@ -60,7 +65,7 @@ export const WORKSPACE_ACCESS: WorkspaceAccess[] = [
  *  (its own app for a day, 10 Dec 2026). An old link, a bookmark or a session opened there still
  *  works, in Sales Hub. The CRM is its own app again since 14 Dec (PLAN 49). */
 export const OLD_SELLER_DOORS = ["sales", "leads", "heads", "pap"] as const;
-export const SELLER_APPS: WorkspaceKey[] = ["saleshub", "crm"];
+export const SELLER_APPS: WorkspaceKey[] = ["saleshub", "crm", "field"];
 /** A door's key as it is now: an old seller door is Sales Hub. */
 export const doorKey = (key: string): string => ((OLD_SELLER_DOORS as readonly string[]).includes(key) ? "saleshub" : key);
 

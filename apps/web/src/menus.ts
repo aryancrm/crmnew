@@ -957,6 +957,9 @@ const CUSTOMER_PATHS = [
   "/headquarters",
   "/huddle",
 ];
+/** Field's pages (PLAN 50, 14 Dec 2026): the day, the visits, the tour plan, expenses, samples and
+ *  the evening huddle, for whoever opens Field (a field MedRep, a lead or head with field people). */
+const FIELD_PATHS = ["/field", "/visits", "/me/samples", "/huddle"];
 /** The PAP section: the cases and the guarantee letters' money. */
 const PAP_PATHS = ["/pap", "/finance/gl"];
 /** A lead's team attendance and leave: their approvals sit in the portal (PLAN 47, step 5). */
@@ -968,16 +971,18 @@ const underAny = (to: string, paths: string[]) => {
   return paths.some((one) => path === one || path.startsWith(`${one}/`));
 };
 
-export type SellerSection = "sell" | "customers" | "pap";
+export type SellerSection = "sell" | "customers" | "pap" | "field";
 /** Where a seller's page sits: Sell, Customers or PAP in Sales Hub, or the portal; Home and the
  *  messages where they always were. */
-export function sellerSectionOf(me: Pick<Me, "channel" | "features">, to: string): SellerSection | "portal" | "all" {
+export function sellerSectionOf(me: Pick<Me, "channel" | "features" | "field">, to: string): SellerSection | "portal" | "all" {
   const path = pathOf(to);
   if (path === APP_HOME || path === "/messages") return "all";
   if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
   // PAP's people work the cases in their own section; any other seller follows their patients with
   // PAP from Sell (read only, the order form's "Hand to PAP").
   if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "sell";
+  // Who opens Field works the field there (PLAN 50); everyone else keeps those pages in the CRM.
+  if (me.field && underAny(to, FIELD_PATHS)) return "field";
   if (underAny(to, CUSTOMER_PATHS)) return "customers";
   return "sell";
 }
@@ -1007,7 +1012,7 @@ function sellerPick(me: Me, wanted: (of: SellerSection | "portal" | "all") => bo
 export function salesHub(me: Me, space: Space): Space {
   const sell = sellerPick(me, (of) => of === "sell" || of === "all");
   const pap = sellerPick(me, (of) => of === "pap");
-  const rest = sellerPick(me, (of) => of !== "portal" && of !== "customers");
+  const rest = sellerPick(me, (of) => of !== "portal" && of !== "customers" && of !== "field");
   const groups: MenuGroup[] = [];
   space.groups.forEach((group, at) => {
     if (at === 0 && !group.title && !group.divider) {
@@ -1058,6 +1063,41 @@ export function crmApp(me: Me, space: Space): Space {
     tone: "bg-emerald-600 text-white",
     groups: groups.filter((group) => group.items.length > 0),
     tabs,
+    cta: space.cta2 && !me.field ? { to: space.cta2.to, label: space.cta2.label, short: "Visit" } : undefined,
+    cta2: undefined,
+  };
+}
+
+/** Field (PLAN 50, 14 Dec 2026), an app of its own for the field: its Dashboard (the field's four
+ *  KPIs), the day, the tour plan, visits, expenses and samples; for a lead or head, the team's
+ *  field work (Team today, approvals, reports, People today). A field MedRep's customers are here
+ *  too (they open no CRM); a lead's stay in the CRM. Its own action is the visit. */
+export function fieldAppOf(me: Me, space: Space): Space {
+  const dashboard: MenuItem = { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
+  const rep = me.role === "medrep";
+  const own = sellerPick(me, (of) => of === "field" || (rep && of === "customers"));
+  const messages = sellerPick(me, (of) => of === "all");
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: [dashboard, ...group.items.flatMap(own)] });
+      return;
+    }
+    groups.push({
+      ...group,
+      ...(group.title === "Team" ? { title: "My team" } : {}),
+      items: group.items.flatMap(own).concat(group.items.flatMap(messages).filter((item) => pathOf(item.to) !== APP_HOME)),
+    });
+  });
+  const tabs = [dashboard, ...(space.tabs ?? []).flatMap(own)].slice(0, 5);
+  return {
+    ...space,
+    key: "field",
+    label: "Field",
+    icon: MapPin,
+    tone: "bg-sky-600 text-white",
+    groups: groups.filter((group) => group.items.length > 0),
+    tabs,
     cta: space.cta2 ? { to: space.cta2.to, label: space.cta2.label, short: "Visit" } : undefined,
     cta2: undefined,
   };
@@ -1084,10 +1124,14 @@ export function sellerSpaceAt(me: Me, pathname: string): Space {
   const desk = withMarketing(me, deskFor(me));
   const hub = salesHub(me, desk);
   const crm = crmApp(me, desk);
-  const [now, other] = me.workspace === "crm" ? [crm, hub] : [hub, crm];
+  const field = me.field ? fieldAppOf(me, desk) : undefined;
+  // A field MedRep's plain sign-in (no app named) opens Field, their own app (PLAN 50).
+  const inField = field && (me.workspace === "field" || (!me.workspace && me.role === "medrep"));
+  const now = me.workspace === "crm" ? crm : inField ? field : hub;
   if (listsPage(now, pathname)) return now;
-  if (listsPage(other, pathname)) return other;
-  return now;
+  // A field MedRep opens no CRM: a page of the CRM's shows Field's menu (PLAN 50).
+  const order = me.role === "medrep" && field ? [field, hub, crm] : [hub, crm, ...(field ? [field] : [])];
+  return order.find((one) => one !== now && listsPage(one, pathname)) ?? now;
 }
 
 /** What a seller only looks things up in. */
@@ -2502,7 +2546,11 @@ const BOOKS_ROLES: Role[] = ["finance", "ceo", "admin", "inventory", "management
 
 /** An app's own logo where a menu draws an icon (4 Dec 2026: the Workspace links show each app's
  *  official logo, as the portal's cards do). */
-const LOGO_ICONS = new Map<string, LucideIcon>();
+// The CRM and Field have no drawn logo yet: an icon of their own.
+const LOGO_ICONS = new Map<string, LucideIcon>([
+  ["crm", Users],
+  ["field", MapPin],
+]);
 function logoIcon(key: string): LucideIcon {
   const known = LOGO_ICONS.get(key);
   if (known) return known;
@@ -2532,9 +2580,16 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const here = workspaceOf(me).key;
   const roleApps = me.roleApps ?? [];
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
-  // A seller's own apps are Sales Hub and the CRM (PLAN 49): each opens this sign-in there, the one
-  // open now goes home.
-  const ownKeys = SELLER_ROLES.includes(seatRole) ? ["saleshub", "crm"] : [own.key];
+  // A seller's own apps are Sales Hub and the CRM (PLAN 49), and Field for whoever works the field
+  // or leads field people (PLAN 50): a field MedRep's are Field and Sales Hub (their customers are
+  // in Field). Each opens this sign-in there, the one open now goes home.
+  const ownKeys = !SELLER_ROLES.includes(seatRole)
+    ? [own.key]
+    : me.field
+      ? seatRole === "medrep"
+        ? ["field", "saleshub"]
+        : ["saleshub", "crm", "field"]
+      : ["saleshub", "crm"];
   const given = [...new Set(me.apps ?? [])].filter((key) => !ownKeys.includes(key) && (key !== "books" || roleApps.includes(key)));
   const owned = SELLER_ROLES.includes(seatRole)
     ? ownKeys.flatMap((key) => {

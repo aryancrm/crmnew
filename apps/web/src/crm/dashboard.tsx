@@ -163,7 +163,7 @@ export function CrmDashboardPage() {
   );
 }
 
-function Stat({ icon: Icon, label, value, note, bar, to }: { icon: LucideIcon; label: string; value: string; note: string; bar?: number; to: string }) {
+export function Stat({ icon: Icon, label, value, note, bar, to }: { icon: LucideIcon; label: string; value: string; note: string; bar?: number; to: string }) {
   return (
     <Link to={to} className="rounded-xl border border-slate-200 bg-white px-4 py-3 transition-colors hover:border-slate-400">
       <div className="flex items-center gap-2 text-[12px] font-medium text-slate-500">
@@ -180,7 +180,7 @@ function Stat({ icon: Icon, label, value, note, bar, to }: { icon: LucideIcon; l
   );
 }
 
-function Card({ title, icon: Icon, link, className = "", children }: { title: string; icon: LucideIcon; link?: { to: string; label: string }; className?: string; children: ReactNode }) {
+export function Card({ title, icon: Icon, link, className = "", children }: { title: string; icon: LucideIcon; link?: { to: string; label: string }; className?: string; children: ReactNode }) {
   return (
     <section className={`rounded-xl border border-slate-200 bg-white p-4 ${className}`}>
       <header className="mb-3 flex items-center justify-between gap-3">
@@ -198,7 +198,7 @@ function Card({ title, icon: Icon, link, className = "", children }: { title: st
   );
 }
 
-function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-[13px] text-slate-500">{children}</p>;
 }
 

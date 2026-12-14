@@ -112,6 +112,8 @@ export type Me = {
   /** A MedRep's seat works from the office (by phone) or in the field (visits), never both
    *  (docs/PLAN.md 29). Null for anyone who isn't a MedRep. */
   works?: SeatWorks | null;
+  /** They open Field (PLAN 50): a field MedRep, or a lead or head with field people under them. */
+  field?: boolean;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
   /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):
@@ -10006,4 +10008,20 @@ export type CrmDashboard = {
   quotes: { id: number; code: string | null; status: string; customer: string; total: number; updatedOn: string }[];
   due: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
   coming: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+};
+
+/** Field's Dashboard (PLAN 50, 14 Dec 2026): one person's field KPIs this month, as the Field work
+ *  card reads them, the day's route, who on their list isn't seen yet, the samples in hand; for a
+ *  lead or head, each field person's four KPIs side by side. */
+export type FieldKpi = { key: string; label: string; value: number | null; unit: "count" | "%"; weight: number; points: number | null; note: string };
+export type FieldDashboard = {
+  month: string;
+  /** Their own card: absent for a lead with no field days of their own. */
+  mine: { kpis: FieldKpi[]; total: number; max: number } | null;
+  today: { day: string; planned: number; done: number; skipped: number; stops: { id: number; customerId: number; customer: string; status: "planned" | "done" | "skipped" }[] };
+  notSeen: { count: number; customers: { id: number; name: string; asks: number }[] };
+  samples: { pieces: number; medicines: number };
+  /** A lead's or head's field people (capped), each with the four KPIs. */
+  team: { id: number; name: string; total: number; max: number; calls: number | null; coverage: number | null; frequency: number | null; tour: number | null; area: number | null }[] | null;
+  teamMore: number;
 };

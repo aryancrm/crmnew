@@ -72,6 +72,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "say-where-a-doctor-works", code: "crm.where_doctor_works.update", label: "Say where a doctor works", module: "Customers & doctors", kind: "edit", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "set-the-next-refill", code: "crm.next_refill.update", label: "Set the next refill", module: "Customers & doctors", kind: "edit", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "review-a-new-customer", code: "crm.new_customer.review", label: "Review a new customer", module: "Customers & doctors", kind: "approve", roles: ["management"] },
+  { key: "open-field-s-dashboard", code: "field.dashboard.read", label: "Open Field's dashboard", module: "Field & calls", kind: "view", roles: ["manager", "medrep", "team_lead"] },
   { key: "log-a-call", code: "field.call.create", label: "Log a call", module: "Field & calls", kind: "create", roles: ["manager", "medrep", "online", "team_lead"] },
   { key: "open-a-conversation", code: "online.conversation.open", label: "Open a conversation", module: "Online desk", kind: "view", roles: ["online"] },
   { key: "open-a-points-account", code: "online.points_account.open", label: "Open a points account", module: "Online desk", kind: "view", roles: ["online"] },

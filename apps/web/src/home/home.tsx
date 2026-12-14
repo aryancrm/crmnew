@@ -27,6 +27,7 @@ import { FieldDayCard } from "../mr/home";
 import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
 import { CrmDashboardPage } from "../crm/dashboard";
+import { FieldDashboardPage } from "../field/dashboard";
 
 export function greeting(): string {
   const hour = Number(
@@ -55,6 +56,12 @@ export function Home() {
   if (me.role === "ceo") return <CeoHomePage />;
   // The CRM's Home is Today (PLAN 49): who needs the seller today.
   if (me.workspace === "crm" && ["medrep", "team_lead", "manager"].includes(me.role)) return <CrmDashboardPage />;
+  // Field's Home is its Dashboard (PLAN 50): the field's KPIs, the day's route.
+  if (
+    (me.workspace === "field" && ["medrep", "team_lead", "manager"].includes(me.role)) ||
+    (!me.workspace && me.role === "medrep" && me.field)
+  )
+    return <FieldDashboardPage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;
