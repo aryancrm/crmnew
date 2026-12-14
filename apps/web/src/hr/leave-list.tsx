@@ -16,7 +16,7 @@ import { manilaToday } from "../team/range";
 import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction, useOpenOnPress } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixLineRow } from "./corrections";
-import { daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
+import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
 import { EmptyState } from "../no-results";
 
 type View = "waiting" | "asked" | "approved" | "refused" | "cancelled" | "returned" | "revoked";
@@ -247,7 +247,7 @@ function Line({ line }: { line: LeaveLine }) {
             {named(line.person.id, line.person.name)}
           </Link>
           <span className="text-slate-700">{LEAVE_WORDS[line.kind]} leave</span>
-          <span className="text-slate-700">{spanWords(line.from, line.to)}</span>
+          <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
           <span
             className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}

@@ -20,9 +20,10 @@ export const LEAVE_WORDS: Record<LeaveKind, string> = {
   vl: "Vacation",
   sl: "Sick",
   lwop: "Without pay",
+  ml: "Maternity / Paternity",
   other: "Other",
 };
-const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", other: "Other" };
+const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", ml: "ML", other: "Other" };
 
 type Sort = "hours" | "late" | "absent" | "leave" | "name";
 type Row = AttendanceReport["people"][number];

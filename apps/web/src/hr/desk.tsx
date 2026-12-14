@@ -27,7 +27,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { count, dayLabel, PageHead, PageState, Panel, peso, Status, Tile } from "../ui";
 
-const LEAVE: Record<LeaveKind, string> = { vl: "Vacation leave", sl: "Sick leave", lwop: "Leave without pay", other: "Leave" };
+const LEAVE: Record<LeaveKind, string> = { vl: "Vacation leave", sl: "Sick leave", lwop: "Leave without pay", ml: "Maternity / Paternity", other: "Leave" };
 const PAY_STATUS = {
   running: ["Month running", "info"],
   ready: ["Ready to release", "warn"],

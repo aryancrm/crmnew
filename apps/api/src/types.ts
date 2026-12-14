@@ -4792,6 +4792,8 @@ export type AttendanceDay = {
   /** Leave HR recorded for this working day (a half day leaves the other half to work). */
   leave: LeaveKind | null;
   halfDay: boolean;
+  /** A leave day past the credits, without pay on a paid leave (14 Dec 2026). */
+  unpaidLeave?: boolean;
   /** An approved form: official business or work from home (the day counts as worked). */
   form: "ob" | "wfh" | null;
   /** Approved overtime that day (an overtime form), in minutes. */
@@ -4802,8 +4804,12 @@ export type AttendanceDay = {
   note: string | null;
 };
 
-/** Vacation, sick, without pay, other. */
-export type LeaveKind = "vl" | "sl" | "lwop" | "other";
+/** Vacation, sick, without pay, maternity / paternity (the HR Portal's kinds), other (HR's). */
+export type LeaveKind = "vl" | "sl" | "lwop" | "ml" | "other";
+
+/** One day of a leave (14 Dec 2026, as the HR Portal files them): whole or half, and whether it
+ *  goes without pay (days past the credits left, when the person agreed). */
+export type LeaveDay = { day: string; half: boolean; unpaid: boolean };
 
 export type LeaveRow = {
   id: number;
@@ -4812,6 +4818,8 @@ export type LeaveRow = {
   from: string;
   to: string;
   halfDay: boolean;
+  /** Its exact days. */
+  dates: LeaveDay[];
   /** Working days it takes (a half day is 0.5). */
   days: number;
   reason: string | null;
@@ -5578,7 +5586,10 @@ export type LeaveLine = {
   from: string;
   to: string;
   halfDay: boolean;
+  /** Its exact days, each whole or half; and the working days of them without pay. */
+  dates: LeaveDay[];
   days: number;
+  unpaidDays: number;
   reason: string | null;
   status: LeaveStatus;
   /** Who decides it while asked (null: HR). */
@@ -5663,8 +5674,21 @@ export type MyLeave = {
   secondApprover: string | null;
   /** HR's adjustments to this year's credits. */
   credits: LeaveCreditLine[];
-  /** The rules the ask form keeps (vacation notice, proof for sick leave, files). */
-  rules: { vlNoticeDays: number; earliestVl: string; slProofFromDays: number; filesMax: number };
+  /** Whom the request goes to first: their job title too (null for HR). */
+  approverTitle: string | null;
+  /** The rules the ask form keeps (vacation notice, proof for sick leave, files), and the days the
+   *  calendar offers: from `earliest` (a month back) to `latest` (six months ahead). */
+  rules: {
+    vlNoticeDays: number;
+    earliestVl: string;
+    slProofFromDays: number;
+    filesMax: number;
+    earliest: string;
+    latest: string;
+  };
+  /** For the calendar: the weekdays the person works (0 Sunday … 6 Saturday) and their holidays. */
+  workDays: number[];
+  holidays: { day: string; name: string }[];
   lines: LeaveLine[];
 };
 

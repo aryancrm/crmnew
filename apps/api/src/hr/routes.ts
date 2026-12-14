@@ -81,6 +81,7 @@ import {
   requestLeave,
   revokeLeave,
 } from "./leave";
+import { rangeDates } from "./leave-days";
 import { LEAVE_FILES_MAX } from "./leave-rules";
 import {
   addAdjustment,
@@ -182,7 +183,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       c,
       z.object({
         personId: z.number().int().positive(),
-        kind: z.enum(["vl", "sl", "lwop", "other"], { message: "Pick the kind of leave." }),
+        kind: z.enum(["vl", "sl", "lwop", "ml", "other"], { message: "Pick the kind of leave." }),
         from: day,
         to: day,
         halfDay: z.boolean().optional(),
@@ -219,10 +220,20 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         c.get("me"),
         {
           kind: text("kind") as LeaveKind,
-          from: text("from"),
-          to: text("to") || text("from"),
-          halfDay: text("halfDay") === "true",
+          // The days picked on the calendar: [{ day, half }], as JSON; or, as before, a first and a
+          // last day (every day between, a half day being one day).
+          dates: (() => {
+            if (!text("dates") && text("from"))
+              return rangeDates(text("from"), text("halfDay") === "true" ? text("from") : text("to") || text("from"), text("halfDay") === "true");
+            try {
+              const parsed = JSON.parse(text("dates") || "[]");
+              return Array.isArray(parsed) ? parsed : [];
+            } catch {
+              return [];
+            }
+          })(),
           reason: text("reason") || null,
+          acceptUnpaid: text("acceptUnpaid") === "true",
         },
         paper,
       ),

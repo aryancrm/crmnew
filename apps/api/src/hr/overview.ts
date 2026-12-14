@@ -9,6 +9,7 @@ import { type Database, rows } from "../db/index";
 import { allow } from "../http";
 import { todayManila } from "../inventory/rules";
 import type { Me, PeopleOverview } from "../types";
+import { leaveOnSql } from "./leave-days";
 import { HR_ROLES } from "./people";
 
 const STAFF = sql`p.active and p.role not in ('admin', 'ceo')`;
@@ -32,7 +33,7 @@ export async function peopleOverview(db: Database, me: Me): Promise<PeopleOvervi
     sql`select
         (select count(distinct a.person_id) from attendance a join person p on p.id = a.person_id where ${STAFF} and a.day = ${today}::date)::int as "in",
         (select count(distinct l.person_id) from person_leave l join person p on p.id = l.person_id
-          where ${STAFF} and l.status = 'approved' and ${today}::date between l.from_day and l.to_day)::int as "onLeave"`,
+          where ${STAFF} and l.status = 'approved' and ${leaveOnSql("l", sql`${today}::date`)})::int as "onLeave"`,
   );
   const [month] = await rows<PeopleOverview["month"]>(
     db,
