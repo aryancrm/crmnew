@@ -188,6 +188,14 @@ function plainName(name: string) {
     .trim();
 }
 /** What is left whose field goes by another name on the form. */
+// The line under a field left empty: what to do, in a few words.
+function needSay(name: string, paper: boolean) {
+  if (name.startsWith("proof of payment")) return "Add the proof, or pick why there is none yet.";
+  if (paper) return "Add a photo of it before placing the order.";
+  if (name === "customer") return "Pick a customer, or add a new one.";
+  if (name.startsWith("at least one medicine")) return "Add at least one medicine.";
+  return "Fill this in to place the order.";
+}
 const NEED_ALIAS: Record<string, string> = {
   "A patient's order type (Patient, Senior / PWD or Guarantee letter)": "Order type",
 };
@@ -1427,6 +1435,7 @@ export function OrderNew({
   const formRef = useRef<HTMLFormElement>(null);
   const [tried, setTried] = useState(false);
   const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [marked, setMarked] = useState(0);
   // Once tried, the marks follow what is typed: a field filled loses its red.
   useEffect(() => {
     if (tried) markMissing();
@@ -1664,10 +1673,13 @@ export function OrderNew({
     const form = formRef.current;
     if (!form) return null;
     form.querySelectorAll("[data-missing]").forEach((one) => one.removeAttribute("data-missing"));
+    form.querySelectorAll("[data-missing-say]").forEach((one) => one.removeAttribute("data-missing-say"));
     const named = Array.from(form.querySelectorAll<HTMLElement>("[data-need]"));
     const names = (one: HTMLElement) => (one.dataset.need ?? "").split("|").map(plainName).filter(Boolean);
     const left: string[] = [];
-    for (const item of missing) {
+    // The order type is asked once a customer is picked, so it isn't said before that.
+    const asked = missing.includes("Customer") ? missing.filter((item) => !NEED_ALIAS[item]) : missing;
+    for (const item of asked) {
       const want = plainName(NEED_ALIAS[item] ?? item);
       const found =
         named.find((one) => names(one).some((have) => have === want)) ??
@@ -1678,9 +1690,13 @@ export function OrderNew({
       }
       // A field's name: its whole field is marked (the label around it, or the group it heads).
       const box = found.tagName === "SPAN" ? (found.closest("label") ?? found.parentElement ?? found) : found;
-      box.setAttribute("data-missing", "");
+      const row = found.hasAttribute("data-need-row");
+      box.setAttribute("data-missing", needSay(want, row));
+      // A paper row's line goes under the paper's name, inside the row.
+      if (row && !want.startsWith("proof of payment")) found.firstElementChild?.setAttribute("data-missing-say", needSay(want, row));
     }
     setUnplaced((before) => (before.join("\n") === left.join("\n") ? before : left));
+    setMarked(form.querySelectorAll("[data-missing]").length);
     return form.querySelector<HTMLElement>("[data-missing]");
   }
   function showMissing() {
@@ -3496,6 +3512,7 @@ export function OrderNew({
                 <div
                   key={paper.kind}
                   data-need={paper.label}
+                  data-need-row=""
                   className="flex min-h-13 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 last:border-b-0"
                 >
                   <div className="min-w-0 flex-1">
@@ -3678,12 +3695,25 @@ export function OrderNew({
           {action.problem.message}
         </div>
       )}
-      {/* Only what has no field to mark (a rule, or a field not on the screen) is said in words. */}
-      {(tried ? unplaced : missing.filter((item) => item.startsWith("Rule: "))).length > 0 && (
-        <div role="alert" className="text-[13px] text-bad">
-          {(tried ? unplaced : missing.filter((item) => item.startsWith("Rule: "))).join(" · ")}
-        </div>
-      )}
+      {/* Once placing was tried: how many fields are marked, and only what has no field to mark (a
+          rule, or a field not on the screen) is named. */}
+      {(() => {
+        const named = tried ? unplaced : missing.filter((item) => item.startsWith("Rule: "));
+        const count = tried && missing.length ? marked : 0;
+        if (!count && !named.length) return null;
+        return (
+          <div role="alert" className="rounded-lg border border-bad/30 bg-bad-tint px-3 py-2 text-[13px] text-bad">
+            {count > 0 && (
+              <div className="font-medium">
+                {count === 1
+                  ? "1 field still needs filling. It's marked in red above."
+                  : `${count} fields still need filling. They're marked in red above.`}
+              </div>
+            )}
+            {named.length > 0 && <div>{named.map((item) => item.replace(/^Rule: /, "")).join(" · ")}</div>}
+          </div>
+        );
+      })()}
       {missing.length === 0 && (
         !management && (
           <div className="flex items-center gap-2 text-[13px] text-good">
@@ -4217,7 +4247,7 @@ function CustomerFill(props: {
           {files.map((one) => {
             const file = props.papers[one.key as FillPaper];
             return (
-              <li key={one.key} data-need={one.label} className="flex items-center justify-between gap-3 py-2 text-[13px]">
+              <li key={one.key} data-need={one.label} data-need-row="" className="flex items-center justify-between gap-3 py-2 text-[13px]">
                 <span className="text-slate-900">
                   {one.label}
                   {file && <span className="text-slate-500"> · {file.name}</span>}
