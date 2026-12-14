@@ -88,6 +88,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     rows<{
       id: number;
       code: string;
+      sku: string | null;
       name: string;
       strength: string | null;
       pack: string | null;
@@ -97,7 +98,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       reorder: number;
     }>(
       db,
-      sql`select m.id::int as id, m.code, m.name, m.strength, m.pack, m.unit, m.pack_size::int as "packSize", m.rx, ${levelSql} as reorder
+      sql`select m.id::int as id, m.code, m.sku, m.name, m.strength, m.pack, m.unit, m.pack_size::int as "packSize", m.rx, ${levelSql} as reorder
           from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{
@@ -173,6 +174,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     return {
       id: medicine.id,
       code: medicine.code,
+      sku: medicine.sku,
       name: medicine.name,
       strength: medicine.strength,
       pack: medicine.pack,

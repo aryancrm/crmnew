@@ -452,7 +452,7 @@ function MedicineHead({
               {line.medicine}
             </Link>
             <span className="ml-2 text-xs text-ink-2">
-              {[line.sku, line.code].filter(Boolean).join(" · ")}
+              {line.sku ?? line.code}
             </span>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-ink-2">

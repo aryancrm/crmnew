@@ -166,6 +166,9 @@ export type StockNews = {
 export type MedicineRow = {
   id: number;
   code: string;
+  /** The code the company knows it by (GM-…); every page shows this one, the system code only
+   *  when there is none (14 Dec: one medicine read GM-4524 on one page, MED-00006 on the next). */
+  sku: string | null;
   name: string;
   strength: string | null;
   pack: string | null;

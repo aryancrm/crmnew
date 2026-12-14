@@ -76,7 +76,7 @@ export function Inventory() {
       if (show === "expiring" && !row.expiringSoon) return false;
       if (show === "expired" && row.expired === 0) return false;
       if (place && !(row.stock[place] ?? 0) && !(row.expiredAt?.[place] ?? 0)) return false;
-      const text = `${row.name} ${row.strength ?? ""} ${row.code}`.toLowerCase();
+      const text = `${row.name} ${row.strength ?? ""} ${row.sku ?? ""} ${row.code}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [data, search, show, place]);
@@ -235,7 +235,7 @@ export function Inventory() {
                     {medicineLabel(row.name, row.strength)}
                   </Link>
                   <div className="text-xs text-ink-2">
-                    {row.code}
+                    {row.sku ?? row.code}
                     {row.pack ? ` · ${row.pack}` : ""}
                   </div>
                 </td>
