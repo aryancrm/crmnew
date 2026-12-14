@@ -87,6 +87,8 @@ export function MrClientsPage() {
   const navigate = useNavigate();
   const here = useLocation();
   const mr = useMrMe();
+  // Read before any early return below: React needs the same hooks in the same order every time.
+  const me = useMe().data;
   const unit = useTeamUnit();
   // Whose customer, after their HQ (Aryan's phase 5, PLAN 269).
   const { named } = useHqNames();
@@ -119,7 +121,6 @@ export function MrClientsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the list" />;
   const member = mr.data?.access === "mr" || mr.data?.access === "lead";
-  const me = useMe().data;
   return (
     <div className={`mx-auto flex max-w-screen-2xl flex-col gap-3 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <MrHead
