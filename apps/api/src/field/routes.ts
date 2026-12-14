@@ -92,6 +92,8 @@ export function fieldRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
         customerId: z.number().int().positive("Pick whom you visit."),
         day,
         objective: words(300),
+        // A lead planning for one of their people (PLAN 50).
+        personId: z.number().int().positive().nullish(),
       }),
     );
     return c.json(await planVisit(db, c.get("me"), input));

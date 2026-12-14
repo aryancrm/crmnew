@@ -5,6 +5,7 @@ import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
 import type { Me } from "../types";
 import { fieldDashboard } from "./dashboard";
+import { planVisit } from "./visits";
 
 let db: Database;
 let ryan: Me;
@@ -64,6 +65,20 @@ describe("Field's dashboard (PLAN 50)", () => {
     expect(boss.bossField).toBe(true);
     const dash = await fieldDashboard(db, { id: boss.id, role: boss.role } as Me);
     expect(dash.team?.some((one) => one.id === ryan.id)).toBe(true);
+    // The lead puts a place on Ryan's list: Ryan sees it to visit, with who planned it.
+    const [doc] = await rows<{ id: number }>(
+      db,
+      sql`insert into customer (name, kind, city, added_by, pin) values ('Dr. Lead Pick', 'doctor', 'Pasig', ${ryan.id}, '14.5764,121.0851') returning id::int as id`,
+    );
+    const tomorrow = (await rows<{ day: string }>(db, sql`select ((now() at time zone 'Asia/Manila')::date + 1)::text as day`))[0]?.day as string;
+    await planVisit(db, { id: boss.id, role: boss.role } as Me, { customerId: doc?.id as number, day: tomorrow, personId: ryan.id });
+    const his = await fieldDashboard(db, ryan);
+    const added = his.toVisit.find((one) => one.customerId === doc?.id);
+    expect(added?.personId).toBe(ryan.id);
+    expect(added?.plannedBy).toBeTruthy();
+    expect(added?.pin).toBe("14.5764,121.0851");
+    // Ryan can't plan for his lead.
+    await expect(planVisit(db, ryan, { customerId: doc?.id as number, day: tomorrow, personId: boss.id })).rejects.toThrow();
     const [finance] = await rows<{ ok: boolean }>(db, sql`select in_field_team(id) as ok from person where role = 'finance' limit 1`);
     expect(finance?.ok ?? false).toBe(false);
   });

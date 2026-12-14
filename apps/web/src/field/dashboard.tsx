@@ -9,7 +9,9 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Card, Empty, Stat } from "../crm/dashboard";
 import { greeting, todayWords } from "../home/home";
+import { useMe } from "../auth";
 import { PageHead } from "../ui";
+import { PlacesToVisit } from "./places-to-visit";
 
 const FOUR = ["calls", "coverage", "tour", "area"] as const;
 const ICON = { calls: CalendarCheck, coverage: Users, tour: Route, area: Target } as const;
@@ -23,6 +25,7 @@ const cell = (value: number | null, unit: "%" | "count") => (value === null ? "â
 export function FieldDashboardPage() {
   const dash = useQuery({ queryKey: ["field", "dashboard"], queryFn: () => api<FieldDashboard>("/api/field/dashboard") });
   const d = dash.data;
+  const me = useMe().data;
   const kpi = (key: string) => d?.mine?.kpis.find((one) => one.key === key);
   const frequency = kpi("frequency");
 
@@ -105,6 +108,8 @@ export function FieldDashboardPage() {
           </Card>
         </div>
       </div>
+
+      {d && me && <PlacesToVisit data={d} me={{ id: me.id, name: me.name }} />}
 
       <Card title="Not seen yet this month" icon={UserX} link={{ to: "/field/plan", label: "Tour plan" }}>
         {!d ? (

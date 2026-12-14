@@ -20,6 +20,7 @@ const TEAM_VIEW: Partial<Record<Me["role"], true>> = { team_lead: true, manager:
 const TEAM_SHOWN = 40;
 const STOPS_SHOWN = 12;
 const NOT_SEEN_SHOWN = 8;
+const TO_VISIT_SHOWN = 60;
 
 async function cardFor(db: Database, personId: number, month: string, upTo: string) {
   const measured = await fieldKpis(db, personId, month, upTo);
@@ -52,9 +53,9 @@ export async function fieldDashboard(db: Database, me: Me): Promise<FieldDashboa
       where v.person_id = ${me.id} and v.day = ${today}::date
       order by (v.status = 'planned') desc, v.id limit ${STOPS_SHOWN + 40}`,
   );
-  const notSeen = await rows<{ id: number; name: string; asks: number; total: number }>(
+  const notSeen = await rows<{ id: number; name: string; asks: number; pin: string | null; total: number }>(
     db,
-    sql`select a.id::int, c.name, a.asks::int, count(*) over ()::int as total
+    sql`select a.id::int, c.name, a.asks::int, c.pin, count(*) over ()::int as total
       from ${askedToSee(sql`${me.id}`, first, today)} a join customer c on c.id = a.id
       where a.seen = 0 order by a.asks desc, c.name limit ${NOT_SEEN_SHOWN}`,
   );
@@ -93,6 +94,20 @@ export async function fieldDashboard(db: Database, me: Me): Promise<FieldDashboa
     }
   }
 
+  // The places to visit: the planned visits two weeks ahead, theirs and (a lead's) their field
+  // people's; capped, each at its customer's pin.
+  const whose = lead && teamRows?.length ? [me.id, ...teamRows.map((one) => one.id)] : [me.id];
+  const toVisit = await rows<FieldDashboard["toVisit"][number]>(
+    db,
+    sql`select v.id::int, to_char(v.day, 'YYYY-MM-DD') as day, c.id::int as "customerId", c.name as customer, c.city, c.pin,
+        p.id::int as "personId", p.name as person, case when v.made_by <> v.person_id then m.name end as "plannedBy"
+      from visit v join customer c on c.id = v.customer_id join person p on p.id = v.person_id
+        left join person m on m.id = v.made_by
+      where v.person_id in (${sql.join(whose.map((id) => sql`${id}`), sql`, `)}) and v.status = 'planned'
+        and v.day between ${today}::date and ${today}::date + 13
+      order by v.day, p.name, c.name limit ${TO_VISIT_SHOWN}`,
+  );
+
   const shown = stops.slice(0, STOPS_SHOWN);
   return {
     month,
@@ -106,6 +121,7 @@ export async function fieldDashboard(db: Database, me: Me): Promise<FieldDashboa
     },
     notSeen: { count: notSeen[0]?.total ?? 0, customers: notSeen.map(({ total: _total, ...one }) => one) },
     samples: samples ?? { pieces: 0, medicines: 0 },
+    toVisit,
     team: teamRows,
     teamMore,
   };

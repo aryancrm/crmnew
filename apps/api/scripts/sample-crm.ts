@@ -314,6 +314,25 @@ async function fill(one: Running) {
       db,
       sql`select count(*)::int as n from visit where person_id = ${seller.id} and day >= date_trunc('month', (now() at time zone 'Asia/Manila'))::date`,
     );
+    // Pins and the next days' places to visit (14 Dec): added once, even where the month was filled.
+    const pinless = await rows<{ id: number }>(
+      db,
+      sql`select id::int as id from customer where added_by = ${seller.id} and active and merged_into is null and kind <> 'patient' order by id limit 8`,
+    );
+    const SPOTS = ["14.5547,121.0244", "14.5869,121.0614", "14.6091,121.0223", "14.5352,121.0002", "14.6507,121.0494", "14.5764,121.0851", "14.5995,120.9842", "14.5176,121.0509"];
+    for (const [at, one] of pinless.entries())
+      await db.execute(sql`update customer set pin = ${SPOTS[at % SPOTS.length]} where id = ${one.id} and pin is null`);
+    const [ahead] = await rows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from visit where person_id = ${seller.id} and status = 'planned' and day > (now() at time zone 'Asia/Manila')::date`,
+    );
+    if (!ahead?.n)
+      for (const [at, one] of pinless.slice(0, 5).entries())
+        await db.execute(
+          sql`insert into visit (person_id, customer_id, day, status, made_by)
+            values (${seller.id}, ${one.id}, (now() at time zone 'Asia/Manila')::date + ${1 + Math.floor(at / 2)}::int, 'planned', ${seller.id})
+            on conflict do nothing`,
+        );
     if (had?.n) {
       console.log(`  ${seller.email}: field work already filled`);
       continue;

@@ -5523,7 +5523,7 @@ export type FieldForm = {
   medicines: { id: number; name: string; strength: string | null }[];
 };
 
-export type VisitPlanInput = { customerId: number; day: string; objective?: string | null };
+export type VisitPlanInput = { customerId: number; day: string; objective?: string | null; personId?: number | null };
 export type VisitReportInput = {
   objective?: string | null;
   detailed: { medicineId: number; reaction: VisitReaction }[];
@@ -10019,7 +10019,10 @@ export type FieldDashboard = {
   /** Their own card: absent for a lead with no field days of their own. */
   mine: { kpis: FieldKpi[]; total: number; max: number } | null;
   today: { day: string; planned: number; done: number; skipped: number; stops: { id: number; customerId: number; customer: string; status: "planned" | "done" | "skipped" }[] };
-  notSeen: { count: number; customers: { id: number; name: string; asks: number }[] };
+  notSeen: { count: number; customers: { id: number; name: string; asks: number; pin: string | null }[] };
+  /** The places to visit (PLAN 50, 14 Dec): the planned visits from today, two weeks ahead, theirs
+   *  (a lead's: their field people's too), at the customers' pins; who planned it when not them. */
+  toVisit: { id: number; day: string; customerId: number; customer: string; city: string | null; pin: string | null; personId: number; person: string; plannedBy: string | null }[];
   samples: { pieces: number; medicines: number };
   /** A lead's or head's field people (capped), each with the four KPIs. */
   team: { id: number; name: string; total: number; max: number; calls: number | null; coverage: number | null; frequency: number | null; tour: number | null; area: number | null }[] | null;
