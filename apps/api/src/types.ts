@@ -9944,3 +9944,55 @@ export type TimelineItem = {
 };
 
 export type Timeline = { items: TimelineItem[]; next: string | null };
+
+/** The CRM's Today (PLAN 49): who needs this seller today, beside the customers who stopped ordering. */
+export type CrmToday = {
+  today: string;
+  followUps: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+  callsBack: { count: number; rows: { id: number; dueOn: string; note: string | null; customerId: number; customer: string; phone: string | null }[] };
+  quotations: { count: number; rows: { id: number; code: string | null; sentOn: string; customerId: number; customer: string }[] };
+};
+
+/** The CRM's clean-up (PLAN 49): customers that look like one, side by side. */
+export type CleanUp = {
+  canMerge: boolean;
+  canHand: boolean;
+  groups: {
+    key: string;
+    /** Why they look like one: the same phone, or the same name, Customer Type and town. */
+    why: "phone" | "name";
+    customers: { id: number; name: string; kind: string; city: string | null; phone: string | null; addedOn: string; orders: number }[];
+  }[];
+};
+
+/** The CRM's deals (PLAN 49): big sales through their stages to won or lost. Money in centavos. */
+export type DealStatus = "open" | "won" | "lost";
+export type Deal = {
+  id: number;
+  title: string;
+  customerId: number;
+  customer: string;
+  ownerId: number;
+  owner: string;
+  amount: number;
+  expectedOn: string | null;
+  stageId: number;
+  status: DealStatus;
+  lostReason: string | null;
+  orderId: number | null;
+  orderCode: string | null;
+  note: string | null;
+  closedOn: string | null;
+  updatedOn: string;
+  /** Its expected day has passed and it is still open. */
+  late: boolean;
+};
+export type DealBoard = {
+  canSetTargets: boolean;
+  stages: { id: number; name: string; chance: number; count: number; amount: number; deals: Deal[] }[];
+  /** Won and lost this month, newest first (a few). */
+  closed: Deal[];
+  totals: { open: number; weighted: number; wonThisMonth: number; target: number | null; month: string };
+  /** The sellers whose deals are shown, for the owner box and the targets. */
+  people: { id: number; name: string; target: number | null; won: number }[];
+};

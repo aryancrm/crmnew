@@ -132,6 +132,16 @@ export const lookingOnly = (me: Me): boolean => Boolean(me.viewedBy) && !me.acti
  *  Changing still asks for the Admin's own password first. */
 export const privateShut = (me: Me): boolean => lookingOnly(me) && me.viewedBy?.role !== "admin";
 
+/** Whether allow() would let the person do it (for a page's "can" flags), without refusing. */
+export function allowedTo(me: Me, code: readonly Role[], what: string): boolean {
+  try {
+    allow(me, code, what);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Refuses unless the person has one of the roles; says who can. */
 /** `scoped`: the caller filters what it returns by the person's scope (access/scope.ts), so a role
  *  given over part of the company counts here too; elsewhere only roles over the whole company do. */

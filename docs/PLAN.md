@@ -3819,6 +3819,40 @@ indexes and come a page at a time. The attention counts are worked out once a ni
 is placed), not on every page open. Merging and bulk changes run as one transaction each, and are
 capped per press.
 
+**Built (14 Dec 2026, all five steps, on this computer only).**
+1. **The CRM app:** on the sign-in list and the app switcher beside Sales Hub. Sales Hub keeps the
+   selling; the CRM's menu has Today first, the customers' pages, Deals, Clean-up and My team. A page
+   opens in the app whose menu lists it (`sellerSpaceAt`, menus.ts).
+2. **Timeline** (`customers/timeline.ts`): orders' events, payments, quotations, calls, visits, samples
+   given, follow-ups and papers in one feed on the customer's and the doctor's page, 30 at a time
+   ("Show older"), with chips to show one kind.
+3. **Today** (`crm/today.ts`, the CRM's home for a seller): four counts, then Win them back (Due now,
+   Late, At risk, Lost: the "customers to call" list, each with Call and "Log the call"), the
+   follow-ups due, the calls promised back and the quotations sent 3+ days ago with no answer. *Changed
+   from the plan:* the counts are read when the page opens (each from the seller's own rows by their
+   indexes, a few rows shown), not once a night; this stays quick and is always current.
+4. **Clean-up** (`crm/cleanup.ts`, `/crm/clean-up`):
+   - *Look like one:* up to 30 sets of customers with the same phone, or the same name, Customer Type
+     and town. A head, Management or the Admin picks the one kept and merges: everything pointing at
+     the others moves to it (each table found from the database itself, so a new table moves too), the
+     others are switched off and point at it (`customer.merged_into`), and each merge is written as a
+     move (`customer_move`, why 'merge'). At most 5 at a time; nothing is deleted.
+   - *Hand over:* leads, heads, Management and the Admin tick up to 200 customers and pick the HQ; each
+     move is written down (why 'hand').
+   - *Saved lists:* on every customer list, "Save these filters" keeps the list's filters by name on the
+     person's own device (12 at most), opened in one press. No load on the server.
+   - *Not built:* sharing one customer with another seller (we have no shared-customer rule yet; a
+     customer is seen by its area's sellers and the office seller of its latest order already).
+5. **Deals** (`crm/deals.ts`, `/crm/deals`, migration 0216): a board with one column per stage (New,
+   Talking, Proposal sent, Agreeing terms, each with its chance), each column's count and amount, its
+   first 50 deals; a deal past its expected day shows "Was due" in red. A deal is added for a customer
+   the seller sees, moved along, then marked Won or Lost (with why); a closed deal can be opened again.
+   Four figures on top: open deals, likely to come in (each amount × its stage's chance), won this
+   month and the month's target. Leads, heads, Management and the Admin set each seller's target a
+   month. A seller sees their own deals, a lead or head their team's, Management everyone's.
+   *Still to do:* the Admin's page to rename the stages and their chances (the four are set in the
+   database for now); linking the winning order from the board (the server takes it already).
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5848,3 +5882,9 @@ capped per press.
 - 14 Dec (460), the developer ("this too"): the order form's next refill box is tidied. Its title is "Next refill (optional)" with the question under it. The 15, 30, 60 and 90 days sit as one joined set of buttons, with "Or on a day" beside it at the same height and Clear at its corner. The Note has its own label and is the same size as the other fields. No server cost.
 - 14 Dec (461), the developer ("the GL and the sources are redundant, put it in the Sources, one setup"): the "Guarantee letter: an agency pays for it" tick and the Programme tiles are gone. For a patient in a PAP Division, the Source list starts with a group "Guarantee letter: an agency pays" (PCSO, IAPF, DSWD, Office of the President). Picking one makes it a guarantee letter's order: its programme and agency follow the Source, and the letter's details open right under the Source. Patient or Senior / PWD stays picked as before. Picking any other source makes it a plain order again. The agency is still asked only for IAPF, which names none. No server change.
 - 14 Dec (462), the developer: plan for **the CRM as its own app again** (49), beside Sales Hub. Sales Hub keeps the selling; the CRM takes customers, doctors, hospitals, prospects and accounts, leads, calls and refills, visits and the field. Four parts from ovio fill it: Attention and win-back (its home), one timeline per customer, a Deals pipeline, and clean-up tools (merge duplicates, hand over or share a customer, saved filters, bulk changes). Plan only; built in five steps.
+- 14 Dec (463), the developer: **the CRM is its own app** (49, step 1) beside Sales Hub, with Today first in its menu; Sales Hub keeps the selling.
+- 14 Dec (464), the developer: **one timeline per customer** (49, step 2) on the customer's and the doctor's page: orders, payments, quotations, calls, visits, samples, follow-ups and papers, 30 at a time.
+- 14 Dec (465), the developer: **the CRM's Today** (49, step 3), a seller's home in the CRM: customers who stopped ordering (win them back, with the call logged there), follow-ups due, calls promised back, quotations with no answer.
+- 14 Dec (466), the developer: **Clean-up** (49, step 4): customers that look like one, merged into the one kept (nothing deleted); customers handed to another HQ in bulk, each move written down; saved list filters on the device. Sharing a customer is not built.
+- 14 Dec (467), the developer: **Deals** (49, step 5): a board by stage to won or lost, with each seller's target a month. The Admin's page for the stages is still to come.
+- 14 Dec (468), the developer: **Proof of payment sits under Payment terms**, asked only when the terms pay before delivery (advance, cash, due on receipt, a down payment). Cash on delivery and credit terms ask for no proof; the order goes "on payment terms" by itself. It is no longer in Documents.

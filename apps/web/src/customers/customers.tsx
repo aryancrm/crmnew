@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Building2, Landmark, MapPin, Plus, Search, Stethoscope, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { SavedLists } from "./saved-lists";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { allItems, headsMenuName, spaceFor } from "../menus";
@@ -222,6 +223,8 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
           )}
         </div>
       </section>
+
+      {me && <SavedLists personId={me.id} />}
 
       {/* The kind's customers at a glance (not narrowed by the search). */}
       {!mine && (
