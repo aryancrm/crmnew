@@ -97,7 +97,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["admin", "jane", "sarla", "naresh", "fiona"]) {
+  for (const name of ["admin", "jane", "sarla", "naresh", "fiona", "irene"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -457,10 +457,10 @@ describe("a website order", () => {
     const medicineId = medicine?.id as number;
     // The Website list: ₱1,500 a piece (the patient's is ₱1,400). Set with the other prices.
     expect(
-      (await post("sarla", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: 150000 } })).status,
+      (await post("irene", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: 150000 } })).status,
     ).toBe(200);
     // A Buy 1 Take 1 for patients runs: a website's order doesn't take it.
-    const patients = await post("sarla", `/api/inventory/medicines/${medicineId}/offers`, {
+    const patients = await post("irene", `/api/inventory/medicines/${medicineId}/offers`, {
       buyerKind: "patient",
       buy: 1,
       take: 1,
@@ -500,7 +500,7 @@ describe("a website order", () => {
       expect(detail.paperList.find((paper) => paper.kind === "valid_id")?.needed).toBe(false);
 
       // An offer made for website orders: the next website order takes it, and the website is told.
-      const forWebsite = await post("sarla", `/api/inventory/medicines/${medicineId}/offers`, {
+      const forWebsite = await post("irene", `/api/inventory/medicines/${medicineId}/offers`, {
         buyerKind: "website",
         buy: 1,
         take: 1,
@@ -529,7 +529,7 @@ describe("a website order", () => {
         patientPrice: null,
         offer: { name: "Website Christmas offer", buy: 1, take: 1 },
       });
-      expect((await post("sarla", `/api/inventory/offers/${websiteOffer}/end`)).status).toBe(200);
+      expect((await post("irene", `/api/inventory/offers/${websiteOffer}/end`)).status).toBe(200);
 
       // A senior citizen's website order keeps to the patient's price (the law's discount is
       // worked out from it) and still needs the ID; only a plain order reads the Website list.
@@ -540,8 +540,8 @@ describe("a website order", () => {
       expect(senior.quote.lines).toEqual([expect.objectContaining({ listPrice: 140000 })]);
       expect(senior.step.value).toBe("papers");
     } finally {
-      await post("sarla", `/api/inventory/offers/${patientsOffer}/end`);
-      await post("sarla", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: null } });
+      await post("irene", `/api/inventory/offers/${patientsOffer}/end`);
+      await post("irene", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: null } });
     }
   });
 });
@@ -648,7 +648,7 @@ describe("the stock link (the old CRM's catalogue push)", () => {
     expect(inSync.rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({ sync: "sent" });
     watchCatalog(db);
     const before = posted.length;
-    const priced = await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: 123400 } });
+    const priced = await post("irene", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: 123400 } });
     expect(priced.status).toBe(200);
     expect((await board()).rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({
       sync: "waiting",
@@ -663,7 +663,7 @@ describe("the stock link (the old CRM's catalogue push)", () => {
     // Only those who look after the stock, the prices or the websites read it.
     const seller = await app.request("/api/inventory/website", { headers: { cookie: cookies.jane as string } });
     expect(seller.status).toBe(403);
-    await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: null } });
+    await post("irene", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: null } });
   }, 20000);
 });
 

@@ -55,7 +55,7 @@ beforeAll(async () => {
   await seedFixture(db);
   expect(await seedPapRep(db, PASSWORD)).toBe(true);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["paula", "pia", "jane", "sarla", "fiona", "marco", "ryan", "naresh"]) {
+  for (const name of ["paula", "pia", "jane", "sarla", "fiona", "marco", "ryan", "naresh", "irene"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -319,13 +319,13 @@ describe("PAP cases", () => {
   it("PCSO gets three quotations, filled from each medicine's other vendors' prices; a sister company's on its own letterhead", async () => {
     // Whoever sets prices types the two other vendors' price for one piece, once (Aryan, 26 Nov, as the old CRM).
     expect((await post("ryan", `/api/inventory/medicines/${medicine.id}/canvass`, { 2: { vendor: "X", amount: 1 } })).status).toBe(403);
-    const priced = await post("sarla", `/api/inventory/medicines/${medicine.id}/canvass`, {
+    const priced = await post("irene", `/api/inventory/medicines/${medicine.id}/canvass`, {
       2: { vendor: "Getmeds Philippines Inc.", amount: medicine.price + 1500 },
       3: { vendor: "Rose Pharmacy", amount: medicine.price + 2500 },
     });
     expect(priced.status, await priced.clone().text()).toBe(200);
     const page = await read<{ canvass: { slot: number; vendor: string; amount: number }[]; priceChanges: { what: string }[] }>(
-      "sarla",
+      "irene",
       `/api/inventory/medicines/${medicine.id}`,
     );
     expect(page.canvass.map((one) => one.vendor)).toEqual(["Getmeds Philippines Inc.", "Rose Pharmacy"]);
@@ -345,7 +345,7 @@ describe("PAP cases", () => {
     expect(pdf.getPageCount()).toBe(3);
 
     // A medicine without the other vendors' prices: they are typed by hand.
-    await post("sarla", `/api/inventory/medicines/${medicine.id}/canvass`, { 3: null });
+    await post("irene", `/api/inventory/medicines/${medicine.id}/canvass`, { 3: null });
     expect((await lead("paula", id)).canvassAuto).toBeNull();
     expect(
       (await post("paula", `/api/leads/${id}/canvass`, { lines: [{ vendor: "MedExpress", amount: 900000 }, { vendor: "Rose Pharmacy", amount: 950000 }] })).status,

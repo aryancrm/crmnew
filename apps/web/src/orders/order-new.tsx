@@ -2638,7 +2638,7 @@ export function OrderNew({
                     {catalogue.data?.bundles.find((one) => one.id === line.bundleId)?.name ?? "Bundle"} · {peso(eachOf(line))}
                   </span>
                 ) : pricesOf(row).length === 0 ? (
-                  <span className="text-xs text-rose-700">No price set yet. Ask Management.</span>
+                  <span className="text-xs text-rose-700">No price set yet. Ask Inventory.</span>
                 ) : (
                   <select
                     aria-label={`Price of ${row.name}`}

@@ -167,6 +167,38 @@ export const DATA_STEPS: DataStep[] = [
       for (const one of off) say(`${one.name}: put under Inactive`);
     },
   },
+  {
+    // Prices, promos and offers are Inventory's, not Management's (Aryan, 14 Dec: "the Inventory
+    // person adds all the prices; Management has nothing to do with it"). Each company's own copy
+    // of who may do what (authz) is moved too: the code's change alone reaches only new companies.
+    name: "2026-12-14 prices-are-inventorys",
+    run: async (db, say) => {
+      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+      if (!ready?.ok) return;
+      const codes = ["inventory.prices.update", "inventory.promo.create", "inventory.offer.create", "inventory.promo.end", "inventory.offer.end"];
+      let moved = 0;
+      for (const code of codes) {
+        const [known] = await rows<{ ok: boolean }>(db, sql`select exists (select 1 from authz.permission where code = ${code}) as ok`);
+        if (!known?.ok) continue;
+        const off = await rows<{ x: number }>(
+          db,
+          sql`delete from authz.permission_set_item i using authz.permission_set s
+                where i.set_id = s.id and s.code = 'role:management' and i.permission = ${code} returning 1 as x`,
+        );
+        const on = await rows<{ x: number }>(
+          db,
+          sql`insert into authz.permission_set_item (set_id, permission)
+                select s.id, ${code} from authz.permission_set s where s.code = 'role:inventory'
+              on conflict do nothing returning 1 as x`,
+        );
+        moved += off.length + on.length;
+      }
+      if (moved) {
+        await db.execute(sql`update authz.state set version = version + 1`);
+        say("prices, promos and offers: Inventory's now, no longer Management's");
+      }
+    },
+  },
 ];
 
 /** Runs every step this database hasn't done; says what each did. */

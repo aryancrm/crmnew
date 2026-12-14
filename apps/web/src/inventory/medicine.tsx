@@ -102,7 +102,7 @@ function EditTabs({
       </div>
       {!can.price && (
         <div className="text-[12px] text-slate-500">
-          Prices, promos and offers are set by Management, the CEO or the Admin.
+          Prices, promos and offers are set by Inventory (or the CEO).
         </div>
       )}
     </div>

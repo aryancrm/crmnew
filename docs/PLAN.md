@@ -220,6 +220,17 @@ orders on which nothing was found. Aryan has not confirmed this yet.
   A save in the CRM sends what changed within seconds (the ten-minute pass stays as a net). The
   fourth view, **On the website**, lists each medicine as the website has it: price, stock it
   shows, up to date or going now, and which have no Website price yet.
+- **Prices are Inventory's** (Aryan, 14 Dec: "the Inventory person adds all the prices; Management
+  has nothing to do with it"): every buyer's price, the Website price, promos, offers and PCSO's
+  other vendors' prices are set by Inventory (and the CEO). Management still checks the price on
+  each order when it approves, and types a cold-chain box's price on the order. Finance's
+  separate Promos & bundles page is unchanged (Finance, Management, CEO).
+- **Buying, start to end**: Vendors → New vendor (name; terms such as Net 30) → on the vendor,
+  New purchase order (warehouse, medicine by name or SKU, pieces, price a piece) → Save and send →
+  on the order, Receive what came (pieces, batch, expiry) → Put on the shelf (stock and the
+  website go up) → Enter the vendor's bill (due date from the terms) → Finance records the
+  payment → the order shows Paid. A medicine typed short offers the close ones ("Is it one of
+  these?") before it becomes an item with no stock.
 - The Inventory person and Dispatch move stock between warehouses and count it, and post
   **stock news** (out, low, back) that MedReps see on Home and in the order form.
 
@@ -1836,7 +1847,7 @@ for each piece of work; every other screen only shows it.
 |---|---|---|---|
 | A new medicine, its details | Inventory | All medicines → Add medicine / the medicine → Edit → Details | the order form's list |
 | Its prices (patient, hospital, doctor, distributor, drugstore, bidding; piece and pack) | Management, CEO, Admin | the medicine → Edit → Prices | every new order's price |
-| A promo (one price for all, dated) or an offer (Buy X Take Y, a buyer's own price) | Management, CEO, Admin | the medicine → Edit → Promo / Buy X Take Y | the order form offers it; free pieces added by themselves |
+| A promo (one price for all, dated) or an offer (Buy X Take Y, a buyer's own price) | Inventory, CEO (14 Dec) | the medicine → Edit → Promo / Buy X Take Y | the order form offers it; free pieces added by themselves |
 | A vendor | Inventory | Purchases → Vendors → New vendor | — |
 | What we buy | Inventory | Purchases → Purchase orders → New (also "Order" on a medicine in To do & buy again, and the Stock page's "New purchase order"); the last price paid fills in | "coming" on Stock, the medicine and Overview |
 | Goods arrive | Inventory | the purchase order → step 2 Received → Put on the shelf (batch, expiry, quantity) | the shelf, the batch's cost (order rate × exchange rate) |
@@ -4033,7 +4044,7 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
   with expiry, all prices and promos, what is coming, what moved, price history), **Stock coming
   in** (expected deliveries, received with one button), stock news on everyone's Home. Who may:
   everyone reads; Dispatch, Management and Admin receive, move, count and post news; Management
-  and Admin add or edit a medicine; Management, the CEO and Admin change prices and promos.
+  and Admin add or edit a medicine; Inventory and the CEO change prices and promos (14 Dec; before, Management).
   Rules: receiving asks the batch and expiry and refuses an expired batch or a batch number
   already on file with another expiry; a stock count that differs needs its reason; a move
   can't take more than is there; the same medicine (name + strength) is never listed twice;
@@ -4508,7 +4519,7 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
   hub's Buy 1 Take 1 grown into what Aryan's Christmas offers file needs: for a kind of buyer or
   every buyer, **Buy X Take Y** and / or **a price per piece bought** ("Special price"), between two
   days (table offer, migration 0086; one running per medicine and buyer at a time). Set in Inventory
-  on the medicine's page ("Offers": add, end; Management, the CEO and Admin, as prices) and written
+  on the medicine's page ("Offers": add, end; Inventory and the CEO since 14 Dec, as prices) and written
   in its price history. **An order takes them by itself**: the offer's price is offered first, and
   **the free pieces are worked out by the server** (Y for every X bought, the hub's rule: a free line
   typed by hand for that medicine is replaced), following the order when it is fixed or changed; not
@@ -5808,4 +5819,5 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
 - 14 Dec (460), the developer ("this too"): the order form's next refill box is tidied. Its title is "Next refill (optional)" with the question under it. The 15, 30, 60 and 90 days sit as one joined set of buttons, with "Or on a day" beside it at the same height and Clear at its corner. The Note has its own label and is the same size as the other fields. No server cost.
 - 14 Dec (461), the developer ("the GL and the sources are redundant, put it in the Sources, one setup"): the "Guarantee letter: an agency pays for it" tick and the Programme tiles are gone. For a patient in a PAP Division, the Source list starts with a group "Guarantee letter: an agency pays" (PCSO, IAPF, DSWD, Office of the President). Picking one makes it a guarantee letter's order: its programme and agency follow the Source, and the letter's details open right under the Source. Patient or Senior / PWD stays picked as before. Picking any other source makes it a plain order again. The agency is still asked only for IAPF, which names none. No server change.
 - 14 Dec (462), Aryan: "look at Inventory properly, what is extra, what is clutter, what could be easier; open Zoho too", then "Yes, do all". One low-stock rule (free to sell at or under its level) on Overview, the medicine list, To reorder and Buy again (they said 0, 3 and 4); vendors' old Zoho balances shown as "owed from before" on Purchases and the vendor (₱1.28M owed with ₱0 in bills); one code per medicine (the SKU); Batch trace says the city once; a request's answer opens the medicine. Menu 19 → 13: Medicines, Stock by warehouse and Stock report are one item with three views; the count tiles are filter buttons; Batch trace and the stock report sit in Inventory reports; the Books view buttons are gone (kept on records that came from the old system). Adjustments and Transfers: "New adjustment" / "New transfer" take many medicines in one form, all saved or none, a refused line named. The medicine page shows only warehouses holding it; the purchase order's medicine box is wide and takes the SKU too. The practice data's two vendors (Natco Pharma, Beta Drugs Ltd.) put under Inactive by a one-time data step. The old demo stock lines ("taken off before going live") stay: they are the record of that stock leaving.
-- 14 Dec (463), Aryan, from his boss: "do encoding under 2MG products and map with our 2MG website and keep it real time sync". A medicine is encoded once here (Inventory → Medicines & stock → Add medicine; Management gives it a Website price); it is on the website under its own id from then on. The stock link now sends a change within seconds of any save (a price, an offer, a medicine's details, stock in or out), no longer only every ten minutes; the ten-minute pass stays. New view Medicines & stock → **On the website** (Inventory, Management, CEO, Admin): the website's price a piece and a pack (and the sale price when a website offer runs), the stock it shows, Up to date / Changed: going now / New: going now, and filters On sale there, No website price, Shows out of stock, Waiting to send, Not sold.
+- 14 Dec (463), Aryan, from his boss: "do encoding under 2MG products and map with our 2MG website and keep it real time sync". A medicine is encoded once here (Inventory → Medicines & stock → Add medicine; Inventory gives it a Website price, see 464); it is on the website under its own id from then on. The stock link now sends a change within seconds of any save (a price, an offer, a medicine's details, stock in or out), no longer only every ten minutes; the ten-minute pass stays. New view Medicines & stock → **On the website** (Inventory, Management, CEO, Admin): the website's price a piece and a pack (and the sale price when a website offer runs), the stock it shows, Up to date / Changed: going now / New: going now, and filters On sale there, No website price, Shows out of stock, Waiting to send, Not sold.
+- 14 Dec (464), Aryan: "'Management gives it a Website price': don't. The Inventory person adds all the prices; Management has nothing to do with it. Explain start to end: vendor, then purchase order, then receive; which section, what to fill, what happens; simplify if it can be." **Prices, promos, offers and PCSO's vendor prices are Inventory's and the CEO's** (were Management's and the CEO's); each company's own who-may-do-what is moved by the one-time step 2026-12-14 prices-are-inventorys; the medicine page and the order form say Inventory. Management keeps the price check at approval and the cold-chain box price. Walked on a copy, Inventory then Finance: new vendor (Net 30) → its New purchase order → Save and send → Receive 300 with batch and expiry → bill → Finance's Record payment (the bill filled in) → Paid; vendor page, Bills and Payments made agree. Simpler now: a medicine typed short ("imatinib") offers the medicines it may be, one press each, before it is bought as an item with no stock; the order's Payment terms box shows the vendor's usual terms (kept when left empty); the bill's Due date fills from Net N days (a Net 30 bill was due the day it came).
