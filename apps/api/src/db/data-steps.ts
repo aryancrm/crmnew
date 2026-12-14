@@ -149,6 +149,24 @@ export const DATA_STEPS: DataStep[] = [
     name: "2026-12-13 website-prices-paired",
     run: (db, say) => fillPairedWebsitePrices(db, say),
   },
+  {
+    // The practice data's two vendors (Natco Pharma; Beta Drugs Ltd., beside the real BETA DRUGS
+    // LIMITED from Zoho) were in the vendor list and the purchase order's vendor box (Aryan, 14 Dec:
+    // "what is extra"). Put under Inactive, with their history; never one from Zoho, never one with
+    // an order still coming or a document in the books.
+    name: "2026-12-14 practice-vendors-inactive",
+    run: async (db, say) => {
+      const off = await rows<{ name: string }>(
+        db,
+        sql`update supplier s set active = false
+              where s.active and s.zoho_id is null and s.name in ('Natco Pharma', 'Beta Drugs Ltd.')
+                and not exists (select 1 from purchase p where p.supplier_id = s.id and p.state = 'ordered')
+                and not exists (select 1 from book_doc d where d.supplier_id = s.id)
+            returning s.name`,
+      );
+      for (const one of off) say(`${one.name}: put under Inactive`);
+    },
+  },
 ];
 
 /** Runs every step this database hasn't done; says what each did. */

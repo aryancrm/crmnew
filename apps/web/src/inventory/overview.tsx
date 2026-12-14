@@ -373,7 +373,7 @@ function ReorderPanel() {
             </Link>
             <span className="shrink-0 text-right">
               <span className={`block text-[13px] font-semibold tabular-nums ${short > 0 ? "text-bad" : "text-ink-2"}`}>
-                {short > 0 ? `${count(short)} short` : "Coming covers it"}
+                {short > 0 ? `${count(short)} short` : row.coming ? "Coming covers it" : "At its level"}
               </span>
               <span className="block h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
                 <span
