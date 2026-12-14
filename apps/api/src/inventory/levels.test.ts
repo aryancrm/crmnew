@@ -49,6 +49,9 @@ describe("the reorder level that counts (1 Dec)", () => {
     expect(await levelOf(id)).toBe(90);
     expect(stockStatus(60, 90)).toBe("low");
     expect(stockStatus(200, 90)).not.toBe("low");
+    // 200 on the shelf but 150 promised to orders: 50 free is under 90, so it is low (14 Dec).
+    expect(stockStatus(200, 90, 50)).toBe("low");
+    expect(stockStatus(0, 90, 0)).toBe("out");
     // A level typed on the medicine wins.
     await db.execute(sql`update medicine set reorder_level = 25 where id = ${id}`);
     expect(await levelOf(id)).toBe(25);

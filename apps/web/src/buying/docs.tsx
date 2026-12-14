@@ -124,7 +124,6 @@ export function DocListPage({ kind }: { kind: DocKind }) {
         sub={word.sub}
         actions={
           <>
-            <ZohoLink to={ZOHO_PATHS[kind] ?? "/books"} />
             {newPath && (
               <Button variant="primary" onClick={() => navigate(newPath)}>
                 <Plus size={16} aria-hidden="true" /> {kind === "bill" ? "New bill" : kind === "vendor_payment" ? "Record payment" : "New vendor credit"}
@@ -265,7 +264,7 @@ export function DocPage({ kind }: { kind: DocKind }) {
         }
         actions={
           <>
-            <ZohoLink to={`${ZOHO_PATHS[kind]}/${id}`} />
+            {doc.fromZoho && <ZohoLink to={`${ZOHO_PATHS[kind]}/${id}`} />}
             {kind === "bill" && may.pay && doc.balance > 0 && doc.status !== "void" && doc.vendor && (
               <Button variant="primary" onClick={() => navigate(`/purchases/payments/new?vendor=${doc.vendor?.id}&bill=${id}`)}>
                 <Wallet size={16} aria-hidden="true" /> Record payment
@@ -727,7 +726,6 @@ export function NewBillOrCredit({ kind }: { kind: "bill" | "vendor_credit" }) {
               : "A vendor's bill that is not for a purchase order's goods: rent, a utility, a service"
             : `Number ${choices.next.vendorCredit} · what the vendor owes us back, used on their next bills`
         }
-        actions={<ZohoLink to={bill ? "/books/bills/new" : "/books/vendorcredits/new"} />}
       />
       <section className={CARD}>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -870,7 +868,7 @@ export function NewVendorPayment() {
   const paid = form.amount ? Math.round(Number(form.amount) * 100) : used;
   return (
     <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
-      <PageHead title="Record a payment to a vendor" sub="What was paid, from which account, and on which of their bills" actions={<ZohoLink to="/books/paymentsmade/new" />} />
+      <PageHead title="Record a payment to a vendor" sub="What was paid, from which account, and on which of their bills" />
       <section className={CARD}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">

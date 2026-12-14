@@ -168,6 +168,9 @@ export type StockNews = {
 export type MedicineRow = {
   id: number;
   code: string;
+  /** The code the company knows it by (GM-…); every page shows this one, the system code only
+   *  when there is none (14 Dec: one medicine read GM-4524 on one page, MED-00006 on the next). */
+  sku: string | null;
   name: string;
   strength: string | null;
   pack: string | null;
@@ -8489,7 +8492,18 @@ export type BookDoc = BookRow & {
   entries?: { account: string; accountId: number | null; debit: number; credit: number }[];
 };
 
-export type VendorRow = { id: number; name: string; company: string | null; email: string | null; phone: string | null; payables: number; credits: number; active: boolean };
+export type VendorRow = {
+  id: number;
+  name: string;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  payables: number;
+  /** The part of `payables` owed from before, with no bill here (the opening balance from Zoho). */
+  fromBefore: number;
+  credits: number;
+  active: boolean;
+};
 export type VendorList = { views: { key: string; count: number }[]; view: string; page: number; perPage: number; total: number; rows: VendorRow[] };
 export type VendorDetail = VendorRow & {
   mobile: string | null;
@@ -8514,6 +8528,9 @@ export type PurchaseBoard = {
   toReceive: { orders: number; pieces: number; late: number; value: number; old: number };
   toBill: { orders: number; value: number };
   bills: { open: number; owed: number; overdue: number; overdueAmount: number; dueThisWeek: number };
+  /** Owed to vendors from before, with no bill here (their opening balances from Zoho): the Vendors
+   *  list's "We owe" counts it, so this page says it too (14 Dec). */
+  fromBefore: { amount: number; vendors: number };
   /** Vendor credits and payments not put on a bill yet. */
   unusedCredits: number;
   /** The part of it that is advances: payments made with money not put on a bill yet. */
@@ -10028,3 +10045,4 @@ export type FieldDashboard = {
   team: { id: number; name: string; total: number; max: number; calls: number | null; coverage: number | null; frequency: number | null; tour: number | null; area: number | null }[] | null;
   teamMore: number;
 };
+export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";

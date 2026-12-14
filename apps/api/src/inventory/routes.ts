@@ -7,6 +7,7 @@ import { addOffer, endOffer } from "./offers";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
 import { afterStockIn } from "../orders/stock-wait";
+import { websiteBoard } from "../online/catalog";
 import { answerRequest, askForMedicine, medicineRequests, REQUEST_ANSWER_ROLES } from "./requests";
 import { CATALOGUE_ROLES, COST_ROLES, NO_STOCK_ROLES, PRICE_LISTS, PRICE_ROLES, STOCK_ROLES } from "./rules";
 import { askedOf, stockReport, stockReportWorkbook } from "./stock-report";
@@ -18,6 +19,8 @@ import {
   endPromo,
   listInventory,
   medicineDetail,
+  moveMany,
+  countMany,
   moveStock,
   openNews,
   postNews,
@@ -91,6 +94,8 @@ export function inventoryRoutes(
   app.get("/api/inventory", async (c) => c.json(await listInventory(db, c.get("me"))));
 
   app.get("/api/inventory/medicines", async (c) => c.json(await catalogue(db, c.get("me"))));
+  // What the company's website has of each medicine, and whether it has it as it is now.
+  app.get("/api/inventory/website", async (c) => c.json(await websiteBoard(db, c.get("me"))));
 
   // The stock report, batch by batch, on the screen and as an Excel file with the same rows.
   // Everyone signed in reads the stock; what it cost goes only to COST_ROLES (stockReport checks).
@@ -337,6 +342,44 @@ export function inventoryRoutes(
     const counted = await countStock(db, c.get("me"), input);
     if (counted.difference > 0) await afterStockIn(db);
     return c.json(counted);
+  });
+
+  // A transfer or an adjustment of several lines at once, all or none (14 Dec).
+  app.post("/api/inventory/move-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "move stock");
+    const input = await readBody(
+      c,
+      z.object({
+        fromWarehouseId: id("Pick the warehouse it is in."),
+        toWarehouseId: id("Pick the warehouse it goes to."),
+        note: optional(300),
+        lines: z.array(z.object({ batchId: id("Pick a batch."), qty: pieces })).min(1, "Add a medicine to move.").max(200),
+      }),
+    );
+    return c.json(await moveMany(db, c.get("me"), input));
+  });
+
+  app.post("/api/inventory/count-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "count stock");
+    const input = await readBody(
+      c,
+      z.object({
+        warehouseId: id("Pick a warehouse."),
+        reason: optional(300),
+        lines: z
+          .array(
+            z.object({
+              batchId: id("Pick a batch."),
+              counted: z.number({ error: "Type what you counted." }).int("Use a whole number.").min(0, "Use zero or more.").max(1_000_000),
+            }),
+          )
+          .min(1, "Add a medicine you counted.")
+          .max(200),
+      }),
+    );
+    const done = await countMany(db, c.get("me"), input);
+    if (done.added) await afterStockIn(db);
+    return c.json(done);
   });
 
   app.get("/api/stock-news", async (c) => c.json({ news: await openNews(db) }));

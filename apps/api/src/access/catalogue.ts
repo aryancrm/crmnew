@@ -112,6 +112,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "hand-a-patient-to-pap", code: "online.patient_pap.hand_over", label: "Hand a patient to PAP", module: "Online desk", kind: "edit", roles: ["manager", "medrep", "online", "team_lead"] },
   { key: "retry-a-channel-s-messages", code: "online.channel_messages.retry", label: "Retry a channel's messages", module: "Online desk", kind: "edit", roles: ["admin"] },
   { key: "set-a-sender-aside", code: "online.sender_aside.update", label: "Set a sender aside", module: "Online desk", kind: "edit", roles: ["online"] },
+  { key: "see-what-the-website-shows", code: "inventory.website_catalog.view", label: "See what the website shows", module: "Inventory & stock", kind: "view", roles: ["inventory", "management", "ceo", "admin"] },
   { key: "set-a-website-s-stock-link", code: "online.website_stock_link.update", label: "Set a website's stock link", module: "Online desk", kind: "edit", roles: ["admin"] },
   { key: "disconnect-a-channel", code: "online.channel.disconnect", label: "Disconnect a channel", module: "Online desk", kind: "delete", roles: ["admin"] },
   { key: "see-dispatch-s-figures", code: "dispatch.dispatch_figures.view", label: "See Dispatch's figures", module: "Dispatch", kind: "view", roles: ["admin", "ceo", "dispatch", "finance", "inventory", "management"] },

@@ -1,5 +1,6 @@
 // The API. Every route answers JSON; every refusal is { error: { code, message, field? } }.
 
+import { nudgeCatalog } from "./online/catalog";
 import { marketingRoutes } from "./marketing/routes";
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
@@ -155,6 +156,13 @@ export function createApp(db: Database, options: AppOptions) {
         if (Math.random() < 0.02) await db.execute(sql`delete from slow_request where at < now() - interval '14 days'`);
       }).catch(() => {});
     }
+  });
+
+  // A change saved through the CRM reaches the company's website in seconds (online/catalog.ts:
+  // only what changed is sent, gathered into one send; nothing on a server that doesn't send).
+  app.use("/api/*", async (c, next) => {
+    await next();
+    if (c.req.method !== "GET" && c.res.status < 400 && !c.req.path.startsWith("/api/auth/")) nudgeCatalog(db);
   });
 
   app.use("*", secureHeaders());

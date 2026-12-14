@@ -103,9 +103,12 @@ export const levelSql = sql`(case when m.reorder_level > 0 then m.reorder_level
     else ceil(coalesce((select sum(-sm.qty) from stock_move sm where sm.medicine_id = m.id and sm.kind = 'deliver'
       and sm.at >= now() - (${AUTO_SALES_DAYS}::int * interval '1 day')), 0) * ${AUTO_COVER_DAYS}::float8 / ${AUTO_SALES_DAYS}::float8) end)::int`;
 
-export function stockStatus(sellable: number, reorderLevel: number): StockStatus {
+/** Out: nothing sellable on the shelf. Low: what is free to sell (the shelf less the pieces promised
+ *  to placed orders) is at or under its level: the one rule of every page, the purchase board's
+ *  "Buy again" included (14 Dec: the tile read 0 low while "To reorder" listed 3 and "Buy again" 4). */
+export function stockStatus(sellable: number, reorderLevel: number, free: number = sellable): StockStatus {
   if (sellable <= 0) return "out";
-  if (reorderLevel > 0 && sellable <= reorderLevel) return "low";
+  if (reorderLevel > 0 && free <= reorderLevel) return "low";
   return "ok";
 }
 

@@ -10,7 +10,7 @@ import { seedPapRep } from "../orders/seed-team";
 import { seedDemo } from "../seed";
 import type { ChannelsData, LeadCase, LeadDesk, OrderDetail } from "../types";
 import { todayManila } from "../inventory/rules";
-import { catalogProducts, pushCatalog } from "./catalog";
+import { catalogProducts, pushCatalog, watchCatalog, type WebsiteBoard } from "./catalog";
 import { pushWebsites, useWebHttp } from "./websites";
 
 const PASSWORD = "test-password-1";
@@ -635,7 +635,36 @@ describe("the stock link (the old CRM's catalogue push)", () => {
     expect(refused.failed).toBeTruthy();
     answer = { status: 200, json: { ok: true } };
     expect((await pushCatalog(db, id)).sent).toBe(1);
-  });
+
+    // Real time (14 Dec, "keep it real time sync"): a price saved on the screen reaches the
+    // website by itself within seconds, with no one pressing anything.
+    const board = async () => {
+      const res = await app.request("/api/inventory/website", { headers: { cookie: cookies.sarla as string } });
+      expect(res.status).toBe(200);
+      return (await res.json()) as WebsiteBoard;
+    };
+    const inSync = await board();
+    expect(inSync.site).toMatchObject({ id, linkOn: true, error: null });
+    expect(inSync.rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({ sync: "sent" });
+    watchCatalog(db);
+    const before = posted.length;
+    const priced = await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: 123400 } });
+    expect(priced.status).toBe(200);
+    expect((await board()).rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({
+      sync: "waiting",
+      priceFrom: "website",
+      price: 1234,
+    });
+    await new Promise((done) => setTimeout(done, 4500));
+    expect(posted.length).toBe(before + 1);
+    const pushed = JSON.parse(posted.at(-1)?.body ?? "{}") as { products: { id: string; price: number }[] };
+    expect(pushed.products).toEqual([expect.objectContaining({ id: medicine?.webId, price: 1234 })]);
+    expect((await board()).rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({ sync: "sent" });
+    // Only those who look after the stock, the prices or the websites read it.
+    const seller = await app.request("/api/inventory/website", { headers: { cookie: cookies.jane as string } });
+    expect(seller.status).toBe(403);
+    await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: null } });
+  }, 20000);
 });
 
 

@@ -240,7 +240,8 @@ export function Medicine() {
             label={`On the shelf${size > 1 ? ` · ${inPacks(data.total, size) || "0 packs"}` : ""}`}
             value={count(data.total)}
           />
-          {warehouses.map((warehouse) => (
+          {/* Only the warehouses that hold it (14 Dec: ten boxes, eight of them 0); none at all says so. */}
+          {warehouses.filter((warehouse) => sellableIn(warehouse.id) > 0).map((warehouse) => (
             <Figure
               key={warehouse.id}
               label={`${warehouse.name}${inPacks(sellableIn(warehouse.id), size) ? ` · ${inPacks(sellableIn(warehouse.id), size)}` : ""}`}
