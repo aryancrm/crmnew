@@ -7,10 +7,12 @@ import { z } from "zod";
 import { cleanUp, HAND_ROLES, handCustomers, mergeCustomers } from "./cleanup";
 import { hqChoices } from "../customers/doctor-hqs";
 import { addDeal, changeDeal, closeDeal, dealBoard, reopenDeal, setDealTarget } from "./deals";
+import { crmDashboard } from "./dashboard";
 import { crmToday } from "./today";
 
 export function crmRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandler<Env>): void {
   app.use("/api/crm/*", signedIn);
+  app.get("/api/crm/dashboard", async (c) => c.json(await crmDashboard(db, c.get("me"))));
   app.get("/api/crm/today", async (c) => c.json(await crmToday(db, c.get("me"))));
   app.get("/api/crm/clean-up", async (c) => c.json(await cleanUp(db, c.get("me"))));
   app.post("/api/crm/merge", async (c) => {

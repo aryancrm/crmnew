@@ -9,9 +9,15 @@ exports[`each MedRep's menu > Any other MedRep sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -116,9 +122,15 @@ exports[`each MedRep's menu > Any other MedRep sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -342,9 +354,15 @@ exports[`each MedRep's menu > B2B CRR sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "badge": "refills",
@@ -410,9 +428,15 @@ exports[`each MedRep's menu > B2B CRR sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "badge": "refills",
@@ -626,9 +650,15 @@ exports[`each MedRep's menu > B2B NBD sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "children": [
@@ -700,9 +730,15 @@ exports[`each MedRep's menu > B2B NBD sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -888,9 +924,15 @@ exports[`each MedRep's menu > CLIDP sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "children": [
@@ -972,9 +1014,15 @@ exports[`each MedRep's menu > CLIDP sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -1154,9 +1202,15 @@ exports[`each MedRep's menu > Government Bidding sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "PhoneCall",
@@ -1209,9 +1263,15 @@ exports[`each MedRep's menu > Government Bidding sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "icon": "PhoneCall",
@@ -1362,9 +1422,15 @@ exports[`each MedRep's menu > Hospital CHC sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -1479,9 +1545,15 @@ exports[`each MedRep's menu > Hospital CHC sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -1539,11 +1611,6 @@ exports[`each MedRep's menu > Hospital CHC sees the same CRM menu 1`] = `
       "icon": "Megaphone",
       "label": "Tonight's huddle",
       "to": "/huddle",
-    },
-    {
-      "icon": "PhoneCall",
-      "label": "My calls",
-      "to": "/calls",
     },
   ],
 }
@@ -1725,9 +1792,15 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same CRM menu 1`
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -1837,9 +1910,15 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same CRM menu 1`
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -2116,9 +2195,15 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same CRM menu 1`]
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "badge": "refills",
@@ -2183,9 +2268,15 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same CRM menu 1`]
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "badge": "refills",
@@ -2374,9 +2465,15 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same CRM menu 1`] =
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "badge": "refills",
@@ -2449,9 +2546,15 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same CRM menu 1`] =
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
   ],
 }
@@ -2575,9 +2678,15 @@ exports[`each MedRep's menu > MedRep with no channel sees the same CRM menu 1`] 
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -2682,9 +2791,15 @@ exports[`each MedRep's menu > MedRep with no channel sees the same CRM menu 1`] 
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -2908,9 +3023,15 @@ exports[`each MedRep's menu > Online B2C sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Inbox",
@@ -2987,9 +3108,15 @@ exports[`each MedRep's menu > Online B2C sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
   ],
 }
@@ -3122,9 +3249,15 @@ exports[`each MedRep's menu > PAP MedRep sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -3229,9 +3362,15 @@ exports[`each MedRep's menu > PAP MedRep sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -3463,9 +3602,15 @@ exports[`each MedRep's menu > Rx CHC sees the same CRM menu 1`] = `
     {
       "items": [
         {
+          "icon": "LayoutDashboard",
+          "label": "Dashboard",
+          "short": "Home",
+          "to": "/home",
+        },
+        {
           "icon": "BellRing",
           "label": "Today",
-          "to": "/home",
+          "to": "/crm/today",
         },
         {
           "icon": "Map",
@@ -3576,9 +3721,15 @@ exports[`each MedRep's menu > Rx CHC sees the same CRM menu 1`] = `
   ],
   "tabs": [
     {
+      "icon": "LayoutDashboard",
+      "label": "Dashboard",
+      "short": "Home",
+      "to": "/home",
+    },
+    {
       "icon": "BellRing",
       "label": "Today",
-      "to": "/home",
+      "to": "/crm/today",
     },
     {
       "children": [
@@ -3632,11 +3783,6 @@ exports[`each MedRep's menu > Rx CHC sees the same CRM menu 1`] = `
       "label": "Refills due",
       "short": "Refills",
       "to": "/to-call",
-    },
-    {
-      "icon": "PhoneCall",
-      "label": "My phone calls",
-      "to": "/calls",
     },
   ],
 }

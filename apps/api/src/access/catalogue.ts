@@ -59,6 +59,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "see-the-customers-that-look-like-one", code: "crm.duplicates.read", label: "See the customers that look like one", module: "Customers & doctors", kind: "view", roles: ["admin", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "merge-customers", code: "crm.customer.merge", label: "Merge customers", module: "Customers & doctors", kind: "edit", roles: ["admin", "management", "manager"] },
   { key: "hand-customers-to-another-hq", code: "crm.customer.hand_over", label: "Hand customers to another HQ", module: "Customers & doctors", kind: "edit", roles: ["admin", "management", "manager", "team_lead"] },
+  { key: "open-the-crm-s-dashboard", code: "crm.dashboard.read", label: "Open the CRM's dashboard", module: "Customers & doctors", kind: "view", roles: ["admin", "ceo", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "open-the-deals", code: "crm.deal.read", label: "Open the deals", module: "Customers & doctors", kind: "view", roles: ["admin", "ceo", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "add-a-deal", code: "crm.deal.create", label: "Add a deal", module: "Customers & doctors", kind: "create", roles: ["admin", "ceo", "management", "manager", "medrep", "online", "team_lead"] },
   { key: "change-a-deal", code: "crm.deal.update", label: "Change a deal", module: "Customers & doctors", kind: "edit", roles: ["admin", "ceo", "management", "manager", "medrep", "online", "team_lead"] },

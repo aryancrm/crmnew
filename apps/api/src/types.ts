@@ -9996,3 +9996,14 @@ export type DealBoard = {
   /** The sellers whose deals are shown, for the owner box and the targets. */
   people: { id: number; name: string; target: number | null; won: number }[];
 };
+
+/** The CRM's dashboard (PLAN 49): twelve months of orders, quotations and follow-ups. Centavos. */
+export type CrmDashboard = {
+  today: string;
+  months: { month: string; amount: number; orders: number }[];
+  quotedThisMonth: { month: string; amount: number; count: number };
+  quotedLastMonth: { month: string; amount: number; count: number };
+  quotes: { id: number; code: string | null; status: string; customer: string; total: number; updatedOn: string }[];
+  due: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+  coming: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+};

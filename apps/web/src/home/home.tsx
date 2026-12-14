@@ -26,7 +26,7 @@ import { MyKpis } from "../kpis/my-kpis";
 import { FieldDayCard } from "../mr/home";
 import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
-import { CrmTodayPage } from "../crm/today";
+import { CrmDashboardPage } from "../crm/dashboard";
 
 export function greeting(): string {
   const hour = Number(
@@ -54,7 +54,7 @@ export function Home() {
   if (me.role === "admin") return <AdminDashboardPage />;
   if (me.role === "ceo") return <CeoHomePage />;
   // The CRM's Home is Today (PLAN 49): who needs the seller today.
-  if (me.workspace === "crm" && ["medrep", "team_lead", "manager"].includes(me.role)) return <CrmTodayPage />;
+  if (me.workspace === "crm" && ["medrep", "team_lead", "manager"].includes(me.role)) return <CrmDashboardPage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;

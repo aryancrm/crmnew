@@ -1028,18 +1028,19 @@ export function salesHub(me: Me, space: Space): Space {
   };
 }
 
-/** The CRM (PLAN 49, 14 Dec 2026: its own app again): Today (who needs action), the customers,
+/** The CRM (PLAN 49, 14 Dec 2026: its own app again): its Dashboard first, Today (who needs action), the customers,
  *  doctors, hospitals, prospects and accounts, leads, calls and refills, the visits and the field,
  *  the deals and the clean-up; My team's customer pages for leads and heads. Its own action is the
  *  visit; an order is Sales Hub's. */
 export function crmApp(me: Me, space: Space): Space {
-  const today: MenuItem = { to: APP_HOME, label: "Today", icon: BellRing };
+  const dashboard: MenuItem = { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
+  const today: MenuItem = { to: "/crm/today", label: "Today", icon: BellRing };
   const own = sellerPick(me, (of) => of === "customers");
   const messages = sellerPick(me, (of) => of === "all");
   const groups: MenuGroup[] = [];
   space.groups.forEach((group, at) => {
     if (at === 0 && !group.title && !group.divider) {
-      groups.push({ items: [today, ...group.items.flatMap(own), ...CRM_OWN] });
+      groups.push({ items: [dashboard, today, ...group.items.flatMap(own), ...CRM_OWN] });
       return;
     }
     groups.push({
@@ -1048,7 +1049,7 @@ export function crmApp(me: Me, space: Space): Space {
       items: group.items.flatMap(own).concat(group.items.flatMap(messages).filter((item) => pathOf(item.to) !== APP_HOME)),
     });
   });
-  const tabs = [today, ...(space.tabs ?? []).flatMap(own)].slice(0, 5);
+  const tabs = [dashboard, today, ...(space.tabs ?? []).flatMap(own)].slice(0, 5);
   return {
     ...space,
     key: "crm",

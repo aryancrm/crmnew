@@ -22,7 +22,7 @@ const SCOPE: Partial<Record<Role, "own" | "team">> = { medrep: "own", online: "o
 const scopeOf = (me: Me): "own" | "team" | "all" => SCOPE[me.role] ?? "all";
 
 /** Whose deals this person sees, as a test on a person id column. Needs `team` in front. */
-function owners(me: Me, column: SQL): SQL {
+export function owners(me: Me, column: SQL): SQL {
   const scope = scopeOf(me);
   if (scope === "own") return sql`${column} = ${me.id}`;
   if (scope === "team") return sql`${column} in (select id from team)`;

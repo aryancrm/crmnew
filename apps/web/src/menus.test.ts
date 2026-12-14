@@ -511,7 +511,7 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
     expect(pagesOf(crm)).toContain("/field/clients");
     expect(pagesOf(crm)).toContain("/crm/deals");
     expect(pagesOf(crm).some((to) => to.startsWith("/orders"))).toBe(false);
-    expect(allItems(crm.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Today" });
+    expect(allItems(crm.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Dashboard" });
   });
 
   it("gives PAP's people a PAP section, and the others their patients with PAP among their work", () => {
