@@ -126,7 +126,7 @@ window.COMPANY_UNITS = [
     { role: "digital-marketing", title: "Multimedia Artist", who: "Arnel Catome" },
   ] },
   { id: "it", parent: "company", tone: "it", name: "IT Division", seats: [
-    { role: "it", title: "Employee Happiness Coachee", n: 5, who: "Jade Atyla Madigal, Linus Aurin, Cendric Angelo Gencianos, Aaron Manila, Zildian Bermas" },
+    { role: "it", title: "Employee Happiness Coachee", n: 5, who: "Jade Atyla Madigal, Linus Aurin, Cedric Angelo Gencianos, Aaron Manila, Zildian Bermas" },
   ] },
   { id: "reg", parent: "company", tone: "reg", name: "In-Licensing & Regulatory", seats: [] },
   { id: "reg-inl", parent: "reg", name: "In-Licensing", seats: [
