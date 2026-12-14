@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { ME, useMe } from "../auth";
+import { startOf } from "../menus";
 
 export function ChangePassword() {
   const me = useMe().data;
@@ -28,9 +29,16 @@ export function ChangePassword() {
     }
     try {
       await api("/api/auth/password", { body: { current, next } });
+      // The first password of their own: straight on to where a sign-in opens (their portal; the
+      // Admin, their app). Leave first, then refresh: refreshing first swapped the screen under this
+      // form and the move was lost, so they were left on "Change password" as if asked again (14 Dec).
+      if (first && me) {
+        queries.setQueryData(ME, { ...me, mustChangePassword: false });
+        navigate(startOf(me), { replace: true });
+        void queries.invalidateQueries({ queryKey: ME });
+        return;
+      }
       await queries.invalidateQueries({ queryKey: ME });
-      // The first password of their own: straight on to their work.
-      if (first) return navigate("/", { replace: true });
       setAgain("");
       setDone(true);
       setCurrent("");
