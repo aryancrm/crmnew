@@ -3853,6 +3853,63 @@ capped per press.
    *Still to do:* the Admin's page to rename the stages and their chances (the four are set in the
    database for now); linking the winning order from the board (the server takes it already).
 
+## 50. Field, an app of its own for the people in the field (14 Dec 2026, plan)
+
+The developer, 14 Dec: the people in the field have **different KPIs** from the office, and their work
+(the day, the route, visits, samples, expenses) is not selling at a desk. Weighed: the CRM with a field
+version (as ovio does), Sales Hub, or an app of its own. Chosen: **an app of its own, Field**, beside
+Sales Hub and the CRM.
+
+**Who opens it.** Every seat whose `works` is **field** (29), whatever the Division: Rx CHC, Hospital
+CHC, B2B and PAP field MedReps, CLIDP and MT field. Their leads and heads open it for their team's
+field work. Management and the CEO see the field reports there too. An office seat never sees it.
+
+**What each person's sign-in list shows.**
+| Seat | Apps |
+|---|---|
+| Field MedRep who places no orders (Rx CHC: MD Telesales take them) | **Field** only |
+| Field MedRep who places orders (Hospital CHC, B2B field) | **Field** and **Sales Hub** |
+| Office MedRep | **CRM** and **Sales Hub** (as now) |
+| Lead or head with field people | **Field**, **CRM** and **Sales Hub** |
+
+**What moves into Field** (out of the CRM's menu; old links still open, in the app whose menu lists
+the page):
+- My day (Start working, today's route, visits to log), Tour plan, Visits and the calendar
+- My samples & gifts, My expenses
+- Their own customers to visit: My doctors / My hospitals / My accounts, each customer's page opening
+  inside Field (the same page and timeline as the CRM's, so nothing is kept twice)
+- For leads: Team today, People today (the map), Team visits, Approve tour plans, Expenses to approve,
+  Team samples & gifts, Visit reports, Evening huddles
+- My score (the Field work card)
+
+The CRM keeps the office work: the customer lists for calling, Today, Win them back, refills, calls,
+Deals and Clean-up.
+
+**Field's Dashboard: the field KPIs** (the developer's four, 14 Dec):
+1. **Calls a field day:** visits done ÷ days in the field (8 or more is full).
+2. **Coverage and frequency:** classed customers seen this month ÷ all of them; seen as often as the
+   class asks (A 4, B 2, C and D once; a listed doctor by tier).
+3. **Tour plan kept:** planned visits up to today that were done ÷ planned.
+4. **Sales from their area:** orders from the customers they visit, against their target, **even when
+   the office places the order** (an Rx CHC's doctors' orders taken by MD Telesales count here for the
+   field person too). This is the field's view; the sale still counts for whoever takes the order on
+   the office's card (29, decision 2).
+Beside them: today's route and visits left, the doctors not seen this month, samples in hand.
+
+**The Field work card** (`scores/recipes.ts`, interim weights, 23) changes to the four: Calls a field
+day 25 · Coverage 20 · Frequency 15 · Tour plan kept 15 · Sales from their area 25. Day reports sent
+stays shown, no longer weighed. *To confirm:* these weights.
+
+**Steps (one at a time, each shown before the next).**
+1. The Field app on the sign-in list and the switcher for field seats and their leads; its menu takes
+   the field pages out of the CRM; `menus.test.ts` keeps checking no page is lost.
+2. Field's Dashboard with the four KPIs.
+3. "Sales from their area" on the Field work card, and the new weights.
+4. The lead's field view: each person's four KPIs side by side, who is behind on coverage.
+
+**Load** (scale-safe): the KPIs read the month's own visits, plans and orders through their indexes,
+per person; a lead's view is one row per person, capped.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5890,3 +5947,4 @@ capped per press.
 - 14 Dec (468), the developer: **Proof of payment sits under Payment terms**, asked only when the terms pay before delivery (advance, cash, due on receipt, a down payment). Cash on delivery and credit terms ask for no proof; the order goes "on payment terms" by itself. It is no longer in Documents.
 - 14 Dec (469), the developer: **sample CRM and Sales Hub work** on the practice copy (`scripts/sample-crm.ts`): for every sample seller in 2MG and Getmeds, past orders with gaps, three customers who stopped ordering (due, late, lost), follow-ups, a call to make back, a quotation with no answer, deals at each stage (one won, one lost) with a target, a look-alike customer, and new orders placed through the app. Runs again without doubling.
 - 14 Dec (470), the developer: **the CRM's Dashboard** is its first page (from ovio's seller home); Today moves under it (`/crm/today`). Four figures (won this month against the target, open deals, quoted this month, customers kept), the orders of the last 12 months (the old system's included), To do (due now, next 2 weeks), My customers (kept, due or late, at risk, lost), deals by stage, deals closing soon, and the latest quotations. A seller sees their own, a lead or head their team's. Each part is a few capped rows or twelve month sums.
+- 14 Dec (471), the developer: plan for **Field, an app of its own** (50) for the seats that work in the field and their leads: My day, tour plan, visits, samples, expenses and their own customers move there from the CRM; its Dashboard shows the field KPIs (calls a field day, coverage and frequency, tour plan kept, sales from their area). Plan only.
