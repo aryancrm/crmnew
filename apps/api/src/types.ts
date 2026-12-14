@@ -8487,7 +8487,18 @@ export type BookDoc = BookRow & {
   entries?: { account: string; accountId: number | null; debit: number; credit: number }[];
 };
 
-export type VendorRow = { id: number; name: string; company: string | null; email: string | null; phone: string | null; payables: number; credits: number; active: boolean };
+export type VendorRow = {
+  id: number;
+  name: string;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  payables: number;
+  /** The part of `payables` owed from before, with no bill here (the opening balance from Zoho). */
+  fromBefore: number;
+  credits: number;
+  active: boolean;
+};
 export type VendorList = { views: { key: string; count: number }[]; view: string; page: number; perPage: number; total: number; rows: VendorRow[] };
 export type VendorDetail = VendorRow & {
   mobile: string | null;
@@ -8512,6 +8523,9 @@ export type PurchaseBoard = {
   toReceive: { orders: number; pieces: number; late: number; value: number; old: number };
   toBill: { orders: number; value: number };
   bills: { open: number; owed: number; overdue: number; overdueAmount: number; dueThisWeek: number };
+  /** Owed to vendors from before, with no bill here (their opening balances from Zoho): the Vendors
+   *  list's "We owe" counts it, so this page says it too (14 Dec). */
+  fromBefore: { amount: number; vendors: number };
   /** Vendor credits and payments not put on a bill yet. */
   unusedCredits: number;
   /** The part of it that is advances: payments made with money not put on a bill yet. */

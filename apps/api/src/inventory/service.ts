@@ -190,7 +190,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       coming: comingBy.get(medicine.id) ?? null,
       nearestExpiry: nearest,
       expiringSoon: nearest !== null && nearest <= soon,
-      status: stockStatus(total, medicine.reorder),
+      status: stockStatus(total, medicine.reorder, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
     };
   });
 
@@ -284,7 +284,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
       total,
       promised: held,
       free: Math.max(0, total - held),
-      status: stockStatus(total, reorder),
+      status: stockStatus(total, reorder, total - held),
       cost:
         can.cost && onShelf && onShelf.costed > 0
           ? Math.round(onShelf.costSum / onShelf.costed)
@@ -431,7 +431,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     buyerTypes: PRICE_LISTS,
     medicine: { ...facts, reorderLevel: reorder },
     levelNow,
-    status: stockStatus(total, levelNow),
+    status: stockStatus(total, levelNow, total - held.qty),
     total,
     promised: held.qty,
     promisedOrders: held.orders,

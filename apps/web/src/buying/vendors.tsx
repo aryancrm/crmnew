@@ -90,7 +90,9 @@ export function VendorsPage() {
                       {row.company && row.company !== row.name && <div className="truncate text-[12px] text-slate-500">{row.company}</div>}
                     </td>
                     <td className={`${TD} text-[12.5px] text-slate-600`}>{[row.email, row.phone].filter(Boolean).join(" · ") || "—"}</td>
-                    <td className={`${TD} text-right font-semibold tabular-nums ${row.payables > 0 ? "text-slate-900" : "text-slate-400"}`}>{money(row.payables)}</td>
+                    <td className={`${TD} text-right font-semibold tabular-nums ${row.payables > 0 ? "text-slate-900" : "text-slate-400"}`}>{money(row.payables)}
+                      {row.fromBefore > 0 && <div className="text-[11px] font-normal text-slate-500">{row.fromBefore === row.payables ? "all" : money(row.fromBefore)} from before</div>}
+                    </td>
                     <td className={`${TD} text-right tabular-nums ${row.credits > 0 ? "font-semibold text-violet-700" : "text-slate-400"}`}>{money(row.credits)}</td>
                   </tr>
                 ))}
@@ -165,6 +167,11 @@ export function VendorPage() {
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="text-[12px] font-semibold text-slate-500">We owe them</div>
               <div className={`mt-1.5 text-[17px] leading-tight font-bold break-all tabular-nums ${vendor.payables > 0 ? "text-slate-900" : "text-slate-400"}`}>{money(vendor.payables)}</div>
+              {vendor.fromBefore > 0 && (
+                <div className="mt-1 text-[11px] text-slate-500">
+                  {vendor.fromBefore === vendor.payables ? "All" : money(vendor.fromBefore)} from before, no bill here
+                </div>
+              )}
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="text-[12px] font-semibold text-slate-500">Their credits</div>
