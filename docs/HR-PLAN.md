@@ -394,6 +394,12 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       of HR says Employees too. Pages the HR Portal has no name for keep theirs (Joining, Sign-ups,
       Org chart, Seats, Positions…); Date Openings, Attendance Check, Recruitment and Interns take
       the HR Portal's names when built. The employee portal's names are not changed here.
+  10. *The employee portal in the HR Portal's names* (the user, 14 Dec; **done**): under My Workspace,
+      as a normal employee had it: My Dashboard (was Home), My Payslips, My Leave and Request a Form
+      (was one link, Leave & forms: now two pages, leave with its balances, and forms with the days to
+      fix), My Documents; My Profile last (the HR Portal had none in its sidebar). HR's own My Workspace
+      gets Request a Form too. Still to build, then added in the same place: My Attendance, My DTR,
+      Help & Support, the Playbook; supervisors' My Team stays in their work app for now.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.

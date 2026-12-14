@@ -15,7 +15,7 @@ describe("HR's sidebar, as the HR Portal's", () => {
     const space = spaceFor(person("hr"), "/hr/people");
     expect(groupTitles("/hr/people").slice(0, 3)).toEqual(["", "My Workspace", "People"]);
     const mine = space.groups.find((group) => group.title === "My Workspace");
-    expect(allItems(mine?.items ?? []).map((item) => item.label)).toEqual(["My Dashboard", "My Payslips", "My Leave", "My Documents"]);
+    expect(allItems(mine?.items ?? []).map((item) => item.label)).toEqual(["My Dashboard", "My Payslips", "My Leave", "Request a Form", "My Documents"]);
   });
 
   it("keeps HR's sidebar on HR's own pages", () => {
@@ -25,8 +25,8 @@ describe("HR's sidebar, as the HR Portal's", () => {
     }
   });
 
-  it("leaves everyone else's Employee portal as it was", () => {
+  it("gives everyone else their Employee portal, without HR's pages", () => {
     expect(spaceFor(person("finance"), "/me/leave").key).toBe("portal");
-    expect(groupTitles("/me/leave", "finance")).not.toContain("My Workspace");
+    expect(groupTitles("/me/leave", "finance")).not.toContain("People");
   });
 });

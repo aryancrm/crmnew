@@ -120,6 +120,9 @@ export function MyLeavePage() {
     queryKey: ["leave", "mine"],
     queryFn: () => api<MyLeave>("/api/hr/leave/mine"),
   });
+  // Two pages of the portal, with the HR Portal's names (the user, 14 Dec): My Leave (/me/leave) and
+  // Request a Form (/me/leave?of=forms: forms and days to fix).
+  const formsOnly = params.get("of") === "forms";
   const [asking, setAsking] = useState(params.get("new") === "1");
   const [filing, setFiling] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -166,24 +169,29 @@ export function MyLeavePage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="My leave & forms"
+        title={formsOnly ? "Request a Form" : "My Leave"}
         sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
         actions={
-          // Actions, not tabs (5 Dec: a tab changes the page, a button does something): the usual
-          // one, Ask for leave, is the blue button; the other two sit beside it, outlined.
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setFixing(true)} className={OUTLINED}>
-              <Clock size={15} aria-hidden="true" /> Ask to fix a day
-            </Button>
-            <Button onClick={() => setFiling(true)} className={OUTLINED}>
-              <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
-            </Button>
+          // Actions, not tabs (5 Dec: a tab changes the page, a button does something): each page's
+          // usual one is the blue button (Ask for leave; File a form, Ask to fix a day beside it).
+          formsOnly ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => setFixing(true)} className={OUTLINED}>
+                <Clock size={15} aria-hidden="true" /> Ask to fix a day
+              </Button>
+              <Button variant="primary" onClick={() => setFiling(true)}>
+                <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
+              </Button>
+            </div>
+          ) : (
             <Button variant="primary" onClick={() => setAsking(true)}>
               <CalendarPlus size={15} aria-hidden="true" /> Ask for leave
             </Button>
-          </div>
+          )
         }
       />
+      {!formsOnly && (
+        <>
       <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
         {card("Vacation leave", b.vl, STRIP[0] ?? "")}
         {card("Sick leave", b.sl, STRIP[3] ?? "")}
@@ -233,6 +241,10 @@ export function MyLeavePage() {
         </ul>
         <Pager paged={leavePaged} />
       </section>
+        </>
+      )}
+      {formsOnly && (
+        <>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Forms: official business, work from home, overtime, reports
@@ -266,6 +278,8 @@ export function MyLeavePage() {
         <Pager paged={fixesPaged} />
       </section>
       <MySignatureCard />
+        </>
+      )}
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
       {fixing && <FixDialog approver={data.approver} onClose={() => setFixing(false)} />}
       {filing && <FormDialog approver={data.approver} onClose={() => setFiling(false)} />}

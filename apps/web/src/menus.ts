@@ -1837,14 +1837,15 @@ function ownDesk(me: Me): Space {
         groups: [
           { items: [{ ...home, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" }] },
           // HR are employees too: their own pages on top of the same sidebar, as the HR Portal's admins
-          // have them (the user, 12 Dec 2026: "the sidebar of admin were like this"). My Attendance,
-          // My DTR and Request a Form join here as each is built (docs/HR-PLAN.md step 7.5).
+          // have them (the user, 12 Dec 2026: "the sidebar of admin were like this"). My Attendance
+          // and My DTR join here as each is built (docs/HR-PLAN.md step 7.5).
           {
             title: "My Workspace",
             items: [
               { to: PORTAL, label: "My Dashboard", icon: House },
               { to: "/me/payslips", label: "My Payslips", icon: ReceiptText },
               { to: "/me/leave", label: "My Leave", icon: CalendarDays },
+              { to: "/me/leave?of=forms", label: "Request a Form", icon: ClipboardList },
               { to: "/me/documents", label: "My Documents", icon: FileText },
             ],
           },
@@ -2357,16 +2358,20 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
 
 export function portalSpace(me: Me): Space {
   const self = ownsHrSelf(me);
+  // The HR Portal's My Workspace, its names and order, which the employees already know (the user,
+  // 14 Dec 2026). My Attendance and My DTR join as each is built (docs/HR-PLAN.md step 7.5); My Profile
+  // the HR Portal never had in its sidebar, kept last.
   const mine: MenuItem[] = [
-    { to: PORTAL, label: "Home", icon: House },
-    { to: "/profile", label: "My profile", icon: UserRound, short: "Profile" },
+    { to: PORTAL, label: "My Dashboard", icon: House, short: "Home" },
     ...(self
       ? [
-          { to: "/me/leave", label: "Leave & forms", icon: CalendarDays, short: "Leave" },
-          { to: "/me/payslips", label: "Payslips", icon: ReceiptText },
-          { to: "/me/documents", label: "My documents", icon: FileText, short: "Papers" },
+          { to: "/me/payslips", label: "My Payslips", icon: ReceiptText, short: "Payslips" },
+          { to: "/me/leave", label: "My Leave", icon: CalendarDays, short: "Leave" },
+          { to: "/me/leave?of=forms", label: "Request a Form", icon: ClipboardList, short: "Forms" },
+          { to: "/me/documents", label: "My Documents", icon: FileText, short: "Papers" },
         ]
       : []),
+    { to: "/profile", label: "My Profile", icon: UserRound, short: "Profile" },
   ];
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
   return {
@@ -2374,7 +2379,7 @@ export function portalSpace(me: Me): Space {
     label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
-    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    groups: [{ title: "My Workspace", items: mine }, { title: "Workspace", items: apps }],
     tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
   };
 }
