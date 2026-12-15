@@ -407,7 +407,7 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       day left greyed "Insufficient leave"; the reason always asked; the sick leave papers and the
       note to hand the original certificate to HR. Days past the credits left are not refused: the
       person is asked, and once they agree the last days go without pay on the same request (payroll
-      counts them unpaid). Stored day by day (`person_leave_day`, migration 0210; every older leave
+      counts them unpaid). Stored day by day (`person_leave_day`, migration 0218; every older leave
       filled in from its first to its last day); attendance, payroll, the printout, the reports, the
       field calendars and the "on leave today" count read the exact days; Data checks has "Every
       leave has its days". Kept from our own rules where PLAN 12.13 says more than the HR Portal:
