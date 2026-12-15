@@ -20,9 +20,10 @@ export const LEAVE_WORDS: Record<LeaveKind, string> = {
   vl: "Vacation",
   sl: "Sick",
   lwop: "Without pay",
+  ml: "Maternity / Paternity",
   other: "Other",
 };
-const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", other: "Other" };
+const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", ml: "ML", other: "Other" };
 
 type Sort = "hours" | "late" | "absent" | "leave" | "name";
 type Row = AttendanceReport["people"][number];
@@ -83,7 +84,7 @@ export function AttendanceReportPage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title="Attendance report"
+        title="Attendance Report"
         sub={`${data.from === data.to ? short(data.from) : `${short(data.from)} – ${short(data.to)}`} · ${counted(t.people, "person", "people")}`}
       >
         <RangePicker />

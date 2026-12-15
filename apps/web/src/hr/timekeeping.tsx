@@ -48,7 +48,7 @@ export function TimekeepingPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Timekeeping"
+        title="DTR"
         sub="The biometric workbook (its TIMEKEEPING sheet), any run of days. It is read first and nothing is kept until you import; the CRM's own attendance is never written over."
       />
       {data.can.upload && <ImportCard />}

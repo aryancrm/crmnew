@@ -20,12 +20,14 @@ import type {
   HrReportList,
   HrReportPeriod,
   HrReportValue,
+  LeaveDay,
   LeaveKind,
   Letterhead,
   Me,
 } from "../types";
 import { attendanceReport } from "./attendance";
 import { balancesOf, KIND_WORDS, withDays } from "./leave";
+import { leaveDatesSql } from "./leave-days";
 import { OT_TYPES } from "./leave-rules";
 import { HR_ROLES } from "./people";
 import { dayWords } from "./print";
@@ -297,10 +299,10 @@ const REPORTS: Report[] = [
     group: "Leave and forms",
     period: "range",
     build: async (db, _me, asked) => {
-      const found = await rows<{ personId: number; name: string; company: string; kind: LeaveKind; from: string; to: string; halfDay: boolean; reason: string | null }>(
+      const found = await rows<{ personId: number; name: string; company: string; kind: LeaveKind; from: string; to: string; halfDay: boolean; dates: LeaveDay[]; reason: string | null }>(
         db,
         sql`select l.person_id::int as "personId", p.name, e.company, l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from",
-            to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay", l.reason
+            to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay", ${leaveDatesSql("l")} as dates, l.reason
           from person_leave l join person p on p.id = l.person_id join employee e on e.person_id = p.id
           where l.status = 'approved' and l.from_day <= ${asked.to}::date and l.to_day >= ${asked.from}::date ${co(asked)}
           order by l.from_day, p.name`,

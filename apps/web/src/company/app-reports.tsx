@@ -65,7 +65,7 @@ export const APP_REPORTS: Record<string, App> = {
     ],
   },
   hr: {
-    title: "HR reports",
+    title: "Custom Reports",
     about: "Who works here, in which team and seat, who joined and left, and their days.",
     look: "a person",
     items: [

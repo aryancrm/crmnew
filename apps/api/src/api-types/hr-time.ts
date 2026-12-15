@@ -26,6 +26,8 @@ export type AttendanceDay = {
   /** Leave HR recorded for this working day (a half day leaves the other half to work). */
   leave: LeaveKind | null;
   halfDay: boolean;
+  /** A leave day past the credits, without pay on a paid leave (14 Dec 2026). */
+  unpaidLeave?: boolean;
   /** An approved form: official business or work from home (the day counts as worked). */
   form: "ob" | "wfh" | null;
   /** Approved overtime that day (an overtime form), in minutes. */
@@ -36,8 +38,12 @@ export type AttendanceDay = {
   note: string | null;
 };
 
-/** Vacation, sick, without pay, other. */
-export type LeaveKind = "vl" | "sl" | "lwop" | "other";
+/** Vacation, sick, without pay, maternity / paternity (the HR Portal's kinds), other (HR's). */
+export type LeaveKind = "vl" | "sl" | "lwop" | "ml" | "other";
+
+/** One day of a leave (14 Dec 2026, as the HR Portal files them): whole or half, and whether it
+ *  goes without pay (days past the credits left, when the person agreed). */
+export type LeaveDay = { day: string; half: boolean; unpaid: boolean };
 
 export type LeaveRow = {
   id: number;
@@ -46,6 +52,8 @@ export type LeaveRow = {
   from: string;
   to: string;
   halfDay: boolean;
+  /** Its exact days. */
+  dates: LeaveDay[];
   /** Working days it takes (a half day is 0.5). */
   days: number;
   reason: string | null;

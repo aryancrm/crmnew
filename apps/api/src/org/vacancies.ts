@@ -136,7 +136,7 @@ export async function giveCover(
   );
   // A lead covers only an empty seat; someone away from a held seat is for HR or the Admin.
   if (held && !HR_WRITE_ROLES.includes(me.role) && !ORG_CHANGE_ROLES.includes(me.role))
-    throw new Refusal(409, "taken", "Someone sits in that seat: it isn't vacant.");
+    throw new Refusal(409, "taken", "That seat is already filled: it isn't vacant.");
   await coverSeat(db, me, seatId, input, roles);
 }
 

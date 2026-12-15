@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Eye, EyeOff } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { ME, useMe } from "../auth";
-import { APP_HOME } from "../menus";
+import { startOf } from "../menus";
 
 export function ChangePassword() {
   const me = useMe().data;
@@ -28,9 +29,16 @@ export function ChangePassword() {
     }
     try {
       await api("/api/auth/password", { body: { current, next } });
+      // The first password of their own: straight on to where a sign-in opens (their portal; the
+      // Admin, their app). Leave first, then refresh: refreshing first swapped the screen under this
+      // form and the move was lost, so they were left on "Change password" as if asked again (14 Dec).
+      if (first && me) {
+        queries.setQueryData(ME, { ...me, mustChangePassword: false });
+        navigate(startOf(me), { replace: true });
+        void queries.invalidateQueries({ queryKey: ME });
+        return;
+      }
       await queries.invalidateQueries({ queryKey: ME });
-      // The first password of their own: straight on to their work.
-      if (first) return navigate(APP_HOME, { replace: true });
       setAgain("");
       setDone(true);
       setCurrent("");
@@ -133,22 +141,36 @@ function Field(props: {
   autoComplete: string;
   error?: string;
 }) {
+  // Each box has its own eye, as the sign-in page has (12 Dec 2026): to check what was typed.
+  const [shown, setShown] = useState(false);
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={props.id} className="text-xs font-medium text-ink-2">
         {props.label}
       </label>
-      <input
-        id={props.id}
-        type="password"
-        required
-        autoComplete={props.autoComplete}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-        aria-invalid={Boolean(props.error)}
-        aria-describedby={props.error ? `${props.id}-error` : undefined}
-        className="h-11 rounded-lg border border-field bg-white px-3"
-      />
+      <div className="relative">
+        <input
+          id={props.id}
+          type={shown ? "text" : "password"}
+          required
+          autoComplete={props.autoComplete}
+          value={props.value}
+          onChange={(event) => props.onChange(event.target.value)}
+          aria-invalid={Boolean(props.error)}
+          aria-describedby={props.error ? `${props.id}-error` : undefined}
+          className="h-11 w-full rounded-lg border border-field bg-white px-3 pr-12"
+        />
+        <button
+          type="button"
+          onClick={() => setShown(!shown)}
+          aria-label={shown ? "Hide password" : "Show password"}
+          aria-pressed={shown}
+          title={shown ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-1.5 grid w-10 place-items-center rounded-full text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          {shown ? <EyeOff className="size-[18px]" aria-hidden="true" /> : <Eye className="size-[18px]" aria-hidden="true" />}
+        </button>
+      </div>
       {props.error && (
         <div id={`${props.id}-error`} className="text-[13px] text-bad">
           {props.error}

@@ -494,7 +494,7 @@ export function AddPersonDialog({
     <Dialog
       title={
         seat
-          ? `Put a person in: ${seatWords(seat)}`
+          ? `Assign a person: ${seatWords(seat)}`
           : `Add to ${unit.name}`
       }
       sub={
@@ -828,8 +828,8 @@ export function LeaveDialog({
   }
   return (
     <Dialog
-      title={`${holder.name} leaves`}
-      sub="Their login stops now. Nothing they worked on is lost."
+      title={`Mark ${holder.name} as left`}
+      sub="Their login stops working now. Their records and work are kept."
       onClose={onClose}
       busy={action.busy}
     >
@@ -838,18 +838,18 @@ export function LeaveDialog({
           icon={UserMinus}
           title={seats.map((one) => (
             <span key={one.id} className="block">
-              {seatWords(one)} <span className="font-normal">stays, empty{one.boss ? `; its work waits with ${one.boss}` : ""}.</span>
+              {seatWords(one)} <span className="font-normal">becomes vacant{one.boss ? `; ${one.boss} handles its work for now` : ""}.</span>
             </span>
           ))}
         >
           {(customers > 0 || orders > 0) && (
             <>
-              {customers} {customers === 1 ? "customer" : "customers"} and {orders} open {orders === 1 ? "order" : "orders"} stay with the seat for whoever sits there next.
+              {customers} {customers === 1 ? "customer" : "customers"} and {orders} open {orders === 1 ? "order" : "orders"} stay with the seat for the next person assigned to it.
             </>
           )}
         </Notice>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label text="Why">
+          <Label text="Reason">
             <select
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -861,7 +861,7 @@ export function LeaveDialog({
             </select>
           </Label>
           {reason === "Other" && (
-            <Label text="In a few words">
+            <Label text="Please specify">
               <input
                 value={other}
                 onChange={(event) => setOther(event.target.value)}
@@ -876,7 +876,7 @@ export function LeaveDialog({
             Cancel
           </Button>
           <Button type="submit" variant="danger" disabled={action.busy}>
-            {action.busy ? "Saving…" : `${holder.name} has left`}
+            {action.busy ? "Saving…" : "Mark as left"}
           </Button>
         </div>
       </form>

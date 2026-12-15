@@ -326,7 +326,7 @@ for (const unit of chart) {
     if (write && channel && !found.channelId) await db.execute(sql`update org_unit set channel_id = ${channel.id} where id = ${found.id}`);
     // A box found somewhere else than the chart has it goes where the chart has it.
     if (write && parentId && parentId > 0 && found.parentId !== parentId && found.id !== parentId) {
-      await updateUnit(db, me, found.id, { parentId });
+      await updateUnit(db, asHr(me), found.id, { parentId });
       madeUnits.push(`${known.names[0]} (moved to its place on the chart)`);
     }
     continue;

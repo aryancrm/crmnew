@@ -72,7 +72,7 @@ Open the site, pick your department, type the **Login ID** below and your own pa
 | In-licensing & Regulatory Department › Regulatory Affairs | Amisha Koul | Regulatory Affairs Coachee | reg12 |
 | IT Division | Jade Atyla Madigal | Employee Happiness Coachee | staff5 |
 | IT Division | Linus Aurin | Employee Happiness Coachee | staff6 |
-| IT Division | Cendric Angelo Gencianos | Employee Happiness Coachee | staff7 |
+| IT Division | Cedric Angelo Gencianos | Employee Happiness Coachee | staff7 |
 | IT Division | Aaron Manila | Employee Happiness Coachee | staff8 |
 | IT Division | Zildian Bermas | Employee Happiness Coachee | staff9 |
 | Modern trade | Malou Jagonoy | Chief Operating Officer – Modern Trade | tl14 |

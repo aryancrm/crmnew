@@ -367,6 +367,58 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
    exit interview. (The clearance itself is built: 4c.)
 6. **HR's Home (about half a week).** What is due today, the figures, the reports. (The reports,
    *Due soon* among them, are built: 4c; HR's Home page is still to do.)
+7. **Moving over from the HR Portal (from 10 Dec 2026).** What the HR Portal (hr.getmeds.ph) does
+   that the CRM does not yet, in this order. The HR Portal's rules are read from its migration notes
+   (System Memory › HR Portal Memory › Migration to Bishnoi One) and are *to confirm with HR*:
+   1. *Leave earned each month:* 0.83 day of VL and SL a month instead of 10 at once, the month a
+      person becomes regular, the new year on 1 Jan. Needed before 1 Jan 2027.
+   2. *Date Openings:* HR opens past dates so a late leave or form can still be filed.
+   3. *Leave:* edit one still waiting, HR returns one for fixing, extend a sick leave, pick dates one
+      by one, "also out" days, moved up to HR after 2 days, decide many at once, marked as encoded.
+   4. *Forms:* an Official Business with several stops; edit one before it is decided.
+   5. *The employee's own pages, as the HR Portal has them* (its My Workspace: Dashboard, Payslips,
+      Attendance, DTR, Leave, Request a Form, Documents):
+      - **My attendance** in the portal's side menu (today it is reached only from the clock card);
+      - **My DTR**: one's days for a cut-off, to read and print;
+      - **Request a Form** as its own item in the portal's menu, apart from Leave.
+   6. *Attendance Check:* absent with nothing filed, waiting for a decision, leave approved but
+      worked, late not covered.
+   7. *Alerts in the bell:* birthdays, work anniversaries, probation months 3 and 5, the approvers'
+      morning list.
+   8. *Government numbers hidden*, shown only when asked, each look recorded.
+   9. *HR's menu in the HR Portal's names* (the user, 10 Dec; **done**): HR Dashboard, Employees,
+      Attendance Today (was Who's working), Leave Requests and Form Requests (was one link, Leave &
+      forms: the same page opened on leave, with the attendance days to put right, or on forms, each
+      with its own count), DTR (was Timekeeping), HR Documents; the groups Leave & Attendance (was
+      Time & leave) and Payroll (was Pay). Each page's title matches. The CEO's and the Admin's view
+      of HR says Employees too. Pages the HR Portal has no name for keep theirs (Joining, Sign-ups,
+      Org chart, Seats, Positions…); Date Openings, Attendance Check, Recruitment and Interns take
+      the HR Portal's names when built. The employee portal's names are not changed here.
+  10. *The employee portal in the HR Portal's names* (the user, 14 Dec; **done**): under My Workspace,
+      as a normal employee had it: My Dashboard (was Home), My Payslips, My Leave and Request a Form
+      (was one link, Leave & forms: now two pages, leave with its balances, and forms with the days to
+      fix), My Documents; My Profile last (the HR Portal had none in its sidebar). HR's own My Workspace
+      gets Request a Form too. Still to build, then added in the same place: My Attendance, My DTR,
+      Help & Support, the Playbook; supervisors' My Team stays in their work app for now.
+  11. *Filing a leave as the HR Portal does* (the user, 14 Dec; **done**): "File a leave" with the
+      days picked on a calendar, any days, each whole or half (rest days and holidays greyed, the
+      holiday named); "Goes to <supervisor> · <title>" on top; the HR Portal's types (Vacation, Sick,
+      Without Pay, Maternity / Paternity; "Other" stays HR's to record); a paid type with under half a
+      day left greyed "Insufficient leave"; the reason always asked; the sick leave papers and the
+      note to hand the original certificate to HR. Days past the credits left are not refused: the
+      person is asked, and once they agree the last days go without pay on the same request (payroll
+      counts them unpaid). Stored day by day (`person_leave_day`, migration 0218; every older leave
+      filled in from its first to its last day); attendance, payroll, the printout, the reports, the
+      field calendars and the "on leave today" count read the exact days; Data checks has "Every
+      leave has its days". Kept from our own rules where PLAN 12.13 says more than the HR Portal:
+      leave up to a month back (the HR Portal: sick leave two days back). HR's own recording of
+      leave stays a first and a last day. Still to come with Date Openings: HR opening past dates.
+
+   Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
+   PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.
+   Not brought over: an archive that erases the person, a revoke that deletes the leave, offsetting
+   (ended 30 Nov). Before anything is moved: every file copied out of the HR Portal's database before
+   13 Dec, and each person's employee ID in the CRM (decision 4).
 
 About seven weeks in all. Then HR and Automated-Excel run side by side for one or two pay periods;
 HR moves over once the DTR and the payroll match.

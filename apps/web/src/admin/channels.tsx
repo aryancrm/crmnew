@@ -135,7 +135,7 @@ function Channels({ tree }: { tree: OrgTree }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Channels"
+        title="Sales Channels"
         sub={[
           `${open.length} ${open.length === 1 ? "channel" : "channels"}`,
           `${people} ${people === 1 ? "person" : "people"}`,

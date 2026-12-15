@@ -262,7 +262,7 @@ describe("HR's one queue", () => {
   it("counts everything waiting across leave, forms and attendance, as the lists do", async () => {
     expect((await send("ryan", "/api/hr/fixes", { day: yesterday, timeIn: "07:00", reason: "Forgot" })).status).toBe(200);
     const leave = new FormData();
-    for (const [key, value] of Object.entries({ kind: "lwop", from: soon[4] as string, to: soon[4] as string }))
+    for (const [key, value] of Object.entries({ kind: "lwop", from: soon[4] as string, to: soon[4] as string, reason: "Errand" }))
       leave.set(key, value);
     expect(
       (await app.request("/api/hr/leave/request", { method: "POST", headers: { cookie: cookies.jane as string }, body: leave }))

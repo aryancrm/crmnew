@@ -1719,7 +1719,7 @@ Modern Trade playbook.
 
 Read from the chart (the two boxes cropped alone, 17 Nov): the Digital Marketing Coaching Department
 has Ms. Kriscel Calbayar (Digital Marketing Coach) and Mr. Arnel Catome (Multimedia Artist); the IT
-Division has five Employee Happiness Coachees (Mr. Jade Atyla Madigal, Mr. Linus Aurin, Mr. Cendric
+Division has five Employee Happiness Coachees (Mr. Jade Atyla Madigal, Mr. Linus Aurin, Mr. Cedric
 Angelo Gencianos, Mr. Aaron Manila, Mr. Zildian Bermas). No head is drawn in either box: they report
 to the Founder. They sell nothing. Aryan (17 Nov): they may write their day in the CRM, what they did,
 what they are doing today and tomorrow; optional, nothing is chased. A "Leads by source" screen for
@@ -6031,3 +6031,4 @@ per person; a lead's view is one row per person, capped.
 - 15 Dec (498), Field Today: tapping a stop in the route (or its pin) no longer opens the visit; the map shows the road from the rep to that stop, as Google Maps does: a blue road line, the rep's own dot, and "14 min · 9.4 km from you by road", with Directions, I'm here or Open the visit, and Back to your route. The road comes from an open road router (OSRM, OpenStreetMap's roads) asked by the phone itself, so our server does no work; with no road found it draws a straight line and says so. The router's public server is for light use; we can host our own later (one line, field/road.ts).
 - 15 Dec (499), a switched-off customer no longer reads "Couldn't load this customer": the CRM's Today and Dashboard skip follow-ups, calls back and quotations of customers switched off or merged; opening one that Clean-up merged goes straight to the one kept, and one switched off says "This customer is switched off. Their orders and history are kept." with Go back.
 - 15 Dec (500), a switched-off customer's page opens to read only (Aryan's rule, nothing with history is deleted): a note "Switched off" on top, their orders, timeline, files and prices as before, and no buttons or next steps; editing, ordering, quoting and deals on them are still refused by the server. A merged one still opens the one kept.
+- 10 Dec (501), the user: HR's menu in the names of the HR Portal HR already knows (HR-PLAN step 7.9): **HR Dashboard, Employees, Attendance Today, Leave Requests, Form Requests** (one page, two links, each with its own count), **DTR**, **HR Documents**; groups **Leave & Attendance** and **Payroll**; page titles to match; the CEO's view of HR says Employees. Only HR's menu: the employee portal keeps its names.

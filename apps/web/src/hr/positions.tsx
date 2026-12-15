@@ -54,7 +54,7 @@ export function HrPositionsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Positions"
+        title="Job Titles"
         sub="What a record may say as someone's position. Archived ones aren't offered any more; records that say them keep them."
       />
       {data.can.change && (

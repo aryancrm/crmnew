@@ -10,6 +10,7 @@ import { fixesOf, mayAskFix } from "./corrections";
 import { hrEvent } from "./events";
 import { biometricMonth, seesBiometric } from "./timekeeping";
 import { type DayHoliday, holidayNamesOf, holidaysOf } from "./holidays";
+import { countDays, keepLeaveDays, leaveDatesSql, rangeDates } from "./leave-days";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
@@ -44,7 +45,7 @@ export const ATTENDANCE_ALL_ROLES: Role[] = ["ceo", "hr"];
 /** Who changes it (puts a day right, records leave): HR (the Admin by acting through HR's
  *  account). The CEO reads the report. */
 export const ATTENDANCE_WRITE_ROLES: Role[] = ["hr"];
-const LEAVE_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "other"];
+const LEAVE_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "ml", "other"];
 /** Who sees their own team's (whoever reports to them, down the line). */
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];
 
@@ -256,11 +257,13 @@ function dayOf(
   // A day before they joined isn't theirs to miss (a time in that day still counts).
   const kind =
     hiredOn && day < hiredOn && !row ? "before" : holiday ? "holiday" : work ? "work" : "rest";
-  // Leave counts only on a working day.
+  // Leave counts only on a working day, and only on its own days (14 Dec 2026: a leave holds any days).
   const onLeave =
-    kind === "work" ? leaves.find((one) => one.from <= day && one.to >= day) : undefined;
+    kind === "work" ? leaves.find((one) => one.dates.some((date) => date.day === day)) : undefined;
+  const leaveDay = onLeave?.dates.find((date) => date.day === day);
   const leave = onLeave?.kind ?? null;
-  const halfDay = Boolean(onLeave?.halfDay);
+  const halfDay = Boolean(leaveDay?.half);
+  const unpaidLeave = Boolean(leaveDay?.unpaid);
   // An approved official business or work from home covers the day; overtime adds its hours.
   const covering = forms.find((one) => one.day === day && one.kind !== "ot") ?? null;
   const form = covering?.kind === "ob" || covering?.kind === "wfh" ? covering.kind : null;
@@ -293,6 +296,7 @@ function dayOf(
       absent: kind === "work" && day < today && !onLeave && !form,
       leave,
       halfDay,
+      unpaidLeave,
       form,
       overtimeMinutes,
       overtime,
@@ -326,6 +330,7 @@ function dayOf(
     absent: false,
     leave,
     halfDay,
+    unpaidLeave,
     form,
     overtimeMinutes,
     overtime,
@@ -406,7 +411,8 @@ async function leavesOf(
   const found = await rows<Omit<LeaveRow, "days">>(
     db,
     sql`select l.id::int as id, l.person_id::int as "personId", l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from",
-        to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay", l.reason, m.name as "madeBy",
+        to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay", ${leaveDatesSql("l")} as dates,
+        l.reason, m.name as "madeBy",
         ${iso("l.made_at")} as "madeAt"
       from person_leave l join person m on m.id = l.made_by
       where l.status = 'approved' and l.from_day <= ${to}::date and l.to_day >= ${from}::date
@@ -668,7 +674,7 @@ export async function attendanceMonth(
   const holidaySet = new Set(holidays.keys());
   const leaves = (leaveMap.get(personId) ?? []).map((one) => ({
     ...one,
-    days: leaveDays(one.from, one.to, one.halfDay, schedule, holidaySet),
+    days: countDays(one.dates, schedule, holidaySet).days,
   }));
   const days: AttendanceDay[] = [];
   for (let at = first; at <= last; at = addDays(at, 1))
@@ -781,11 +787,14 @@ export async function recordLeave(
   return db.transaction(async (tx) => {
     // One person's leave is recorded one at a time, so two can't overlap.
     await tx.execute(sql`select id from person where id = ${person.id} for update`);
+    // Overlap by the days themselves: a leave of Monday and Friday leaves the days between free.
     const [overlap] = await rows<{ from: string; to: string }>(
       tx,
-      sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
-        from person_leave where person_id = ${person.id} and status in ('approved', 'asked')
-          and from_day <= ${to}::date and to_day >= ${input.from}::date limit 1`,
+      sql`select to_char(min(d.day), 'YYYY-MM-DD') as "from", to_char(max(d.day), 'YYYY-MM-DD') as "to"
+        from person_leave l join person_leave_day d on d.leave_id = l.id
+        where l.person_id = ${person.id} and l.status in ('approved', 'asked')
+          and d.day between ${input.from}::date and ${to}::date
+        group by l.id limit 1`,
     );
     if (overlap)
       throw new Refusal(
@@ -800,6 +809,7 @@ export async function recordLeave(
         values (${person.id}, ${input.kind}, ${input.from}::date, ${to}::date, ${Boolean(input.halfDay)},
           ${input.reason?.trim() || null}, ${me.id}, ${me.id}, now()) returning id::int as id`,
     );
+    await keepLeaveDays(tx, made?.id as number, rangeDates(input.from, to, Boolean(input.halfDay)));
     return { id: made?.id as number };
   });
 }

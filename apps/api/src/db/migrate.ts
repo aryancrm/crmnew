@@ -37,6 +37,9 @@ export const RENAMED: Record<string, string> = {
   "0195_authz_session_link.sql": "0199_authz_session_link.sql",
   "0196_recycle_bin.sql": "0200_recycle_bin.sql",
   "0197_desk_password_off.sql": "0201_desk_password_off.sql",
+  // 15 Dec 2026: main used 0210-0217 (marketing, promos, the CRM, the field app) while hr used 0210
+  // for a leave's days; hr's moves after main's (only computer copies ran the old name).
+  "0210_leave_days.sql": "0218_leave_days.sql",
 };
 
 export async function migrate(db: Database, dir = DIR): Promise<string[]> {
