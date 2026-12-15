@@ -10,7 +10,7 @@ import { hqName } from "../../team/hq-name";
 import { count, dayLabel, peso, timeLabel, useAction } from "../../ui";
 import { nextDeliveryDay, papersAskedIn } from "../form-helps";
 import { EMPTY_FILL, FILLS, type FillKey, type FillPaper } from "./customer-pick";
-import { AGENCY_OF_SOURCE, type Draft, GL_SOURCES, type Line, NEED_ALIAS, PAPERS, type Relief, USUAL, centavos, draftKey, exVat, manilaToday, needSay, plainName, readDraft, reliefOf } from "./kit";
+import { AGENCY_OF_SOURCE, type Draft, GL_SOURCES, type Line, NEED_ALIAS, PAPERS, type Relief, USUAL, centavos, typeOf, draftKey, exVat, manilaToday, needSay, plainName, readDraft, reliefOf } from "./kit";
 import { readRules } from "@2mg/api/app-settings";
 import { DIVISION_BUYERS, NO_SUB_DIVISION, ORDER_SOURCES, type OrderTypeKey, PAP_DIVISIONS, PAP_PROGRAMS, PAYMENT_TERMS, REFERRAL_SOURCE, RX_DIVISIONS, divisionOf, divisionRule, isPatientType, subDivisionOfArea, termsOfLabel } from "@2mg/api/divisions";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
@@ -373,14 +373,22 @@ export function useOrderForm({ fix = false, change: management = false }: OrderN
   };
   // A customer picked: the order type follows their kind (12 Dec). A patient starts as Patient; a
   // business picks With their PO or No PO. An order being fixed or approved keeps its own.
+  // Since 15 Dec it is set by the kind, never picked: a hospital's or a government's is With their PO,
+  // any other business's No PO; a patient's stays Patient, Senior / PWD or a guarantee letter.
   useEffect(() => {
     if (!picked || fixId || management) return;
-    if (picked.kind === "patient" ? !isPatientType(orderType) : isPatientType(orderType)) {
-      setOrderType(picked.kind === "patient" ? "patient" : null);
+    if (picked.kind === "patient") {
+      if (!isPatientType(orderType)) {
+        setOrderType("patient");
+        setRelief(null);
+        setProgram("");
+      }
+    } else if (orderType !== typeOf(picked.kind)) {
+      setOrderType(typeOf(picked.kind));
       setRelief(null);
       setProgram("");
     }
-  }, [picked?.id, picked?.kind]);
+  }, [picked?.id, picked?.kind, orderType]);
   // The customers shown: the Division's usual buyers, unless every customer is asked for.
   const divisionKinds = DIVISION_BUYERS[pickedDivision] ?? null;
   // A business's order type never lists patients (19 Nov).

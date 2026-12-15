@@ -57,6 +57,17 @@ export function Part({
   );
 }
 
+/** One of the form's five parts with its heading (15 Dec, the developer: Customer Details, Delivery
+ *  Address, Attachments, Order Details, Terms and Conditions), a line between each; no numbers. */
+export function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-3 border-t border-slate-200 pt-5 first:border-t-0 first:pt-0">
+      <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 /** A field's name: plain words, no capitals (Aryan, 1 Dec), a star when it is needed. */
 export function Label({ text, needed }: { text: string; needed?: boolean }) {
   return (
@@ -101,6 +112,12 @@ export const NEED_ALIAS: Record<string, string> = {
  *  A guarantee letter is a tick on a patient's order, not a choice of its own. */
 export function typesFor(kind: string): OrderTypeKey[] {
   return kind === "patient" ? ["patient", "senior_pwd"] : ["po", "no_po"];
+}
+/** The order type a customer's kind gives by itself (15 Dec, the developer: "removal of the order
+ *  type"): what we receive from them. A hospital or a government buyer sends its PO; a distributor,
+ *  a drugstore or a doctor orders without one; a patient is a patient (Senior / PWD is a tick). */
+export function typeOf(kind: string): OrderTypeKey {
+  return kind === "patient" ? "patient" : kind === "hospital" || kind === "government" ? "po" : "no_po";
 }
 
 export const TYPE_LOOK: Record<OrderTypeKey, { icon: typeof Pill; tone: string }> = {

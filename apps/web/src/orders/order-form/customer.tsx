@@ -4,9 +4,8 @@ import { initials } from "../../look";
 import { Notice } from "../../notice";
 import { PageState, dayLabel, peso } from "../../ui";
 import { CustomerCombo } from "./customer-pick";
-import { BOX, ChoiceTile, FIELD, FIELD_LABEL, HELP, Label, SELECT, TYPE_LOOK, monthYear, typesFor } from "./kit";
+import { BOX, FIELD, FIELD_LABEL, HELP, Label, SELECT, monthYear } from "./kit";
 import type { OrderForm } from "./state";
-import { ORDER_TYPE_HINT, ORDER_TYPE_LABEL } from "@2mg/api/divisions";
 import { priceText } from "@2mg/api/price";
 import { Banknote, Wallet } from "lucide-react";
 
@@ -253,43 +252,13 @@ export function CustomerSection({ f }: { f: OrderForm }) {
             onAdd={() => setAdding(true)}
           />
         )}
-        {/* The order's type follows the customer (12 Dec, the developer): a patient's order is
-            Patient or Senior / PWD (a guarantee letter is picked in the Source); a business's is With
-            their PO or No PO. Nothing to pick before the customer. */}
+        {/* No order type to pick (15 Dec, the developer): it follows the customer. A hospital or a
+            government buyer sends their PO; a distributor, a drugstore or a doctor orders without; a
+            patient's order is the patient's, Senior / PWD a choice below (a guarantee letter is
+            picked in the Source). */}
         {picked && (
         <div className="flex flex-col gap-1.5">
-          <Label text="Order type" needed />
-          <div
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]"
-            role="radiogroup"
-            aria-label="Order type"
-          >
-            {typesFor(picked.kind)
-              .map((key) => (
-                <ChoiceTile
-                  key={key}
-                  on={orderType === "gl" ? (key === "senior_pwd") === glSenior : orderType === key}
-                  disabled={management}
-                  icon={TYPE_LOOK[key].icon}
-                  tone={TYPE_LOOK[key].tone}
-                  title={ORDER_TYPE_LABEL[key]}
-                  hint={ORDER_TYPE_HINT[key]}
-                  stacked
-                  onPick={() => {
-                    if (orderType === "gl") {
-                      // The letter stays ticked: only Patient or Senior / PWD changes.
-                      setGlSenior(key === "senior_pwd");
-                      if (key !== "senior_pwd") setRelief(null);
-                      return;
-                    }
-                    setOrderType(key);
-                    // Only a Senior / PWD order has their price.
-                    if (key !== "senior_pwd") setRelief(null);
-                  }}
-                />
-              ))}
-          </div>
-          {picked.kind === "patient" && (seniorOrder || relief) ? (
+          {picked.kind === "patient" ? (
           // A senior citizen's or PWD's ID shown: 20% off and no VAT (the law), or a promo
           // without VAT when lower, never both. Management keeps what the MedRep chose. A Senior /
           // PWD order picks which (19 Nov); no other type has it.
@@ -306,7 +275,6 @@ export function CustomerSection({ f }: { f: OrderForm }) {
                     { kind: "pwd", label: "PWD" },
                   ] as const
                 )
-                  .filter((choice) => !(seniorOrder && choice.kind === null))
                   .map((choice) => {
                   const on = (relief?.kind ?? null) === choice.kind;
                   return (
@@ -316,6 +284,10 @@ export function CustomerSection({ f }: { f: OrderForm }) {
                       disabled={management}
                       aria-pressed={on}
                       onClick={() => {
+                        // The order's type follows: Senior / PWD, or the patient's own (a
+                        // guarantee letter stays one, its Senior / PWD a tick beside it).
+                        if (orderType === "gl") setGlSenior(Boolean(choice.kind));
+                        else setOrderType(choice.kind ? "senior_pwd" : "patient");
                         setRelief(
                           choice.kind
                             ? {
@@ -408,11 +380,8 @@ export function CustomerSection({ f }: { f: OrderForm }) {
                 onChange={(event) => setCustomerPo(event.target.value)}
                 className={FIELD}
               />
-              {orderType === "po" && <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Documents.</span>}
+              {orderType === "po" && <span className={HELP}>As on their PO: it goes on the invoice. Attach the PO under Attachments.</span>}
             </label>
-          )}
-          {!orderType && (
-            <span className="text-[12px] text-amber-700">Pick the order type: the papers it needs follow.</span>
           )}
         </div>
         )}

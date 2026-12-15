@@ -91,6 +91,9 @@ export function CustomerDialog(props: {
   const [kind, setKind] = useState<CustomerKind>(
     now?.kind ?? (props.kind && (props.onlyKind || kinds.some((entry) => entry.key === props.kind)) ? props.kind : (kinds[0]?.key ?? props.kind ?? "hospital")),
   );
+  // The Customer Type is picked first, on its own (15 Dec, the developer: Add Customer, then the
+  // type, then the form), unless there is only one to pick or it is fixed already.
+  const [picking, setPicking] = useState(!now && !props.onlyKind && kinds.length > 1);
   const [name, setName] = useState(now?.name ?? props.name ?? "");
   // A patient's or doctor's title, first and last name (getmeds-system's form, 12 Dec); the name the
   // lists show is made of them. One on file from before has its name split once to start from.
@@ -297,29 +300,31 @@ export function CustomerDialog(props: {
       onClose={props.onClose}
       busy={action.busy}
     >
+      {picking ? (
+        <KindPicker
+          kinds={kinds}
+          picked={kind}
+          onPick={(one) => {
+            setKind(one);
+            setPicking(false);
+          }}
+        />
+      ) : (
       <form onSubmit={submit} className="flex flex-col gap-4">
         {!now && !props.onlyKind && (
-          <fieldset className="space-y-1.5">
-            <legend className="text-xs font-semibold text-slate-600">Customer Type</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {kinds.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  aria-pressed={kind === entry.key}
-                  onClick={() => setKind(entry.key)}
-                  className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
-                    kind === entry.key
-                      ? "bg-emerald-700 text-white shadow-2xs"
-                      : "text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-[13px]">
+            <span>
+              <span className="text-slate-500">{groupOf(kind)} · </span>
+              <span className="font-semibold text-slate-900">{label}</span>
+            </span>
+            {kinds.length > 1 && (
+              <button type="button" onClick={() => setPicking(true)} className="text-xs font-semibold text-brand hover:underline">
+                Change type
+              </button>
+            )}
+          </div>
         )}
+        <SectionHead first>Customer Details</SectionHead>
         {/* The name first, then the phone (12 Dec, the developer): a person's title, first and
             last name on one line; an existing customer shows once the name or number is whole. */}
         {person ? (
@@ -497,30 +502,6 @@ export function CustomerDialog(props: {
             </Field>
           </div>
         </div>
-        <PlacePicker
-          value={place}
-          onChange={setPlace}
-          typedBefore={typedBefore}
-          townError={action.at("townCode") ?? action.at("city")}
-          barangayError={action.at("barangayCode")}
-        />
-        <Field label="Street address (house, street, building)" error={action.at("address")}>
-          {(field) => (
-            <input
-              {...field}
-              className={INPUT}
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-          )}
-        </Field>
-        <label className="-mt-2 flex items-center gap-2 text-[12.5px] text-slate-700">
-          <input type="checkbox" checked={sameDelivery} onChange={(event) => setSameDelivery(event.target.checked)} />
-          Deliver to this address
-        </label>
-        {!sameDelivery && (
-          <AddressInput label="Deliver to" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
-        )}
         {contactAsked && (
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Person to call" error={action.at("contactName")}>
@@ -550,6 +531,37 @@ export function CustomerDialog(props: {
                 <PhoneInput {...field} className={INPUT} value={contactPhone} onValue={setContactPhone} />
               )}
             </Field>
+          </div>
+        )}
+        <SectionHead>Delivery Address</SectionHead>
+        <PlacePicker
+          value={place}
+          onChange={setPlace}
+          typedBefore={typedBefore}
+          townError={action.at("townCode") ?? action.at("city")}
+          barangayError={action.at("barangayCode")}
+        />
+        <Field label="Street address (house, street, building)" error={action.at("address")}>
+          {(field) => (
+            <input
+              {...field}
+              className={INPUT}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          )}
+        </Field>
+        <label className="-mt-2 flex items-center gap-2 text-[12.5px] text-slate-700">
+          <input type="checkbox" checked={sameDelivery} onChange={(event) => setSameDelivery(event.target.checked)} />
+          Deliver to this address
+        </label>
+        {!sameDelivery && (
+          <AddressInput label="Deliver to" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
+        )}
+        <SectionHead>Attachments</SectionHead>
+        {!licensed && (
+          <div className="text-xs text-slate-500">
+            {kind === "patient" ? "Their ID and prescription are attached on their order." : "Nothing to attach now: the order asks for what it needs."}
           </div>
         )}
         {licensed && !now && !papersOpen && (
@@ -691,6 +703,15 @@ export function CustomerDialog(props: {
           </div>
         )}
 
+        <SectionHead>Order Details</SectionHead>
+        <div className="text-[13px] text-slate-700">
+          Orders at the <span className="font-semibold">{label.toLowerCase()} price</span> ·{" "}
+          {kind === "patient"
+            ? "a patient's own order (Senior / PWD is picked on the order)"
+            : kind === "hospital" || kind === "government"
+              ? "with their PO: we receive their purchase order"
+              : "no PO: they receive our sales order"}
+        </div>
         {asked.length > 0 && (
           <ProfileQuestions fields={asked} answers={answers} onChange={setAnswers} errorAt={action.at} />
         )}
@@ -772,6 +793,7 @@ export function CustomerDialog(props: {
           </div>
         </details>
 
+        <SectionHead>Terms and Conditions</SectionHead>
         {props.can.manage && (
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
             <div className="text-xs font-semibold text-slate-600">Set by Management</div>
@@ -843,9 +865,9 @@ export function CustomerDialog(props: {
           </div>
         )}
 
-        {!now && !props.can.manage && (
+        {!props.can.manage && (
           <div className="text-xs text-slate-500">
-            You can use this customer at once. Management looks the details over afterwards.
+            {now ? "How they pay and their credit limit are set by Management." : "They pay as Management sets after looking them over; you can use this customer at once."}
           </div>
         )}
         {fileProblem && <div className="text-[13px] text-bad">{fileProblem}</div>}
@@ -881,6 +903,7 @@ export function CustomerDialog(props: {
           </Button>
         </div>
       </form>
+      )}
     </Dialog>
   );
 }
@@ -1005,5 +1028,56 @@ function ProfileQuestions({
         ))}
       </div>
     </details>
+  );
+}
+
+/** Individual or Business: a tag that follows the Customer Type (15 Dec, the developer), never picked. */
+const INDIVIDUAL = ["patient", "doctor"];
+const groupOf = (kind: string) => (INDIVIDUAL.includes(kind) ? "Individual" : "Business");
+const KIND_HINT: Record<string, string> = {
+  patient: "Buys for themself",
+  doctor: "Buys to dispense, or sends patients",
+  distributor: "Buys to resell; no PO",
+  hospital: "Sends their purchase order",
+  drugstore: "Buys for its shelves; no PO",
+  government: "Sends their purchase order, by tender",
+};
+
+/** The Add Customer's first step: the Customer Type, Individual ones then Business ones. */
+function KindPicker(props: { kinds: CustomerList["kinds"]; picked: string; onPick: (kind: CustomerKind) => void }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {(["Individual", "Business"] as const).map((group) => {
+        const here = props.kinds.filter((entry) => groupOf(entry.key) === group);
+        if (here.length === 0) return null;
+        return (
+          <fieldset key={group} className="flex flex-col gap-2">
+            <legend className="mb-2 text-xs font-semibold text-slate-600">{group}</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {here.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  onClick={() => props.onPick(entry.key)}
+                  className={`flex flex-col items-start rounded-xl border px-3.5 py-3 text-left transition-colors hover:border-slate-500 ${
+                    props.picked === entry.key ? "border-slate-900" : "border-slate-200"
+                  }`}
+                >
+                  <span className="text-[14px] font-semibold text-slate-900">{entry.label}</span>
+                  <span className="text-xs text-slate-500">{KIND_HINT[entry.key] ?? ""}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A heading of the customer form's five parts, a line above all but the first. */
+function SectionHead({ first, children }: { first?: boolean; children: React.ReactNode }) {
+  return (
+    <h3 className={`text-[14px] font-semibold tracking-tight text-slate-900 ${first ? "" : "border-t border-slate-200 pt-4"}`}>{children}</h3>
   );
 }
