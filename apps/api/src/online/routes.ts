@@ -31,6 +31,7 @@ import {
   setBuyer,
   setCasePoints,
 } from "./service";
+import { onlineBusiness } from "./business";
 import { tellCase } from "./case-mail";
 import { tellCustomer } from "./tell";
 
@@ -118,6 +119,10 @@ export function onlineRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
     );
     return c.json({ id: await handToPap(db, c.get("me"), input) });
   });
+  // Where the desk's business came from: each website, each Messenger page, what was typed in (15 Dec).
+  app.get("/api/online/business", signedIn, async (c) =>
+    c.json(await onlineBusiness(db, c.get("me"), { from: c.req.query("from"), to: c.req.query("to") })),
+  );
   app.get("/api/leads/:id", async (c) => c.json(await leadCase(db, c.get("me"), idParam(c))));
   app.post("/api/leads/:id", async (c) => {
     await saveLead(db, c.get("me"), idParam(c), (await readBody(c, leadInput)) as LeadInput);

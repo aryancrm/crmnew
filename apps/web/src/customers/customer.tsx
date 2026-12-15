@@ -37,6 +37,7 @@ import {
   PhoneCall,
   Pill as PillIcon,
   Plus,
+  Archive,
   ShieldCheck,
   ShoppingBag,
   Stethoscope,
@@ -44,10 +45,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { CustomerList } from "@2mg/api/types";
 import { medicineLabel } from "../inventory/names";
-import { api } from "../api";
+import { api, ApiFailure } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { Notice } from "../notice";
 import { placesOrders, useMe, lookingOnly } from "../auth";
@@ -164,6 +165,11 @@ export function Customer() {
   const query = useQuery({
     queryKey: ["customers", "one", id, "page"],
     queryFn: () => api<CustomerPage>(`/api/customers/${id}/page`),
+    // Switched off: read only, so every "may" on it is off (the server refuses changes too).
+    select: (page) =>
+      page.customer.active
+        ? page
+        : { ...page, can: Object.fromEntries(Object.entries(page.can).map(([key, value]) => [key, typeof value === "boolean" ? false : value])) as typeof page.can },
   });
   // Their orders before this CRM (Zoho), shared with "Prices given" below: an old customer's
   // tiles say what they bought there too, not "none yet".
@@ -177,6 +183,9 @@ export function Customer() {
   const work = useCustomerWork(me ?? undefined, query.data, id);
 
   const data = query.data;
+  // Merged into another by Clean-up: straight to the one kept.
+  const off = query.error instanceof ApiFailure ? query.error : null;
+  if (!data && off?.code === "merged" && off.field) return <Navigate to={`/customers/${off.field}`} replace />;
   if (!data) return <PageState query={query} what="this customer" />;
   const { customer, can, totals } = data;
   const kind = data.kinds.find((entry) => entry.key === customer.kind);
@@ -194,8 +203,19 @@ export function Customer() {
   /** Where this page is: the pages it opens come back here. */
   const here = `/customers/${customer.id}`;
   // A doctor's page is his master (29 Nov, the doctor master Aryan saw); every other kind as before.
+  // Switched off: the page opens to read only, its history kept (15 Dec); no buttons on it.
+  const offNote = customer.active ? null : (
+    <Notice icon={Archive} title="Switched off">
+      <span className="text-sm text-slate-700">{customer.name} is switched off. Their orders and history are kept here to read; nothing new can be done with them.</span>
+    </Notice>
+  );
   if (customer.kind === "doctor" && data.doctor)
-    return <DoctorMaster data={data} work={work} back={{ label: listLabel, to: listTo }} fromRefills={fromRefills} />;
+    return (
+      <>
+        {offNote && <div className="mx-auto mb-3 max-w-screen-2xl">{offNote}</div>}
+        <DoctorMaster data={data} work={work} back={{ label: listLabel, to: listTo }} fromRefills={fromRefills} />
+      </>
+    );
 
   async function review() {
     const done = await action.run(async () => {
@@ -277,6 +297,7 @@ export function Customer() {
         <Crumbs list={fromRefills ? "Refills due" : listLabel} to={fromRefills ? refillsList(fromRefills) : listTo} />
         <ActionBar actions={work.actions} run={work.run} field={work.field} customerId={customer.id} name={customer.name} />
       </div>
+      {offNote}
 
       <RecordHead
         name={customer.name}

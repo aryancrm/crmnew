@@ -10,7 +10,7 @@ import { customerDetail } from "./service";
 
 export async function customerFiles(db: Database, me: Me, id: number): Promise<CustomerFiles> {
   // Whoever may open the customer may see the list (the same check as the customer's page).
-  await customerDetail(db, me, id);
+  await customerDetail(db, me, id, true);
   const files = await rows<CustomerFiles["files"][number]>(
     db,
     sql`select * from (

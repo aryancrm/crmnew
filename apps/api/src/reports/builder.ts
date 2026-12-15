@@ -14,6 +14,7 @@ import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { STUCK_WORK_MINUTES } from "../orders/late";
 import { NEVER_STUCK, STATUS_LABEL } from "../orders/rules";
+import { CAME_IN_SQL as CAME_IN, PLACE_SQL as PLACE } from "../online/business";
 import { ROLE_LABEL } from "../people/roles";
 import type { Me, Role } from "../types";
 import type { FieldKind, ReportAsk, ReportFindHit, ReportCatalog, ReportColumn, ReportFilter as Filter, ReportOp, ReportResult, ReportRow, SavedReport } from "./ask";
@@ -26,8 +27,9 @@ const TOP_ROLES: Role[] = ["ceo", "admin"];
 const STOCK_ROLES: Role[] = [...BUILDER_ROLES, "inventory", "dispatch"];
 /** People and their days: HR's, read by the CEO and the Admin. */
 const HR_ROLES: Role[] = ["ceo", "admin", "hr"];
-/** The desks that open their own app's reports (PLAN 46): only the sources about their own work. */
-const DESK_ROLES: Role[] = ["inventory", "dispatch", "hr"];
+/** The desks that open their own app's reports (PLAN 46): only the sources about their own work.
+ *  The Online desk since 15 Dec (its Online reports page listed nothing for it). */
+const DESK_ROLES: Role[] = ["inventory", "dispatch", "hr", "online"];
 /** Who opens reports at all: the report maker's desks, and each desk for its own work. */
 export const REPORT_ROLES: Role[] = [...BUILDER_ROLES, ...DESK_ROLES];
 /** The report maker's own permission stays as it was; the desks have one of their own, so the
@@ -402,13 +404,19 @@ const SOURCES: Source[] = [
     label: "Leads & enquiries",
     about: "Every enquiry: where it came from, who has it, whether it became an order",
     rows: "Enquiries",
-    roles: TOP_ROLES,
+    // The Online desk reads its own (15 Dec: its reports page listed nothing for it).
+    roles: ["admin", "ceo", "management", "online"],
     from: `lead l left join person ap on ap.id = l.assigned_to left join customer c on c.id = l.customer_id
-      left join sales_order o on o.id = l.order_id`,
+      left join sales_order o on o.id = l.order_id left join person tp on tp.id = l.created_by
+      left join channel_account site on site.id = l.site_account_id left join channel_account chat on chat.id = l.chat_account_id`,
     fields: [
       { key: "code", label: "Enquiry no.", kind: "text", expr: "coalesce(l.code, '')", group: "Enquiry" },
       { key: "created", label: "Came on", kind: "date", expr: MANILA("l.created_at"), group: "Enquiry" },
       { key: "source", label: "Came from", kind: "choice", expr: "coalesce(nullif(l.source, ''), '—')", group: "Enquiry" },
+      // How it came in and the exact place, as Online reports → Where the business came from (15 Dec).
+      { key: "cameIn", label: "Came in by", kind: "choice", expr: CAME_IN, group: "Enquiry" },
+      { key: "place", label: "Which website or page", kind: "choice", expr: PLACE, group: "Enquiry" },
+      { key: "typedBy", label: "Typed in by", kind: "text", expr: "coalesce(tp.name, 'Came in by itself')", group: "Enquiry" },
       { key: "state", label: "Where it stands", kind: "choice", expr: "l.state", group: "Enquiry" },
       { key: "name", label: "Who asked", kind: "text", expr: "coalesce(l.name, '')", group: "Enquiry" },
       { key: "leadCity", label: "Their city", kind: "text", expr: "coalesce(nullif(trim(l.city), ''), 'No city written')", group: "Enquiry" },
@@ -419,6 +427,7 @@ const SOURCES: Source[] = [
       { key: "ordered", label: "Became an order", kind: "yesno", expr: "(l.order_id is not null)", group: "Enquiry" },
       { key: "order", label: "Order no.", kind: "text", expr: "coalesce(o.code, '')", group: "Enquiry" },
       { key: "orderTotal", label: "Order total (with VAT)", kind: "money", expr: "coalesce(o.total, 0)::bigint", sum: true, group: "Enquiry" },
+      { key: "sold", label: "Sold (cancelled left out)", kind: "money", expr: "(case when o.status not in ('draft', 'cancelled') then o.total else 0 end)::bigint", sum: true, group: "Enquiry" },
       { key: "lastActivity", label: "Last touched on", kind: "date", expr: MANILA("l.last_activity_at"), group: "Enquiry" },
       { key: "customer", label: "Customer on file", kind: "text", expr: "coalesce(c.name, '—')", id: "c.id", link: "'/customers/' || c.id", group: "Enquiry" },
     ],

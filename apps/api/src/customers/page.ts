@@ -47,7 +47,7 @@ const stateOn = (state: InvoiceState, noDueDay: boolean, paid: number, total: nu
 
 export async function customerPage(db: Database, me: Me, id: number): Promise<CustomerPage> {
   // The access check: refuses a customer this person may not see.
-  const detail = await customerDetail(db, me, id);
+  const detail = await customerDetail(db, me, id, true);
   const today = todayManila();
   const [base] = await rows<{ phoneKey: string | null; areaId: number | null; addedBy: number }>(
     db,

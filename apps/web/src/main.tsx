@@ -40,6 +40,8 @@ import { Customers } from "./customers/customers";
 import { FieldCalendarPage } from "./field/calendar";
 import { FieldLivePage } from "./field/live";
 import { FieldReportPage } from "./field/report";
+import { TodayPage } from "./field/today";
+import { FieldDashboardPage } from "./field/dashboard";
 import { Home } from "./home/home";
 import { HrPeoplePage, HrPersonPage } from "./hr/people";
 import { HrPositionsPage } from "./hr/positions";
@@ -129,6 +131,7 @@ import { Reports } from "./company/reports-centre";
 import { ReportMakerPage } from "./company/report-maker";
 import { LookUpPage } from "./company/look-up";
 import { AppReportsPage } from "./company/app-reports";
+import { OnlineBusinessPage } from "./online/business";
 import { CustomReportPage } from "./company/custom-report";
 import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
 import { RefundsAndReturns } from "./finance/refunds";
@@ -194,7 +197,6 @@ import { VisitPlanPage } from "./field/visit-plan";
 import { MrClientPage, MrClientsPage } from "./mr/clients";
 import { MrDayReportPage } from "./mr/day-report";
 import { MrExpensesPage } from "./mr/expenses";
-import { MrHomePage } from "./mr/home";
 import { MrMapPage } from "./mr/map";
 import { MrPlanPage } from "./mr/plan";
 import { MrFollowUpsPage, MrHolidaysPage, MrReportsPage } from "./mr/reports";
@@ -514,7 +516,8 @@ createRoot(root).render(
             <Route path="visits/plan" element={<VisitPlanPage />} />
             <Route path="visits/calendar" element={<FieldCalendarPage />} />
             <Route path="visits/expenses" element={<MrExpensesPage />} />
-            <Route path="field" element={<MrHomePage />} />
+            <Route path="field" element={<TodayPage />} />
+            <Route path="field/numbers" element={<FieldDashboardPage />} />
             <Route path="field/team" element={<FieldTeamPage />} />
             <Route path="field/plan" element={<MrPlanPage />} />
             <Route path="field/clients" element={<MrClientsPage />} />
@@ -543,6 +546,7 @@ createRoot(root).render(
             <Route path="reports/new" element={<ReportMakerPage />} />
             <Route path="reports/find" element={<LookUpPage />} />
             <Route path="reports/app/:app" element={<AppReportsPage />} />
+            <Route path="reports/online/business" element={<OnlineBusinessPage />} />
             <Route path="reports/saved/:id" element={<ReportMakerPage />} />
             <Route path="reports/channels" element={<ChannelsReport />} />
             <Route path="adjustments" element={<Moves key="adjust" kind="adjust" />} />

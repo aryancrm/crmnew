@@ -36,8 +36,9 @@ export const CATALOGUE_ROLES: readonly Role[] = ["inventory"];
 export const PURCHASE_ROLES: readonly Role[] = ["inventory"];
 /** Who sees what a medicine cost to land, and so the margin. Sellers never do. */
 export const COST_ROLES: readonly Role[] = ["inventory", "management", "finance", "ceo", "admin"];
-/** Who changes prices and promos. */
-export const PRICE_ROLES: readonly Role[] = ["management", "ceo"];
+/** Who changes prices, promos and offers (Aryan, 14 Dec: "the Inventory person adds all the
+ *  prices; Management has nothing to do with it"). The CEO keeps it. */
+export const PRICE_ROLES: readonly Role[] = ["inventory", "ceo"];
 /** Who never looks at the stock (26 Nov): HR's work is people, leave and pay, not medicines. */
 export const NO_STOCK_ROLES: readonly Role[] = ["hr"];
 

@@ -91,7 +91,7 @@ describe("the new doctor's short form", () => {
     expect(text).toContain("PRC licence no. *");
     expect(text).toContain("so it can't be left blank");
     expect(text).toContain("Clinic or hospital");
-    expect(text).toContain("Town | Manila");
+    expect(text).toMatch(/Town \| .*\| Manila \|/);
     expect(text).toContain("Add the doctor | Back to the list");
   });
 

@@ -26,7 +26,7 @@ export async function crmToday(db: Database, me: Me): Promise<CrmToday> {
       db,
       sql`select f.id::int as id, to_char(f.due_on, 'YYYY-MM-DD') as "dueOn", f.kind, f.what,
           c.id::int as "customerId", c.name as customer, count(*) over ()::int as total
-        from field_follow_up f join customer c on c.id = f.customer_id
+        from field_follow_up f join customer c on c.id = f.customer_id and c.active
         where f.person_id = ${me.id} and f.status = 'open' and f.due_on <= ${today}::date
         order by f.due_on, f.id limit ${SHOWN}`,
     ),
@@ -35,7 +35,7 @@ export async function crmToday(db: Database, me: Me): Promise<CrmToday> {
       db,
       sql`select ac.id::int as id, to_char(ac.next_on, 'YYYY-MM-DD') as "dueOn", ac.note,
           c.id::int as "customerId", c.name as customer, c.phone, count(*) over ()::int as total
-        from account_call ac join customer c on c.id = ac.customer_id
+        from account_call ac join customer c on c.id = ac.customer_id and c.active
         where ac.by_person = ${me.id} and ac.next_on is not null and ac.next_on <= ${today}::date
           and not exists (select 1 from account_call later where later.customer_id = ac.customer_id and later.at > ac.at)
         order by ac.next_on, ac.id limit ${SHOWN}`,
@@ -44,7 +44,7 @@ export async function crmToday(db: Database, me: Me): Promise<CrmToday> {
       db,
       sql`select q.id::int as id, q.code, to_char((q.updated_at at time zone 'Asia/Manila')::date, 'YYYY-MM-DD') as "sentOn",
           c.id::int as "customerId", c.name as customer, count(*) over ()::int as total
-        from quotation q join customer c on c.id = q.customer_id
+        from quotation q join customer c on c.id = q.customer_id and c.active
         where q.seller_id = ${me.id} and q.status = 'sent' and (q.updated_at at time zone 'Asia/Manila')::date <= ${quietSince}::date
         order by q.updated_at, q.id limit ${SHOWN}`,
     ),

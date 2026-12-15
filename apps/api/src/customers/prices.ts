@@ -134,7 +134,7 @@ const pastOf = async (db: Database, customerId: number) => {
 /** A customer's prices: every medicine they were sold and at what, and their orders from before
  *  this CRM. Whoever may see the customer may see it. */
 export async function customerPrices(db: Database, me: Me, id: number, asked?: string | null): Promise<CustomerPrices> {
-  await customerDetail(db, me, id);
+  await customerDetail(db, me, id, true);
   // Earlier orders of one month (26 Nov: "what did this person order this month"), else all.
   const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : null;
   const [lines, past, under, owes, orders, invoices, payments] = await Promise.all([

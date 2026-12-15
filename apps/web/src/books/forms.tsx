@@ -18,6 +18,7 @@ import { VendorPicker } from "./vendor-picker";
 import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput, Segmented } from "./form-kit";
 import { zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
+import { AddressInput } from "../places/address-input";
 
 export const BOOK_ROLES = {
   order: ["inventory"],
@@ -1366,12 +1367,12 @@ export function VendorForm({
             <FormField label="Country" className="sm:col-span-2" error={action.at("country")}>
               <input className={FIN} value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
             </FormField>
-            <FormField label="Billing Address">
-              <textarea className={`${FAREA} h-20`} value={form.billingAddress} onChange={(e) => setForm({ ...form, billingAddress: e.target.value })} />
-            </FormField>
-            <FormField label="Shipping Address">
-              <textarea className={`${FAREA} h-20`} value={form.shippingAddress} onChange={(e) => setForm({ ...form, shippingAddress: e.target.value })} />
-            </FormField>
+            <div className="sm:col-span-2">
+              <AddressInput label="Billing Address" value={form.billingAddress} onChange={(billingAddress) => setForm((now) => ({ ...now, billingAddress }))} />
+            </div>
+            <div className="sm:col-span-2">
+              <AddressInput label="Shipping Address" value={form.shippingAddress} onChange={(shippingAddress) => setForm((now) => ({ ...now, shippingAddress }))} />
+            </div>
           </div>
         </FormCard>
       </FormCanvas>

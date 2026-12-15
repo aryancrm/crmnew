@@ -13,7 +13,7 @@ import { EmptyState } from "../no-results";
 import { FIELD } from "../org/dialogs";
 import { smaller } from "../photo";
 import { manilaToday, RangePicker, short } from "../team/range";
-import { Button, CARD, Dialog, PageHead, PageState, Problem, peso, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Problem, peso, useAction, Label } from "../ui";
 
 export const EXPENSE_WORDS: Record<ExpenseKind, string> = {
   petrol: "Petrol",
@@ -36,17 +36,6 @@ const dayWords = (day: string) =>
     month: "short",
     timeZone: "UTC",
   });
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
-}
 
 export function FieldExpensesPage() {
   const navigate = useNavigate();

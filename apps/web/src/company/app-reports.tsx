@@ -129,9 +129,12 @@ export const APP_REPORTS: Record<string, App> = {
   },
   online: {
     title: "Online reports",
-    about: "Enquiries: where they came from, who has them, which became orders and which were lost.",
+    about: "Where the business came from (each website, each Messenger page, what the desk typed in), who has the enquiries, which became orders and which were lost.",
     look: "a person or a customer",
     items: [
+      { name: "Where the business came from", about: "Each website, each Messenger page and what the desk typed in (calls, walk-ins): enquiries, orders and sales, by agent too.", to: "/reports/online/business", roles: ["online", "admin", "ceo", "management"] },
+      { name: "Enquiries by website or page", about: "This month: came in by, then the website or page, with what they sold.", ask: { source: "enquiries", range: "month", compare: "period", groupBy: ["cameIn", "place"], columns: ["sold"] } },
+      { name: "Typed in by the desk, by agent", about: "This month's enquiries an agent typed in (calls, walk-ins), by who typed them and what they came by.", ask: { source: "enquiries", range: "month", groupBy: ["typedBy", "place"], columns: ["sold"], filters: [{ field: "cameIn", op: "in", value: ["Typed in by the desk"] }] } },
       { name: "Enquiries by where they came from", about: "This month, with the orders they became.", ask: { source: "enquiries", range: "month", compare: "period", groupBy: ["source"], columns: ["orderTotal"] } },
       { name: "Enquiries by where they stand", about: "This month's enquiries: open, won, lost.", ask: { source: "enquiries", range: "month", groupBy: ["state"], columns: ["orderTotal"] } },
       { name: "Enquiries by who looks after them", about: "This month, by the person they were given to, then where they stand.", ask: { source: "enquiries", range: "month", groupBy: ["assigned", "state"], columns: ["orderTotal"] } },

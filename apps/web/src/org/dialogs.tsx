@@ -10,7 +10,7 @@ import { Check, Copy, KeyRound, UserMinus } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
 import { Notice } from "../notice";
-import { Button, Dialog, Problem, useAction } from "../ui";
+import { Button, Dialog, Problem, useAction, Label } from "../ui";
 
 export const FIELD =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
@@ -128,17 +128,6 @@ export function defaultBoss(tree: OrgTree, unitId: number, lead: boolean): OrgSe
     if (seat) return seat;
   }
   return null;
-}
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className={LABEL}>{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

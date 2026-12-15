@@ -12,8 +12,8 @@
 // small tiles with their numbers (four a row on a phone, six on a computer; KBLs and Hospitals
 // behind "More", one press away). Other field reps keep the layout they had.
 
-import type { MrHome, VisitCard, WorkType } from "@2mg/api/mr";
-import { KIND_ONE, MEETING_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
+import type { MrHome, VisitCard } from "@2mg/api/mr";
+import { KIND_ONE, MEETING_WORDS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -45,9 +45,9 @@ import { Notice } from "../notice";
 import { useMe } from "../auth";
 import { RxRoute, useRxDay } from "../sellers/rx-route";
 import { Button, CARD, Dialog, PageState, Problem, peso, useAction } from "../ui";
-import { ActionSheet, Ask, Choices, clockOf, FIELD, Initial, Label, shiftDay, StatePill, useFieldRep, useMenuLabel, useMrMe, whereAmI } from "./parts";
+import { ActionSheet, clockOf, Initial, shiftDay, StatePill, useFieldRep, useMenuLabel, useMrMe, whereAmI } from "./parts";
 import { AddVisitsDialog } from "./plan";
-import { TownPicker } from "./towns";
+import { DayPlaceFields, type DayPlace, dayPlaceReady } from "./day-place";
 
 export function MrHomePage() {
   const mr = useMrMe();
@@ -816,17 +816,25 @@ function PlaceDialog({ home, mode, onClose }: { home: MrHome; mode: "start" | "e
   const queries = useQueryClient();
   const action = useAction();
   const day = home.day;
-  const [workType, setWorkType] = useState<WorkType | null>(day?.workType ?? home.plannedWork ?? null);
-  const [note, setNote] = useState(day?.workNote ?? "");
-  const [cities, setCities] = useState<string[]>(day?.cities.length ? day.cities : home.plannedCities);
-  const [partners, setPartners] = useState<number[]>([]);
-  const needsTown = workType !== null && workType !== "transit";
-  const ready = workType !== null && (!needsTown || cities.length > 0) && (workType !== "other" || note.trim() !== "");
+  const [place, setPlace] = useState<DayPlace>({
+    workType: day?.workType ?? home.plannedWork ?? null,
+    note: day?.workNote ?? "",
+    cities: day?.cities.length ? day.cities : home.plannedCities,
+    withWhom: [],
+  });
+  const ready = dayPlaceReady(place, true);
   const submit = () =>
     action.run(async () => {
       const at = await whereAmI();
       await api(mode === "start" ? "/api/mr/day/start" : "/api/mr/day/place", {
-        body: { workType, workNote: workType === "other" ? note : null, cities, workingWith: partners, place: at.place, accuracy: at.accuracy },
+        body: {
+          workType: place.workType,
+          workNote: place.workType === "other" ? place.note : null,
+          cities: place.cities,
+          workingWith: place.withWhom,
+          place: at.place,
+          accuracy: at.accuracy,
+        },
       });
       await queries.invalidateQueries({ queryKey: ["mr"] });
       // Starting the field day starts the CRM's attendance day too (the Start button up top).
@@ -840,42 +848,15 @@ function PlaceDialog({ home, mode, onClose }: { home: MrHome; mode: "start" | "e
       onClose={onClose}
       busy={action.busy}
     >
-      <div className="flex flex-col gap-5">
-        <Ask n={1} text="Where do you work today?" done={workType !== null}>
-          <fieldset className="flex flex-col gap-1.5">
-            {WORK_TYPES.map((one) => (
-              <label key={one} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50">
-                <input type="radio" name="work" checked={workType === one} onChange={() => setWorkType(one)} />
-                <span className="min-w-0">
-                  <span className="block font-semibold text-slate-800">{WORK_HINTS[one]}</span>
-                  <span className="block text-xs text-slate-500">{WORK_WORDS[one]}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <Problem message={action.at("workType")} />
-        </Ask>
-        {workType === "other" && (
-          <Label text="What is it? *" error={action.at("workNote")}>
-            <input className={FIELD} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Office meeting, product training…" />
-          </Label>
-        )}
-        {needsTown && (
-          <Ask n={2} text="Which town or city?" done={cities.length > 0}>
-            <TownPicker value={cities} onChange={setCities} suggested={[...home.plannedCities, ...home.cities]} />
-            <Problem message={action.at("cities")} />
-          </Ask>
-        )}
-        {mode === "start" && ready && home.partners.length > 0 && (
-          <Ask n={needsTown ? 3 : 2} text="Is anyone working with you? (skip if alone)" done={partners.length > 0}>
-            <Choices
-              options={home.partners.map((one) => ({ key: String(one.id), label: one.hq ? `${one.hq} · ${one.name}` : one.name }))}
-              value={partners.map(String)}
-              onChange={(next) => setPartners(next.map(Number))}
-              many
-            />
-          </Ask>
-        )}
+      <div className="flex flex-col gap-4">
+        <DayPlaceFields
+          value={place}
+          onChange={setPlace}
+          towns={[...home.plannedCities, ...home.cities]}
+          partners={mode === "start" ? home.partners : []}
+          askNote
+          errors={{ workType: action.at("workType"), workNote: action.at("workNote"), cities: action.at("cities") }}
+        />
         <Problem message={action.general(["workType", "workNote", "cities"])} />
         <div>
           <Button variant="primary" className="w-full" disabled={action.busy || !ready} onClick={submit}>

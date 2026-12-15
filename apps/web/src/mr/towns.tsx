@@ -5,9 +5,9 @@
 
 import { townKey } from "@2mg/api/mr";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, X } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { useMemo, useState } from "react";
-import { FIELD } from "./parts";
+import { ComboPick, type PickRow, PickNote } from "../combo-pick";
 
 export type Town = [name: string, province: string, city: 0 | 1];
 
@@ -73,63 +73,36 @@ export function TownPicker({
     starts.sort((a, b) => b[2] - a[2]);
     return [...starts, ...within, ...inProvince].slice(0, 8);
   }, [find, towns.data]);
+  // Nothing typed: the towns to offer first (the plan's, the customers'); typed: the towns found.
   const offer = [...new Set(suggested)].filter((one) => !has(one)).slice(0, 10);
+  const rows: PickRow[] =
+    find.length >= 2
+      ? found.map((town) => ({ key: kept(town), label: kept(town), title: town[0], sub: town[1] }))
+      : offer.map((one) => ({ key: one, label: one, title: one, sub: "Suggested" }));
+  const keepTyped = typed.trim();
   return (
-    <div className="flex flex-col gap-2">
-      {value.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {value.map((one) => (
-            <span key={one} className="inline-flex items-center gap-1 rounded-full bg-sky-600 py-1.5 pr-1.5 pl-3 text-[13px] font-semibold text-white">
-              <MapPin size={13} /> {one}
-              <button type="button" aria-label={`Remove ${one}`} onClick={() => onChange(value.filter((v) => v !== one))} className="grid size-5 place-items-center rounded-full hover:bg-white/20">
-                <X size={13} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      {offer.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {offer.map((one) => (
-            <button key={one} type="button" onClick={() => add(one)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-semibold text-slate-700 hover:border-sky-400">
-              {one}
+    <ComboPick
+      rows={rows}
+      query={typed}
+      onQuery={setTyped}
+      picked={value.map((one) => ({ key: one, label: one }))}
+      onToggle={(row) => (value.includes(row.key) ? onChange(value.filter((one) => one !== row.key)) : add(row.key))}
+      many={many}
+      label="Search a town or city"
+      placeholder={value.length && many ? "Add another town" : "Search any town or city"}
+      tagIcon={<MapPin size={13} className="shrink-0" />}
+      footer={
+        find.length >= 2 && (towns.isError || (towns.isSuccess && found.length === 0)) ? (
+          <PickNote>
+            <span>{towns.isError ? "The list didn't load." : "Not on the list."}</span>
+            <button type="button" className="font-semibold text-sky-700" onClick={() => add(keepTyped)}>
+              Keep "{keepTyped}" as typed
             </button>
-          ))}
-        </div>
-      )}
-      <input
-        className={FIELD}
-        value={typed}
-        onChange={(event) => setTyped(event.target.value)}
-        placeholder={value.length && many ? "Add another town: type two letters" : "Search any town or city: type two letters"}
-        aria-label="Search a town or city"
-      />
-      {find.length >= 2 && (
-        <ul className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          {found.map((town) => (
-            <li key={`${town[0]}|${town[1]}`} className="border-b border-slate-100 last:border-0">
-              <button type="button" onClick={() => add(kept(town))} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-sky-50">
-                <span className="font-semibold text-slate-800">{town[0]}</span>
-                <span className="shrink-0 text-xs text-slate-500">{town[1]}</span>
-              </button>
-            </li>
-          ))}
-          {towns.isSuccess && found.length === 0 && (
-            <li>
-              <button type="button" onClick={() => add(typed.trim())} className="w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-sky-50">
-                Not on the list. Keep <b>{typed.trim()}</b> as typed
-              </button>
-            </li>
-          )}
-          {towns.isError && (
-            <li>
-              <button type="button" onClick={() => add(typed.trim())} className="w-full px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-sky-50">
-                The list didn't load. Keep <b>{typed.trim()}</b> as typed
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-    </div>
+          </PickNote>
+        ) : find.length > 0 && find.length < 2 ? (
+          <PickNote>Type two letters to search.</PickNote>
+        ) : null
+      }
+    />
   );
 }

@@ -56,8 +56,9 @@ type Collection = { type: "FeatureCollection"; features: Feature[] };
 /** Our collections as MapLibre's source data. */
 const asData = (data: Collection) => data as unknown as Parameters<GeoJSONSource["setData"]>[0];
 
-/** The street map underneath (free, no key; its own credit shows on the map). */
-const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+/** The street map underneath (free, no key; its own credit shows on the map): the full-colour
+ *  style, as Field's maps (15 Dec, the developer: "make them color both"). */
+const BASEMAP = "https://tiles.openfreemap.org/styles/liberty";
 /** The whole country, west, south, east, north. */
 const PHILIPPINES: Box = [116.9, 4.5, 126.7, 21.2];
 const EMPTY: Collection = { type: "FeatureCollection", features: [] };
@@ -101,7 +102,6 @@ const CLASSIC_WORD: Record<Tone | "empty", string> = {
   vacant: "Seat vacant",
   empty: "Nobody's area",
 };
-const CLASSIC_PAGE = "#f4f2ec";
 /** In the area, but nobody works it yet: grey, waiting for someone. */
 const UNSPLIT = "#94a3b8";
 /** Outside the area being looked at: faded. */
@@ -1238,11 +1238,9 @@ export function PhilippinesMapPage() {
       else map.setLayoutProperty(layer, prop, value as never);
     };
     if (classic) {
-      for (const layer of map.getStyle().layers ?? []) {
-        if (layer.type === "background") set(layer.id, "paint", "background-color", CLASSIC_PAGE);
-        if (layer.type === "fill" && (layer as { "source-layer"?: string })["source-layer"] === "water") set(layer.id, "paint", "fill-color", CLASSIC_PAGE);
-      }
-      const solid = ["interpolate", ["linear"], ["zoom"], 7.6, ["*", 0.96, ["coalesce", ["get", "op"], 1]], 10.5, ["*", 0.45, ["coalesce", ["get", "op"], 1]]];
+      // The sea and the land keep the street map's colours (15 Dec); the areas lie over it, see-through
+      // enough for the roads and towns to show.
+      const solid = ["interpolate", ["linear"], ["zoom"], 7.6, ["*", 0.45, ["coalesce", ["get", "op"], 1]], 10.5, ["*", 0.2, ["coalesce", ["get", "op"], 1]]];
       for (const layer of ["region-fill", "province-fill", "town-fill"]) set(layer, "paint", "fill-opacity", solid);
       set("town-fill", "paint", "fill-color", ["coalesce", ["get", "fill"], "#a5b4fc"]);
       for (const layer of ["province-line", "town-line", "region-line"]) {

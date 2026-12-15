@@ -750,3 +750,16 @@ export function useOpenOnPress(): (to: string, more?: Record<string, unknown>) =
     navigate(to, { state: { from: `${location.pathname}${location.search}`, ...more } });
   };
 }
+
+/** A field's name above it and its problem below: the one label for plain forms (15 Dec 2026, was
+ *  copied into eight pages). */
+export function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
+  return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-600">{text}</span>
+      {children}
+      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
+    </label>
+  );
+}

@@ -734,6 +734,15 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
   const action = useAction();
   const [form, setForm] = useState({ number: "", date: "", dueDate: "", notes: "" });
   const [entries, setEntries] = useState<Record<number, { qty: string; rate: string }>>({});
+  // Due by the order's terms when "Net N" (14 Dec: a Net 30 bill was due the day it came).
+  const netDays = Number(/net\s*(\d+)/i.exec(order.paymentTerms ?? "")?.[1] ?? Number.NaN);
+  const dueByTerms = (date: string) => {
+    if (!Number.isFinite(netDays) || !date) return "";
+    const day = new Date(`${date}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + netDays);
+    return day.toISOString().slice(0, 10);
+  };
+  const dueDate = form.dueDate || dueByTerms(form.date || today);
   const toBill = (line: BookDoc["lines"][number]) => Math.max(0, (line.qtyDone.received ?? 0) - (line.qtyDone.billed ?? 0));
   const entry = (line: BookDoc["lines"][number]) => entries[line.id] ?? { qty: String(toBill(line)), rate: String(line.rate ?? 0) };
   const total = order.lines.reduce((sum, line) => sum + Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100 * (1 + (line.taxPct ?? 0) / 100)), 0);
@@ -773,7 +782,7 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
               </label>
               <label className="flex flex-col gap-1">
                 <span className={LABEL}>Due</span>
-                <input type="date" className={FIELD} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
+                <input type="date" className={FIELD} value={dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
               </label>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -819,7 +828,7 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
                       body: {
                         number: form.number,
                         date: form.date || today,
-                        dueDate: form.dueDate || null,
+                        dueDate: dueDate || null,
                         notes: form.notes || null,
                         orderLines: order.lines.map((line) => ({ lineId: line.id, qty: Number(entry(line).qty) || 0, rate: Number(entry(line).rate) || 0 })),
                       },
@@ -1010,6 +1019,15 @@ export function NewPurchaseOrder() {
   const warehouseId = form.warehouseId || String(choices.warehouses[0]?.id ?? "");
   const nameOf = (id: number) => choices.medicines.find((one) => one.id === id)?.name ?? "";
   const set = (key: number, change: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
+  /** A line takes a medicine from the list (its last price fills in), or keeps the typed item. */
+  const pick = (row: Row, found: { id: number } | undefined, text: string) => {
+    const price = found ? (rates.data?.[found.id] ?? anyRates.data?.[found.id]) : undefined;
+    set(row.key, {
+      medicineId: found?.id ?? null,
+      text,
+      rate: found && !row.rate && price && price.currency === currency ? String(price.rate) : row.rate,
+    });
+  };
   const amount = (row: Row) => Math.round((Number(row.qty) || 0) * (Number(row.rate) || 0) * 100);
   const tax = (row: Row) => Math.round((amount(row) * (Number(row.taxPct) || 0)) / 100);
   const subTotal = rows.reduce((sum, row) => sum + amount(row), 0);
@@ -1124,7 +1142,7 @@ export function NewPurchaseOrder() {
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Payment terms</span>
-            <input className={FIELD} placeholder={vendor?.paymentTerms ?? "Net 30, advance…"} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} />
+            <input className={FIELD} placeholder={vendor?.paymentTerms ? `${vendor.paymentTerms} (their usual: kept if left empty)` : "Net 30, advance…"} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} />
           </label>
           {currency !== "PHP" && (
             <label className="flex flex-col gap-1">
@@ -1166,12 +1184,7 @@ export function NewPurchaseOrder() {
                         // Its name, or its SKU (GM-…) typed alone.
                         const typed = event.target.value.trim().toLowerCase();
                         const found = choices.medicines.find((one) => one.name.toLowerCase() === typed || (one.sku ?? "").toLowerCase() === typed);
-                        const price = found ? (rates.data?.[found.id] ?? anyRates.data?.[found.id]) : undefined;
-                        set(row.key, {
-                          medicineId: found?.id ?? null,
-                          text: event.target.value,
-                          rate: found && !row.rate && price && price.currency === currency ? String(price.rate) : row.rate,
-                        });
+                        pick(row, found, event.target.value);
                       }}
                     />
                   </label>
@@ -1221,7 +1234,11 @@ export function NewPurchaseOrder() {
                     )}
                   </div>
                 )}
-                {row.text && !row.medicineId && <div className="text-[12px] text-slate-500">Not a medicine on the list: it is bought, no stock moves for it.</div>}
+                {row.text && !row.medicineId && (
+                  // A name typed short ("TestWeb Imatinib", no strength) was taken for an item with
+                  // no stock (14 Dec): the medicines it could be are offered first, one press each.
+                  <NotOnList text={row.text} medicines={choices.medicines} onPick={(one) => pick(row, one, one.name)} />
+                )}
                 {wrong && <div className="text-[12px] text-rose-700">{wrong}</div>}
               </div>
             );
@@ -1304,3 +1321,43 @@ export function NewPurchaseOrder() {
 }
 
 export const Hint = ({ children }: { children: ReactNode }) => <p className="text-[12px] text-slate-500">{children}</p>;
+
+/** Under a line whose text is no medicine on the list: the medicines it may be, else what happens. */
+function NotOnList({
+  text,
+  medicines,
+  onPick,
+}: {
+  text: string;
+  medicines: { id: number; name: string; sku: string | null }[];
+  onPick: (one: { id: number; name: string; sku: string | null }) => void;
+}) {
+  const words = text.toLowerCase().split(/\s+/).filter((word) => word.length > 1);
+  const close = words.length
+    ? medicines.filter((one) => words.every((word) => `${one.name} ${one.sku ?? ""}`.toLowerCase().includes(word))).slice(0, 6)
+    : [];
+  return (
+    <div className="flex flex-col gap-1.5 text-[12px]">
+      {close.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-amber-700">Is it one of these?</span>
+          {close.map((one) => (
+            <button
+              key={one.id}
+              type="button"
+              onClick={() => onPick(one)}
+              className="rounded-full bg-white px-2.5 py-1 font-semibold text-brand-dark ring-1 ring-slate-300 hover:bg-slate-50"
+            >
+              {one.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <span className={close.length ? "text-amber-700" : "text-slate-500"}>
+        {close.length
+          ? "Pick it, or it is bought as an item that is not a medicine: no stock comes in for it."
+          : "Not a medicine on the list: it is bought, no stock moves for it."}
+      </span>
+    </div>
+  );
+}

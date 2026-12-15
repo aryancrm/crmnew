@@ -662,7 +662,7 @@ const onlineApp: Space = {
         { to: "/points", label: "Points", icon: Gift },
         { to: "/channels", label: "Channels", icon: Radio },
         { to: "/settings", label: "Company details", icon: Building2 },
-        { to: "/reports/app/online", label: "Online reports", icon: BarChart3 },
+        { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
       ],
     },
   ],
@@ -1083,14 +1083,28 @@ export function crmApp(me: Me, space: Space): Space {
  *  field work (Team today, approvals, reports, People today). A field MedRep's customers are here
  *  too (they open no CRM); a lead's stay in the CRM. Its own action is the visit. */
 export function fieldAppOf(me: Me, space: Space): Space {
-  const dashboard: MenuItem = { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
   const rep = me.role === "medrep";
-  const own = sellerPick(me, (of) => of === "field" || (rep && of === "customers"));
+  // A field MedRep's Home is Today (15 Dec 2026: one Today page; the KPIs on My numbers).
+  const dashboard: MenuItem = rep
+    ? { to: APP_HOME, label: "Today", icon: Smartphone, short: "Today" }
+    : { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
+  const picked = sellerPick(me, (of) => of === "field" || (rep && of === "customers"));
+  // Today is the Home, so My day (/field) is not listed again.
+  const withoutDay = (item: MenuItem): MenuItem | null => {
+    if (!item.children) return pathOf(item.to) === "/field" ? null : item;
+    const children = item.children.filter((child) => pathOf(child.to) !== "/field");
+    return children.length ? { ...item, to: children[0]?.to ?? item.to, children } : null;
+  };
+  const own = (item: MenuItem): MenuItem[] => {
+    const kept = rep ? withoutDay(item) : item;
+    return kept ? picked(kept) : [];
+  };
+  const numbers: MenuItem[] = rep ? [{ to: "/field/numbers", label: "My numbers", icon: Gauge }] : [];
   const messages = sellerPick(me, (of) => of === "all");
   const groups: MenuGroup[] = [];
   space.groups.forEach((group, at) => {
     if (at === 0 && !group.title && !group.divider) {
-      groups.push({ items: [dashboard, ...group.items.flatMap(own)] });
+      groups.push({ items: [dashboard, ...group.items.flatMap(own), ...numbers] });
       return;
     }
     groups.push({
@@ -2035,6 +2049,8 @@ function ownDesk(me: Me): Space {
               "Patients",
             ),
             { to: "/my/score", label: "My score", icon: Gauge, short: "Score" },
+            // Where the desk's business came from: each website, each page, what was typed in (15 Dec).
+            { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
           ],
           Inbox,
         ),
