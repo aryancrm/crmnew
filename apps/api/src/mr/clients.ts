@@ -179,10 +179,14 @@ export async function clientsIn(
                 or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`}))`
             : sql``
         }
-      order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit 300`,
+      order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit ${PICK_PAGE + 1}`,
   );
   return found.map((one) => one.row);
 }
+
+/** How many a search shows at most (15 Dec 2026: a list grows; typing narrows it). One more is read
+ *  to tell the screen there are more. */
+export const PICK_PAGE = 30;
 
 /** The cities of the customers a person may visit (to pick the day's). */
 export async function fieldCities(db: Runner, me: Me): Promise<string[]> {

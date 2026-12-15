@@ -376,7 +376,6 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
   );
 }
 
-const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospital: "Hospitals", firm: "Drugstores, distributors (KBLs)" };
 
 /** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says his visits a
  *  month and this month's done ("2 a month · 0 done", the doctor master: never "Tier") and his
@@ -385,7 +384,7 @@ const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospita
  *  no longer shown; the search still finds it. */
 export function pickLine(one: Pick<ClientList["rows"][number], "city" | "specialty" | "detail" | "visitsThisMonth" | "assignedTo">, doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
   if (doctor !== undefined) {
-    if (!doctor?.tier) return ["Not on my list", one.city].filter(Boolean).join(" · ");
+    if (!doctor?.tier) return [one.specialty ?? one.detail, one.city].filter(Boolean).join(" · ");
     const bought = doctor.refillOn
       ? `refill ${dayLabel(doctor.refillOn, today)}`
       : doctor.lastOrder
@@ -402,6 +401,9 @@ export function pickLine(one: Pick<ClientList["rows"][number], "city" | "special
     .filter(Boolean)
     .join(" · ");
 }
+/** The kinds in plain words (15 Dec 2026: no KOLs or KBLs on screen). */
+const KIND_PLAIN: Record<ClientKind, string> = { doctor: "Doctors", hospital: "Hospitals", firm: "Drugstores and distributors" };
+const PICK_PAGE = 30;
 const WHYS = ["They called me", "I was nearby", "Urgent order", "My team lead asked", "Follow-up due", "A new doctor"];
 
 /** The doctors' list of the picker came up empty: what to do next. A doctor not on file is added
@@ -584,23 +586,24 @@ export function AddVisitsDialog({
         )}
         {!presetOnly && newDoctor === null && (
           <Ask n={n.whom} text="Whom will you visit?" done={picked.length > 0}>
-            <Choices options={(["doctor", "hospital", "firm"] as ClientKind[]).map((key) => ({ key, label: KIND_ASK[key] }))} value={[kind]} onChange={(next) => setKind(next[0] ?? "doctor")} />
-            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name, code or PRC" aria-label="Search by name, code or PRC" />
-            {towns.length > 1 && (
-              <div className="flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
-                <span className="font-semibold text-slate-500">Only in:</span>
-                <button type="button" onClick={() => setCities([])} className={`rounded-full border px-2.5 py-1 font-semibold ${cities.length === 0 ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 text-slate-700"}`}>
-                  Any town
-                </button>
-                {towns.map((one) => (
-                  <button key={one} type="button" onClick={() => setCities((all) => (all.includes(one) ? all.filter((c) => c !== one) : [...all, one]))} className={`rounded-full border px-2.5 py-1 font-semibold ${cities.includes(one) ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 text-slate-700"}`}>
-                    {one}
-                  </button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select className={FIELD} aria-label="Kind" value={kind} onChange={(event) => setKind(event.target.value as ClientKind)}>
+                {(["doctor", "hospital", "firm"] as ClientKind[]).map((key) => (
+                  <option key={key} value={key}>{KIND_PLAIN[key]}</option>
                 ))}
-              </div>
-            )}
+              </select>
+              {towns.length > 1 && (
+                <select className={FIELD} aria-label="Town" value={cities.length === 1 ? cities[0] : ""} onChange={(event) => setCities(event.target.value ? [event.target.value] : [])}>
+                  <option value="">Any town</option>
+                  {towns.map((one) => (
+                    <option key={one} value={one}>{one}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name, code or PRC" aria-label="Search by name, code or PRC" />
             <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-              {pickRows.map((one) => {
+              {pickRows.slice(0, PICK_PAGE).map((one) => {
                 const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
                 return (
                   <li key={one.id}>
@@ -614,6 +617,9 @@ export function AddVisitsDialog({
                   </li>
                 );
               })}
+              {pickRows.length > PICK_PAGE && (
+                <li className="px-3 py-2 text-xs text-slate-500">Showing the first {PICK_PAGE}. Type a name to find the rest.</li>
+              )}
               {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
               {list.data?.length === 0 && !list.isPlaceholderData && (
                 <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
@@ -632,8 +638,16 @@ export function AddVisitsDialog({
         {/* While the new doctor's form is open, its own button is the one to press. */}
         {newDoctor === null && needWhy && (
           <Ask n={n.why} text="Why isn't it in the plan?" done={why.trim() !== ""}>
-            <Choices options={WHYS.map((one) => ({ key: one, label: one }))} value={WHYS.includes(why) ? [why] : []} onChange={(next) => setWhy(next[0] ?? "")} />
-            <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} placeholder="Or say it in your words" aria-label="Why isn't it in the plan" />
+            <select className={FIELD} aria-label="Why isn't it in the plan" value={WHYS.includes(why) ? why : why ? "other" : ""} onChange={(event) => setWhy(event.target.value === "other" ? " " : event.target.value)}>
+              <option value="">Pick a reason</option>
+              {WHYS.map((one) => (
+                <option key={one} value={one}>{one}</option>
+              ))}
+              <option value="other">Another reason…</option>
+            </select>
+            {why !== "" && !WHYS.includes(why) && (
+              <input autoFocus className={FIELD} value={why.trimStart()} onChange={(event) => setWhy(event.target.value || " ")} placeholder="Say why" aria-label="The reason" />
+            )}
             <Problem message={action.at("why")} />
           </Ask>
         )}
@@ -645,7 +659,7 @@ export function AddVisitsDialog({
             disabled={action.busy || picked.length === 0}
             onClick={() =>
               action.run(async () => {
-                const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why || null } });
+                const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why.trim() || null } });
                 await queries.invalidateQueries({ queryKey: ["mr"] });
                 onClose();
                 // From My day: the one just picked opens, so the next question (the call's objective, I'm here) follows.
