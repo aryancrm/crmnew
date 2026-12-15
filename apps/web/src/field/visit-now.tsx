@@ -7,7 +7,7 @@
 // decides). The full report (stock, competitors, the business expected) stays one tap away.
 // What is typed is kept on the device until the visit is finished, so a weak signal loses nothing.
 
-import type { CloseCallInput, Meeting, Objective, Reaction, VisitPage } from "@2mg/api/mr";
+import type { CloseCallInput, Meeting, MrHome, Objective, Reaction, VisitPage } from "@2mg/api/mr";
 import { MEETING_WORDS, OBJECTIVE_WORDS, OBJECTIVES } from "@2mg/api/mr";
 import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, Camera, Check, CheckCircle2, ChevronLeft, CloudUpload, FileText, Loader2, Plus, RotateCw, ShoppingCart, TriangleAlert, Upload, X } from "lucide-react";
@@ -15,6 +15,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { GiveSamplesDialog } from "../inventory/samples";
+import { StartWorkingDialog } from "../mr/home";
 import { Problem, useAction } from "../ui";
 import { clockOf, distanceWords, shiftDay, whereAmI } from "../mr/parts";
 
@@ -89,8 +90,22 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
 
   const refresh = () => queries.invalidateQueries({ queryKey: ["mr"] });
+  // I'm here starts the day too when it hasn't started (15 Dec: it used to say "Start working first"):
+  // with the tour plan's work and towns, or the Start working questions when the plan names none.
+  const [starting, setStarting] = useState(false);
   const arrive = () =>
     action.run(async () => {
+      const home = await queries.fetchQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home"), staleTime: 0 });
+      if (!home.day) {
+        if (!home.plannedWork || home.plannedCities.length === 0) {
+          setStarting(true);
+          return;
+        }
+        const started = await whereAmI();
+        await api("/api/mr/day/start", {
+          body: { workType: home.plannedWork, workNote: null, cities: home.plannedCities, workingWith: [], place: started.place, accuracy: started.accuracy },
+        });
+      }
       const { place } = await whereAmI();
       await api(`/api/mr/visits/${v.id}/check-in`, { body: { place } });
       await refresh();
@@ -452,6 +467,17 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
         </>
       )}
 
+      {starting && (
+        <StartWorkingDialog
+          onClose={() => {
+            setStarting(false);
+            // Once the day is started there, the check-in goes on by itself; closed without starting, nothing.
+            void queries.fetchQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home"), staleTime: 0 }).then((home) => {
+              if (home.day) arrive();
+            });
+          }}
+        />
+      )}
       {giving && <GiveSamplesDialog visitId={v.id} doctor={c.name} onClose={() => setGiving(false)} />}
       {notSeen && <NotSeenSheet name={c.name} busy={action.busy} onPick={(meeting) => finish(meeting)} onClose={() => setNotSeen(false)} />}
     </div>
