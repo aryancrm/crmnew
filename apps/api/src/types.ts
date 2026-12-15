@@ -9942,3 +9942,4 @@ export type AppAccess = {
 };
 
 export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";
+export type { BusinessOrder, BusinessPerson, BusinessPlace, BusinessWay, OnlineBusiness } from "./online/business";

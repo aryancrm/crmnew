@@ -199,6 +199,39 @@ export const DATA_STEPS: DataStep[] = [
       }
     },
   },
+  {
+    // The Online desk reads its own reports (Aryan, 15 Dec: "is the Online report made properly…
+    // which website, which Messenger page, what he typed in"): its Online reports page listed
+    // nothing for it. The desk opens its desk's reports and reports on its enquiries; Management
+    // reads the enquiries too, as it reads the cases. Added to each company's own sets, once.
+    name: "2026-12-15 online-reads-its-reports",
+    run: async (db, say) => {
+      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+      if (!ready?.ok) return;
+      const give: [string, string][] = [
+        ["role:online", "reports.desk_reports.view"],
+        ["role:online", "reports.maker_enquiries.view"],
+        ["role:online", "online.business_sources.view"],
+        ["role:management", "reports.maker_enquiries.view"],
+        ["role:management", "online.business_sources.view"],
+      ];
+      let added = 0;
+      for (const [set, permission] of give) {
+        const made = await rows<{ x: number }>(
+          db,
+          sql`insert into authz.permission_set_item (set_id, permission)
+                select s.id, ${permission} from authz.permission_set s
+                 where s.code = ${set} and exists (select 1 from authz.permission p where p.code = ${permission})
+              on conflict do nothing returning 1 as x`,
+        );
+        added += made.length;
+      }
+      if (added) {
+        await db.execute(sql`update authz.state set version = version + 1`);
+        say(`Online reports: the desk reads its own (${added} permission${added === 1 ? "" : "s"} given)`);
+      }
+    },
+  },
 ];
 
 /** Runs every step this database hasn't done; says what each did. */

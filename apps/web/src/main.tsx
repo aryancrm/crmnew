@@ -126,6 +126,7 @@ import { Reports } from "./company/reports-centre";
 import { ReportMakerPage } from "./company/report-maker";
 import { LookUpPage } from "./company/look-up";
 import { AppReportsPage } from "./company/app-reports";
+import { OnlineBusinessPage } from "./online/business";
 import { CustomReportPage } from "./company/custom-report";
 import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
 import { RefundsAndReturns } from "./finance/refunds";
@@ -537,6 +538,7 @@ createRoot(root).render(
             <Route path="reports/new" element={<ReportMakerPage />} />
             <Route path="reports/find" element={<LookUpPage />} />
             <Route path="reports/app/:app" element={<AppReportsPage />} />
+            <Route path="reports/online/business" element={<OnlineBusinessPage />} />
             <Route path="reports/saved/:id" element={<ReportMakerPage />} />
             <Route path="reports/channels" element={<ChannelsReport />} />
             <Route path="adjustments" element={<Moves key="adjust" kind="adjust" />} />

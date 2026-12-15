@@ -55,7 +55,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla", "fiona", "naresh", "admin", "irene", "marco", "helen"]) {
+  for (const name of ["ryan", "sarla", "fiona", "naresh", "admin", "irene", "marco", "helen", "jane"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -87,7 +87,10 @@ describe("who may open the report maker", () => {
       "soldBatches", "shelf", "moves", "deliveries", "returns", "bought", "people", "attendance",
     ]);
     const management = await read<ReportCatalog>("sarla", "/api/report-maker/catalog");
-    expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "soldBatches", "shelf", "moves", "deliveries", "returns"]);
+    // Management reads the enquiries too, as it reads the cases (15 Dec).
+    expect(management.sources.map((one) => one.key)).toEqual(["orders", "lines", "invoices", "payments", "customers", "medicines", "enquiries", "soldBatches", "shelf", "moves", "deliveries", "returns"]);
+    // The Online desk: its own enquiries only (15 Dec: its Online reports page listed nothing).
+    expect((await read<ReportCatalog>("jane", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["enquiries"]);
     // Each desk its own work (PLAN 46): Inventory the shelf and what it bought, Dispatch the shelf
     // and the deliveries, HR the people and their days.
     expect((await read<ReportCatalog>("irene", "/api/report-maker/catalog")).sources.map((one) => one.key)).toEqual(["soldBatches", "shelf", "moves", "deliveries", "returns", "bought"]);

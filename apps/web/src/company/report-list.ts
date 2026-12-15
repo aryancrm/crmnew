@@ -40,6 +40,8 @@ const PAGES: Page[] = [
   { to: "/b2b/team", name: "B2B team", about: "The B2B sellers: their accounts and sales.", group: "Sales", roles: TOP },
   { to: "/clidp/team", name: "CLIDP", about: "The CLIDP team's month.", group: "Sales", roles: TOP },
   { to: "/clidp/road", name: "CLIDP pharmacies", about: "The pharmacies on the CLIDP road.", group: "Sales", roles: TOP },
+  // The Online desk's sources (15 Dec): each website, each Messenger page, what was typed in.
+  { to: "/reports/online/business", name: "Where the Online business came from", about: "Each website, each Messenger page and what the Online desk typed in (calls, walk-ins): enquiries, orders and sales, by agent too.", group: "Sales", roles: ["ceo", "admin", "management"] },
   { to: "/key-reports/customers", name: "Top customers", about: "The biggest buyer first. Every customer who bought: kind, who looks after them, sales in the days, this year, all time, what they owe, last order.", group: "Customers", roles: CEO },
   { to: "/to-call", name: "Customers to call", about: "Whose medicine is running out: who to call for a refill.", group: "Customers", roles: TOP },
   { to: "/collections", name: "Collections", about: "What customers owe, by seller, and what came in.", group: "Money", roles: TOP },
