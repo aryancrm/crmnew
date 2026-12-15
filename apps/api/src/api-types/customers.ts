@@ -198,6 +198,8 @@ export type CustomerDetail = {
   customer: Required<Omit<CustomerInput, "worksAt">> & {
     id: number;
     code: string;
+    /** False when switched off: the page opens to read only, its history kept (15 Dec). */
+    active: boolean;
     /** The picked barangay's name (null when none is picked). */
     barangay: string | null;
     /** Its HQ comes from the map: its town lies in a territory (doctors and hospitals, 30 Nov). */

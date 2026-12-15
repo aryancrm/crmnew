@@ -172,7 +172,7 @@ export function customerRoutes(
   });
 
   app.get("/api/customers/:id", async (c) =>
-    c.json(await customerDetail(db, c.get("me"), idParam(c))),
+    c.json(await customerDetail(db, c.get("me"), idParam(c), true)),
   );
   // A doctor's HQs (30 Nov, the HQ is the base): his own and any other he sits in, each with who holds
   // it; for Management and the Admin, the HQs he may be given too.

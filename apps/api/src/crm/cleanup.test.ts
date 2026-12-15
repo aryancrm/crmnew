@@ -55,6 +55,11 @@ describe("the CRM's clean-up (PLAN 49)", () => {
     expect((await cleanUp(db, boss)).groups.some((one) => one.customers.some((c) => c.id === dup))).toBe(false);
     // Opening the merged one says so and names the one kept (the screen goes there), never "no such customer".
     await expect(customerDetail(db, boss, dup)).rejects.toMatchObject({ code: "merged", field: String(keep) });
+    // A customer switched off (not merged) still opens to read, marked so; acting on it is refused.
+    await db.execute(sql`update customer set active = false where id = ${keep}`);
+    expect((await customerDetail(db, boss, keep, true)).customer.active).toBe(false);
+    await expect(customerDetail(db, boss, keep)).rejects.toMatchObject({ code: "not_found" });
+    await db.execute(sql`update customer set active = true where id = ${keep}`);
     // Merging it again is refused: it's already merged.
     await expect(mergeCustomers(db, boss, keep, [dup])).rejects.toThrow();
 
