@@ -203,7 +203,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
       )}
       </div>
       {picked && (
-        <div className="order-first h-72 overflow-hidden rounded-2xl ring-1 ring-slate-200 lg:sticky lg:top-4 lg:order-none lg:h-[calc(100dvh-9rem)]">
+        <div className="order-first h-72 overflow-hidden rounded-2xl ring-1 ring-slate-200 lg:sticky lg:top-4 lg:order-none lg:h-[calc(100dvh-7rem)] lg:max-h-[760px]">
           <DayStopsMap day={picked.day} person={person} focusId={focusId} onPick={setFocusId} />
         </div>
       )}

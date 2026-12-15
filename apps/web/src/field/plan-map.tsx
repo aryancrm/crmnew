@@ -74,7 +74,7 @@ export function DayMap({ visits, focusId, onPick }: { visits: VisitCard[]; focus
         [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1]))],
         [Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1]))],
       ];
-      map.fitBounds(box, { padding: 60, maxZoom: 15, duration: 450 });
+      map.fitBounds(box, { padding: 70, maxZoom: 15, duration: 450 });
     }
   };
 
@@ -88,7 +88,22 @@ export function DayMap({ visits, focusId, onPick }: { visits: VisitCard[]; focus
       draw(map);
     });
     mapRef.current = map;
+    // The box changes size (a phone turned, the page laid out again): fit the day's stops again.
+    let resized = 0;
+    const watch = new ResizeObserver(() => {
+      window.clearTimeout(resized);
+      resized = window.setTimeout(() => {
+        map.resize();
+        if (ready.current) {
+          shownFor.current = "";
+          draw(map);
+        }
+      }, 150);
+    });
+    watch.observe(holder.current);
     return () => {
+      watch.disconnect();
+      window.clearTimeout(resized);
       map.remove();
       mapRef.current = null;
       ready.current = false;
