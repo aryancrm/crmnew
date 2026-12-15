@@ -84,7 +84,7 @@ export function AttendanceReportPage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title="Attendance report"
+        title="Attendance Report"
         sub={`${data.from === data.to ? short(data.from) : `${short(data.from)} – ${short(data.to)}`} · ${counted(t.people, "person", "people")}`}
       >
         <RangePicker />

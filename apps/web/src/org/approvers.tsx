@@ -14,7 +14,7 @@ import { EmptyState } from "../no-results";
 export function ApproversPage() {
   return (
     <div>
-      <PageHead title="Who approves what" sub="Which Management person approves which Division's orders." />
+      <PageHead title="Order Approvers" sub="Which Management person approves which Division's orders." />
       <ApproversTab />
     </div>
   );

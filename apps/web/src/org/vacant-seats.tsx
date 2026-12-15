@@ -71,7 +71,7 @@ export function VacantSeatsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Vacant seats"
+        title="Vacant Seats"
         sub={`${plural(data.seats.length, "seat")} nobody sits in${
           late ? `, ${late} with nobody covering too long` : ""
         }. A vacant area's quota stays on its seat: give it to one of your people as added work, with no KPI for them.`}

@@ -20,7 +20,7 @@ export function ReportsPage() {
   const groups = [...new Set(data.reports.map((one) => one.group))];
   return (
     <div className="mx-auto flex max-w-screen-2xl flex-col gap-5">
-      <PageHead title="Reports" sub="Each report on the screen, in Excel, or printed on the letterhead with who prepared it and the signatories." />
+      <PageHead title="HR Reports" sub="Each report on the screen, in Excel, or printed on the letterhead with who prepared it and the signatories." />
       {groups.map((group) => (
         <section key={group} className="flex flex-col gap-2">
           <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{group}</h2>

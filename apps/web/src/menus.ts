@@ -713,12 +713,12 @@ const hrApp: Space = {
   groups: [
     {
       items: [
-        { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
+        { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },
         { to: "/hr/leave?view=approved", label: "Leave", icon: CalendarDays },
         { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
         { to: "/hr/people", label: "Employees", icon: Users },
-        { to: "/reports/app/hr", label: "HR reports", icon: FileBarChart },
+        { to: "/reports/app/hr", label: "Custom Reports", icon: FileBarChart },
       ],
     },
   ],
@@ -1357,8 +1357,11 @@ function ownDesk(me: Me): Space {
               Users,
               [
                 { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Team",
             ),
@@ -1388,8 +1391,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1424,8 +1430,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1462,8 +1471,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1512,8 +1524,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1564,8 +1579,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1613,8 +1631,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1661,8 +1682,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1705,8 +1729,11 @@ function ownDesk(me: Me): Space {
             "Team attendance",
             CalendarClock,
             [
-              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+              // Requests, each with its own count, as on HR's menu.
+              { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+              { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
             ],
             "Attendance",
           ),
@@ -1849,25 +1876,19 @@ function ownDesk(me: Me): Space {
               { to: "/me/documents", label: "My Documents", icon: FileText },
             ],
           },
+          // The HR Portal's groups and names, which HR already knows (the user, 11 Dec 2026: "the same
+          // naming of HR portal admin"): People, Payroll and Documents, each page where the HR Portal
+          // keeps it. Pages the HR Portal never had get plain names, in their own Company Structure group.
           {
             title: "People",
             items: [
               { to: "/hr/people", label: "Employees", icon: Users },
-              { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
-              // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
-              { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-            ],
-          },
-          {
-            title: "Leave & Attendance",
-            items: [
-              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              { to: "/hr/people?view=joining", label: "New Hires", icon: UserPlus },
+              // People who asked for an account on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+              { to: "/hr/sign-ups", label: "Account Requests", icon: UserPlus, badge: "signUps" },
               // One page, opened on leave (with the attendance days to put right) or on forms.
               { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
               { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
-              { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
-              { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
-              { to: "/hr/schedules", label: "Schedules", icon: Timer },
               { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
             ],
           },
@@ -1875,36 +1896,41 @@ function ownDesk(me: Me): Space {
             title: "Payroll",
             items: [
               { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+              { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
+              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },
+              { to: "/hr/schedules", label: "Work Schedules", icon: Timer },
               // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
-              { to: "/approvals", label: "Approvals", icon: BadgeCheck },
+              { to: "/approvals", label: "Pay Approvals", icon: BadgeCheck },
             ],
           },
           {
-            title: "Organisation",
+            title: "Company Structure",
             items: [
               // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
-              { to: "/people", label: "Org chart", icon: Network },
+              { to: "/people", label: "Org Chart", icon: Network },
               // Every seat in one list, the place first: who left is taken out and the new person put
               // in here (7 Dec).
-              { to: "/people?tab=seats", label: "Seats & who sits there", icon: Armchair },
-              { to: "/hr/positions", label: "Positions", icon: Briefcase },
+              { to: "/people?tab=seats", label: "Seat Assignments", icon: Armchair },
+              { to: "/vacant-seats", label: "Vacant Seats", icon: UserX },
+              { to: "/hr/positions", label: "Job Titles", icon: Briefcase },
               // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
-              { to: "/hr/channels", label: "Channels", icon: Radio },
-              { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+              { to: "/hr/channels", label: "Sales Channels", icon: Radio },
+              { to: "/people?tab=areas", label: "Sales Areas", icon: MapPin },
               // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
-              { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-              { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+              { to: "/approvers", label: "Order Approvers", icon: ShieldCheck },
             ],
           },
           {
-            // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
-            title: "Documents & reports",
+            // Papers in and out (26 Nov). "HR Reports", not the HR Portal's "Reports": there that word
+            // means incident reports, which are a form here (Form Requests).
+            title: "Documents",
             items: [
               { to: "/hr/documents", label: "HR Documents", icon: FileText },
-              { to: "/hr/reports", label: "Reports", icon: BarChart3 },
+              { to: "/hr/reports", label: "HR Reports", icon: BarChart3 },
               // Make one's own and look a person up (PLAN 46).
-              { to: "/reports/app/hr", label: "Make & look up reports", icon: FileBarChart },
-              { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
+              { to: "/reports/app/hr", label: "Custom Reports", icon: FileBarChart },
+              { to: "/hr/import-export", label: "Import & Export", icon: FileSpreadsheet },
             ],
           },
         ],

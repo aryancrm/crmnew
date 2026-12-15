@@ -113,7 +113,7 @@ export function HrSchedulesPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Schedules"
+        title="Work Schedules"
         sub="Working hours: the company's default, and shifts given to some people on their page (Job › Change schedule). Late and undertime count on each person's own."
       />
       {data.can.change && (
