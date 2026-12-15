@@ -10,7 +10,7 @@ import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatu
 import type { RxDay } from "@2mg/api/types";
 import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, MapPin, MapPinOff, Plus, Send, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -26,6 +26,7 @@ import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, S
 import { TownPicker } from "./towns";
 import { EmptyState, NoInvoicesArt, NoVisitsArt } from "../no-results";
 import { VisitPlanPage } from "../field/visit-plan";
+import { DayMap, PinPicker } from "../field/plan-map";
 
 // A week is Monday to Sunday everywhere (29 Nov, the walk: Sales performance's week, Team today's
 // and the Visits report's disagreed); the calendar's rows too.
@@ -58,6 +59,9 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
   // The picked day is kept by its date, so its sheet shows the plan as it stands after each change.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const [pinning, setPinning] = useState<{ id: number; name: string } | null>(null);
   const [deciding, setDeciding] = useState<"approve" | "back" | null>(null);
   const [warning, setWarning] = useState(false);
   const data = query.data;
@@ -71,7 +75,8 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
     });
   const status = data.plan.status;
   const missing = data.days.filter((one) => one.work && !one.leave && !one.plan && one.planned === 0 && one.day >= data.today);
-  const picked = data.days.find((one) => one.day === pickedDay) ?? null;
+  // The day shown beside the map: the one tapped, else today (in this month), else the first working day.
+  const picked = data.days.find((one) => one.day === pickedDay) ?? data.days.find((one) => one.day === data.today) ?? data.days.find((one) => one.work) ?? data.days[0] ?? null;
   const ahead = data.days.filter((one) => one.work && one.leave !== "approved" && one.day >= data.today);
   const filled = ahead.length - missing.filter((one) => one.leave !== "approved").length;
   return (
@@ -120,6 +125,8 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
           {data.plan.note}
         </Notice>
       )}
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="flex min-w-0 flex-col gap-3">
       <div className={`${CARD} overflow-hidden`}>
         <div className="flex items-center justify-between bg-sky-200/70 px-3 py-2">
           <Button small variant="quiet" aria-label="Month before" onClick={() => onMonth(shiftMonth(data.month, -1))}><ChevronLeft size={16} /></Button>
@@ -130,7 +137,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
           <ul className="divide-y divide-slate-100">
             {data.days.filter((one) => one.plan || one.planned || one.holiday || one.leave).map((one) => (
               <li key={one.day}>
-                <button type="button" onClick={() => setPickedDay(one.day)} className="flex w-full justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50">
+                <button type="button" onClick={() => setPickedDay(one.day)} aria-pressed={one.day === picked?.day} className="flex w-full justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50">
                   <span>
                     <b className="font-medium">{dayWords(one.day)}</b>{" "}
                     {one.plan ? `${WORK_WORDS[one.plan.workType]} · ${one.plan.cities.join(", ")}` : ""}
@@ -152,8 +159,12 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
               <button
                 key={one.day}
                 type="button"
-                onClick={() => setPickedDay(one.day)}
-                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-medium" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
+                onClick={() => {
+                  setPickedDay(one.day);
+                  setFocusId(null);
+                }}
+                aria-pressed={one.day === picked?.day}
+                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm transition-colors duration-150 hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-medium" : ""} ${one.day === picked?.day ? "z-10 ring-2 ring-inset ring-sky-600" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
               >
                 <span className="absolute top-1 left-1 flex gap-0.5">
                   {(one.plan || one.planned > 0) && <Dot tone="bg-emerald-500" />}
@@ -178,6 +189,25 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         <li className="flex items-center gap-1.5"><Dot tone="bg-indigo-800" /> Holiday</li>
         <li className="flex items-center gap-1.5"><Dot tone="bg-cyan-400" /> Back-dated visit</li>
       </ul>
+      {picked && (
+        <DayStops
+          data={data}
+          day={picked}
+          person={person}
+          focusId={focusId}
+          onFocus={setFocusId}
+          onPlace={() => setPlacing(true)}
+          onAdd={() => setAdding(true)}
+          onPin={setPinning}
+        />
+      )}
+      </div>
+      {picked && (
+        <div className="order-first h-72 overflow-hidden rounded-2xl ring-1 ring-slate-200 lg:sticky lg:top-4 lg:order-none lg:h-[calc(100dvh-9rem)]">
+          <DayStopsMap day={picked.day} person={person} focusId={focusId} onPick={setFocusId} />
+        </div>
+      )}
+      </div>
       {mine && data.can.edit && missing.length > 0 && status !== "approved" && (
         <Notice icon={CalendarDays} title={<>Days still empty: {missing.map((one) => Number(one.day.slice(8))).join(", ")}.</>}>
           Tap one to fill it.
@@ -236,8 +266,11 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
       )}
       {data.deviations.length > 0 && <DeviationList rows={data.deviations} />}
 
-      {picked && !adding && (
-        <DaySheet data={data} day={picked} person={person} onAdd={() => setAdding(true)} onClose={() => setPickedDay(null)} />
+      {picked && placing && !adding && (
+        <DaySheet data={data} day={picked} person={person} onAdd={() => setAdding(true)} onClose={() => setPlacing(false)} />
+      )}
+      {pinning && (
+        <PinPicker customerId={pinning.id} name={pinning.name} near={null} onClose={() => setPinning(null)} />
       )}
       {picked && adding && (
         <AddVisitsDialog day={picked.day} cities={picked.plan?.cities} approved={status === "approved"} fixedDay onClose={() => setAdding(false)} />
@@ -253,6 +286,129 @@ function Dot({ tone }: { tone: string }) {
 
 /** One day of the tour plan in one sheet (Aryan, 23 Nov): 1 where (the kind of day and the town,
  *  picked from the country's list), 2 whom (the day's visits, Add visits), then the day's page. */
+/** A day's visits, every kind (the same three lists Day sheet reads, so both stay in step). */
+function useDayVisits(day: string, person: string | null) {
+  const visitsOf = (kind: ClientKind) => ({
+    queryKey: ["mr", "visits", kind, null, day, person],
+    queryFn: () => api<VisitList>(`/api/mr/visits?${new URLSearchParams({ kind, day, ...(person ? { person } : {}) })}`),
+  });
+  const doctors = useQuery(visitsOf("doctor"));
+  const hospitals = useQuery(visitsOf("hospital"));
+  const firms = useQuery(visitsOf("firm"));
+  return {
+    visits: [doctors, hospitals, firms].flatMap((q) => q.data?.rows ?? []),
+    loading: [doctors, hospitals, firms].some((q) => q.isPending),
+  };
+}
+
+function DayStopsMap({ day, person, focusId, onPick }: { day: string; person: string | null; focusId: number | null; onPick: (id: number) => void }) {
+  const { visits } = useDayVisits(day, person);
+  return <DayMap visits={visits} focusId={focusId} onPick={onPick} />;
+}
+
+/** The picked day beside the map (15 Dec, "like Today"): where, then the stops in order; a stop not
+ *  pinned yet says so and is pinned right there on the map. */
+function DayStops({
+  data,
+  day: one,
+  person,
+  focusId,
+  onFocus,
+  onPlace,
+  onAdd,
+  onPin,
+}: {
+  data: PlanMonth;
+  day: PlanMonth["days"][number];
+  person: string | null;
+  focusId: number | null;
+  onFocus: (id: number) => void;
+  onPlace: () => void;
+  onAdd: () => void;
+  onPin: (customer: { id: number; name: string }) => void;
+}) {
+  const { visits, loading } = useDayVisits(one.day, person);
+  const may = data.can.edit && one.day >= data.today;
+  const known = one.plan;
+  const unpinned = visits.filter((v) => !v.client.pin).length;
+  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : null);
+  return (
+    <section className={`${CARD} flex flex-col gap-3 p-4`} aria-label="The day's stops">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[17px] font-semibold text-slate-900">
+            {new Date(`${one.day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
+          </h2>
+          <p className="truncate text-[13px] text-slate-500">
+            {known ? `${known.cities.join(", ") || WORK_WORDS[known.workType]} · ${WORK_HINTS[known.workType]}` : (note ?? "No place set yet")}
+          </p>
+        </div>
+        {may && (
+          <Button small onClick={onPlace}>{known ? "Change" : "Set the place"}</Button>
+        )}
+      </div>
+      <div className="flex items-center justify-between text-[13px]">
+        <span className="font-semibold text-slate-900">Stops {visits.length > 0 ? `(${visits.length})` : ""}</span>
+        {unpinned > 0 && <span className="text-amber-700">{unpinned} not pinned yet</span>}
+      </div>
+      <ol className="flex flex-col">
+        {visits.map((v, at) => {
+          const done = v.status === "done";
+          const skipped = v.status === "skipped" || v.status === "missed";
+          const on = v.id === focusId;
+          return (
+            <li key={v.id} className={`flex items-center gap-3 rounded-xl px-2 py-2 transition-colors duration-150 ${on ? "bg-sky-50" : "hover:bg-slate-50"}`}>
+              <button type="button" onClick={() => onFocus(v.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Show ${v.client.name} on the map`}>
+                <span
+                  className={`grid size-7 shrink-0 place-items-center rounded-full border-[2.5px] text-[12px] font-semibold ${
+                    done ? "border-emerald-700 bg-emerald-700 text-white" : skipped ? "border-slate-300 text-slate-400" : on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-900 text-slate-900"
+                  }`}
+                >
+                  {done ? <Check size={13} strokeWidth={3} /> : at + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block truncate text-sm font-semibold ${skipped ? "text-slate-400 line-through" : "text-slate-900"}`}>{v.client.name}</span>
+                  <span className="block truncate text-xs text-slate-500">{[v.client.detail ?? v.client.specialty, v.client.city].filter(Boolean).join(" · ")}</span>
+                </span>
+              </button>
+              {v.client.pin ? (
+                <span className="flex shrink-0 items-center gap-1 text-xs text-emerald-700" title="Pinned on the map"><MapPin size={14} /> Pinned</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onPin({ id: v.client.id, name: v.client.name })}
+                  className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50"
+                >
+                  <MapPinOff size={14} /> Pin it
+                </button>
+              )}
+            </li>
+          );
+        })}
+        {!loading && visits.length === 0 && (
+          <li className="rounded-xl border border-dashed border-slate-300 px-3 py-5 text-center text-[13px] text-slate-500">
+            No stops on this day yet.
+          </li>
+        )}
+      </ol>
+      {may && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-sky-300 bg-sky-50/60 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-50"
+        >
+          <Plus size={16} /> Add a stop
+        </button>
+      )}
+      {visits.length > 0 && (
+        <Link to={`/visits?day=${one.day}${person ? `&person=${person}` : ""}`} className="text-xs font-semibold text-sky-700">
+          Open the day's visits
+        </Link>
+      )}
+    </section>
+  );
+}
+
 function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth; day: PlanMonth["days"][number]; person: string | null; onAdd: () => void; onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();

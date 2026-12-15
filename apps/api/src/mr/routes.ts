@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Database } from "../db/index";
 import type { IncomingFile } from "../files/store";
 import { type Env, idParam, Refusal, readBody } from "../http";
-import { answerOffList, askOffList, callHistory, phoneHistory, clientList, clientPage, clientsIn, fieldCities, offRequests, saveProfile } from "./clients";
+import { answerOffList, askOffList, callHistory, phoneHistory, clientList, clientPage, clientsIn, fieldCities, offRequests, pinOnMap, saveProfile } from "./clients";
 import { changePlace, dayReport, mrHome, seeDayReport, sendDayReport, startWorking, takeBreak } from "./day";
 import { addExpense, claimExpense, decideExpense, EXPENSE_FILE_MAX, expenseFile, expenseMonth, setRates } from "./expenses";
 import { addFollowUp, closeFollowUp, followUpList } from "./follow-ups";
@@ -285,6 +285,11 @@ export function mrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.post("/api/mr/clients/:id/profile", async (c) => {
     const input = await readBody(c, profileInput);
     await saveProfile(db, c.get("me"), idParam(c), input as Parameters<typeof saveProfile>[3]);
+    return c.json({ ok: true });
+  });
+  app.post("/api/mr/clients/:id/pin", async (c) => {
+    const input = await readBody(c, z.object({ place: z.string().max(60) }));
+    await pinOnMap(db, c.get("me"), idParam(c), input.place);
     return c.json({ ok: true });
   });
   app.post("/api/mr/clients/:id/ask-off", async (c) => {

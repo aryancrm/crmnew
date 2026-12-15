@@ -198,6 +198,15 @@ describe("customers on the field's lists", () => {
     expect((await read<ClientPage>("naresh", `/api/mr/clients/${customers.doctor2}`)).client.name).toBe("Dr. Ana Lim");
     expect((await send("naresh", `/api/mr/clients/${customers.doctor2}/profile`, { prefTime: "x" })).status).toBe(403);
   });
+  it("pins a customer's place on the map: the MedRep's first pin, then only their lead moves it (15 Dec)", async () => {
+    const at = `/api/mr/clients/${customers.doctor2}/pin`;
+    expect((await send("ryan", at, { place: "51.5,-0.1" })).status).toBe(400);
+    expect((await send("naresh", at, { place: "14.55,121.02" })).status).toBe(403);
+    await ok("ryan", at, { place: "14.55,121.02" });
+    expect((await send("ryan", at, { place: "14.56,121.03" })).status).toBe(409);
+    await ok("daniel", at, { place: "14.56,121.03" });
+    expect((await read<ClientPage>("ryan", `/api/mr/clients/${customers.doctor2}`)).client.pin).toBe("14.560000,121.030000");
+  });
 });
 
 describe("the MedRep's day", () => {
