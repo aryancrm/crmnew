@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
+import { runChecks } from "../checks/integrity";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
@@ -34,7 +35,8 @@ const send = (who: string, path: string, body: unknown = {}, method = "POST") =>
   });
 const ask = (who: string, fields: Record<string, string>, paper = false) => {
   const body = new FormData();
-  for (const [key, value] of Object.entries(fields)) body.set(key, value);
+  // Every leave says its reason (14 Dec 2026, as the HR Portal): one unless the test gives its own.
+  for (const [key, value] of Object.entries({ reason: "Personal", ...fields })) body.set(key, value);
   if (paper)
     body.set(
       "file",
@@ -117,10 +119,29 @@ describe("asking for leave", () => {
       from: ahead[3] as string,
       to: ahead[11] as string,
     });
-    expect(tooMany.status).toBe(400);
-    expect(((await tooMany.json()) as { error: { message: string } }).error.message).toMatch(
-      /Only 7 days/,
-    );
+    // Past the credits: not refused outright, but asked first (the HR Portal's way, 14 Dec 2026).
+    expect(tooMany.status).toBe(409);
+    const split = (await tooMany.json()) as { error: { code: string; message: string } };
+    expect(split.error.code).toBe("split");
+    expect(split.error.message).toMatch(/Only 7 days .* without pay/);
+    // Agreed: filed on one request, the last days without pay.
+    const agreed = await ask("ryan", {
+      kind: "vl",
+      from: ahead[3] as string,
+      to: ahead[11] as string,
+      acceptUnpaid: "true",
+    });
+    expect(agreed.status, await agreed.clone().text()).toBe(200);
+    const agreedId = ((await agreed.clone().json()) as { id: number }).id;
+    const after = await read<MyLeave>("ryan", mineAhead());
+    expect(after.balances.vl).toMatchObject({ asked: 10, left: 0 });
+    expect(after.balances.lwop.asked).toBeGreaterThan(0);
+    const line = after.lines.find((one) => one.id === agreedId);
+    expect(line?.unpaidDays).toBe(after.balances.lwop.asked);
+    expect(line?.dates.at(-1)?.unpaid).toBe(true);
+    expect(line?.dates[0]?.unpaid).toBe(false);
+    // Taken back, so the rest of the test starts from the first request alone.
+    expect((await send("ryan", `/api/hr/leave/${line?.id}/cancel`)).status).toBe(200);
 
     const [told] = await rows<{ kind: string; link: string }>(
       db,
@@ -231,5 +252,35 @@ describe("asking for leave", () => {
         .status,
     ).toBe(403);
     expect((await get("ryan", "/api/hr/leave/list")).status).toBe(403);
+  });
+});
+
+describe("picking the days, as the HR Portal", () => {
+  it("files any days, each whole or half; the days between stay free", async () => {
+    const [first, between, third] = [ahead[8], ahead[9], ahead[10]] as string[];
+    const picked = await ask("fiona", {
+      kind: "lwop",
+      dates: JSON.stringify([{ day: first }, { day: third, half: true }]),
+    });
+    expect(picked.status, await picked.clone().text()).toBe(200);
+    const id = ((await picked.json()) as { id: number }).id;
+    const line = (await read<MyLeave>("fiona", mineAhead())).lines.find((one) => one.id === id);
+    expect(line).toMatchObject({ from: first, to: third, days: 1.5, unpaidDays: 0 });
+    expect(line?.dates.map((one) => [one.day, one.half])).toEqual([
+      [first, false],
+      [third, true],
+    ]);
+    // The day between is not on that leave: it can be asked for on its own; a picked day can't.
+    expect((await ask("fiona", { kind: "lwop", dates: JSON.stringify([{ day: between }]) })).status).toBe(200);
+    expect((await ask("fiona", { kind: "lwop", dates: JSON.stringify([{ day: first }]) })).status).toBe(409);
+    // Maternity / paternity is one of the kinds; "other" stays HR's to record.
+    expect(
+      (await ask("fiona", { kind: "other", dates: JSON.stringify([{ day: ahead[11] }]) })).status,
+    ).toBe(400);
+    expect(
+      (await ask("fiona", { kind: "ml", dates: JSON.stringify([{ day: ahead[11] }]) })).status,
+    ).toBe(200);
+    // Every leave, the old ones' filled in and the new, keeps its days from its first to its last.
+    expect((await runChecks(db)).checks.find((one) => one.key === "leave_days")?.count).toBe(0);
   });
 });

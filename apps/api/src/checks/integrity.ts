@@ -221,6 +221,18 @@ const CHECKS: Check[] = [
         on b.import_id = i.id
       where i.days <> coalesce(b.days, 0)`,
   },
+  // A leave's exact days (14 Dec 2026): every leave has its days, its first and last among them.
+  {
+    key: "leave_days",
+    label: "Every leave has its days, from its first day to its last",
+    query: sql`select 'Leave ' || l.id || ' of ' || p.name || ' (' || to_char(l.from_day, 'YYYY-MM-DD') || ' to '
+        || to_char(l.to_day, 'YYYY-MM-DD') || '): ' || case when d.first is null then 'no days kept'
+          else 'days kept ' || to_char(d.first, 'YYYY-MM-DD') || ' to ' || to_char(d.last, 'YYYY-MM-DD') end as problem
+      from person_leave l join person p on p.id = l.person_id
+        left join (select leave_id, min(day) as first, max(day) as last from person_leave_day group by leave_id) d
+          on d.leave_id = l.id
+      where d.first is null or d.first <> l.from_day or d.last <> l.to_day`,
+  },
   // Quotations (docs/PLAN.md 38).
   {
     key: "quotation_versions",

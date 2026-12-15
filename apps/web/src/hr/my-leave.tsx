@@ -24,7 +24,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { ApiFailure, api } from "../api";
 import { useMe } from "../auth";
 import { FIELD } from "../org/dialogs";
 import { smaller } from "../photo";
@@ -33,9 +33,10 @@ import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Pager, Problem, useAction, usePaged } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
+import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
 import { MySignatureCard } from "./signature";
 import { EmptyState } from "../no-results";
 
@@ -64,8 +65,33 @@ export const spanWords = (from: string, to: string) => {
   return from === to ? one(from) : `${one(from)} – ${one(to)}`;
 };
 export const daysWords = (line: LeaveLine) =>
-  line.halfDay ? "half a day" : `${line.days} ${line.days === 1 ? "day" : "days"}`;
+  (line.days === 0.5 ? "half a day" : `${line.days} ${line.days === 1 ? "day" : "days"}`) +
+  (line.unpaidDays ? ` (${line.unpaidDays} without pay)` : "");
+/** A leave's days: one stretch as "Mon, 15 Dec – Fri, 19 Dec", else each picked day (14 Dec 2026). */
+export const datesWords = (line: Pick<LeaveLine, "from" | "to" | "dates">) => {
+  const dates = line.dates ?? [];
+  const span = Math.round((Date.parse(`${line.to}T00:00:00Z`) - Date.parse(`${line.from}T00:00:00Z`)) / 86_400_000) + 1;
+  if (!dates.length || (dates.length === span && !dates.some((one) => one.half && dates.length > 1)))
+    return spanWords(line.from, line.to);
+  return dates
+    .map((one) =>
+      new Date(`${one.day}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) +
+      (one.half ? " (half)" : ""),
+    )
+    .join(", ");
+};
 const LEAD_ROLES = ["team_lead", "manager"];
+/** What a person files, in the HR Portal's words and order. */
+const ASK_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "ml"];
+const ASK_WORDS: Record<LeaveKind, string> = {
+  vl: "Vacation Leave",
+  sl: "Sick Leave",
+  lwop: "Leave Without Pay (Unpaid)",
+  ml: "Maternity / Paternity",
+  other: "Other",
+};
+const dayWords = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
 function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
   return (
@@ -120,6 +146,9 @@ export function MyLeavePage() {
     queryKey: ["leave", "mine"],
     queryFn: () => api<MyLeave>("/api/hr/leave/mine"),
   });
+  // Two pages of the portal, with the HR Portal's names (the user, 14 Dec): My Leave (/me/leave) and
+  // Request a Form (/me/leave?of=forms: forms and days to fix).
+  const formsOnly = params.get("of") === "forms";
   const [asking, setAsking] = useState(params.get("new") === "1");
   const [filing, setFiling] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -132,6 +161,11 @@ export function MyLeavePage() {
     queryFn: () => api<{ lines: FormLine[] }>("/api/hr/forms/mine"),
   });
   const data = query.data;
+  // Ten at a time, as the HR Portal's My Leave (the user, 12 Dec: no long lists).
+  const creditsPaged = usePaged(data?.credits ?? [], "", 10);
+  const leavePaged = usePaged(data?.lines ?? [], "", 10);
+  const formsPaged = usePaged(forms.data?.lines ?? [], "", 10);
+  const fixesPaged = usePaged(fixes.data?.lines ?? [], "", 10);
   if (!data) return <PageState query={query} what="your leave" />;
   const b = data.balances;
   // The tiles as My Hospitals' (Aryan, 27 Nov): touching, each its own colour; the days left in
@@ -161,24 +195,29 @@ export function MyLeavePage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="My leave & forms"
+        title={formsOnly ? "Request a Form" : "My Leave"}
         sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
         actions={
-          // Actions, not tabs (5 Dec: a tab changes the page, a button does something): the usual
-          // one, Ask for leave, is the blue button; the other two sit beside it, outlined.
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setFixing(true)} className={OUTLINED}>
-              <Clock size={15} aria-hidden="true" /> Ask to fix a day
-            </Button>
-            <Button onClick={() => setFiling(true)} className={OUTLINED}>
-              <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
-            </Button>
+          // Actions, not tabs (5 Dec: a tab changes the page, a button does something): each page's
+          // usual one is the blue button (File a leave; File a form, Ask to fix a day beside it).
+          formsOnly ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => setFixing(true)} className={OUTLINED}>
+                <Clock size={15} aria-hidden="true" /> Ask to fix a day
+              </Button>
+              <Button variant="primary" onClick={() => setFiling(true)}>
+                <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
+              </Button>
+            </div>
+          ) : (
             <Button variant="primary" onClick={() => setAsking(true)}>
-              <CalendarPlus size={15} aria-hidden="true" /> Ask for leave
+              <CalendarPlus size={15} aria-hidden="true" /> File a leave
             </Button>
-          </div>
+          )
         }
       />
+      {!formsOnly && (
+        <>
       <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
         {card("Vacation leave", b.vl, STRIP[0] ?? "")}
         {card("Sick leave", b.sl, STRIP[3] ?? "")}
@@ -198,7 +237,7 @@ export function MyLeavePage() {
             HR's changes to your {data.year} credits
           </h2>
           <ul className="divide-y divide-slate-100 text-sm">
-            {data.credits.map((one) => (
+            {creditsPaged.shown.map((one) => (
               <li key={one.id} className="flex flex-wrap justify-between gap-2 px-4 py-2">
                 <span>
                   <span className="font-semibold tabular-nums">
@@ -212,26 +251,32 @@ export function MyLeavePage() {
               </li>
             ))}
           </ul>
+          <Pager paged={creditsPaged} />
         </section>
       )}
       <section className={`${CARD} overflow-hidden`}>
         <ul className="divide-y divide-slate-100">
-          {data.lines.map((line) => (
+          {leavePaged.shown.map((line) => (
             <MyLine key={line.id} line={line} />
           ))}
           {data.lines.length === 0 && (
             <li>
-              <EmptyState title="No leave asked for this year.">Leave you ask for with Ask for leave shows here with where it stands.</EmptyState>
+              <EmptyState title="No leave asked for this year.">Leave you file with File a leave shows here with where it stands.</EmptyState>
             </li>
           )}
         </ul>
+        <Pager paged={leavePaged} />
       </section>
+        </>
+      )}
+      {formsOnly && (
+        <>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Forms: official business, work from home, overtime, reports
         </h2>
         <ul className="divide-y divide-slate-100">
-          {(forms.data?.lines ?? []).map((line) => (
+          {formsPaged.shown.map((line) => (
             <FormLineRow key={line.id} line={line} approver={data.approver} />
           ))}
           {forms.data && forms.data.lines.length === 0 && (
@@ -240,13 +285,14 @@ export function MyLeavePage() {
             </li>
           )}
         </ul>
+        <Pager paged={formsPaged} />
       </section>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Attendance days to put right
         </h2>
         <ul className="divide-y divide-slate-100">
-          {(fixes.data?.lines ?? []).map((line) => (
+          {fixesPaged.shown.map((line) => (
             <FixLineRow key={line.id} line={line} />
           ))}
           {fixes.data && fixes.data.lines.length === 0 && (
@@ -255,8 +301,11 @@ export function MyLeavePage() {
             </li>
           )}
         </ul>
+        <Pager paged={fixesPaged} />
       </section>
       <MySignatureCard />
+        </>
+      )}
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
       {fixing && <FixDialog approver={data.approver} onClose={() => setFixing(false)} />}
       {filing && <FormDialog approver={data.approver} onClose={() => setFiling(false)} />}
@@ -278,7 +327,7 @@ function MyLine({ line }: { line: LeaveLine }) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-slate-900">{LEAVE_WORDS[line.kind]} leave</span>
-          <span className="text-slate-700">{spanWords(line.from, line.to)}</span>
+          <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
           <span
             className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}
@@ -328,25 +377,47 @@ function MyLine({ line }: { line: LeaveLine }) {
   );
 }
 
+/** The HR Portal's "File a leave" (the user, 14 Dec 2026): the type, the days picked on a calendar
+ *  (each whole or half), the reason, papers; days past the credits go without pay once agreed. */
 function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();
-  const paid = mine.balances.vl.allotted > 0;
-  const [kind, setKind] = useState<LeaveKind>(paid ? "vl" : "lwop");
-  const [from, setFrom] = useState(paid ? mine.rules.earliestVl : manilaToday());
-  const [to, setTo] = useState(paid ? mine.rules.earliestVl : manilaToday());
-  const [halfDay, setHalfDay] = useState(false);
+  const today = manilaToday();
+  // A paid type with less than half a day left can't be filed (the HR Portal's rule): greyed out,
+  // and the types that can be filed come first.
+  const short = (key: LeaveKind) =>
+    (key === "vl" || key === "sl") && (mine.balances[key].allotted === 0 || mine.balances[key].left < 0.5);
+  const options = ASK_KINDS.map((key) => ({ key, off: short(key) })).sort((a, b) => Number(a.off) - Number(b.off));
+  const [kind, setKind] = useState<LeaveKind>(options.find((one) => !one.off)?.key ?? "lwop");
+  const [picked, setPicked] = useState<PickedDay[]>([]);
   const [reason, setReason] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [agreed, setAgreed] = useState(false);
+  const min = kind === "vl" ? mine.rules.earliestVl : mine.rules.earliest;
+  const days = totalOf(picked);
+  const needProof = kind === "sl" && days >= mine.rules.slProofFromDays;
+  // Asked first: days past the credits go without pay on the same request.
+  const unpaid = action.problem?.field === "unpaid" ? Number(action.problem.fields?.unpaid ?? 0) : 0;
+  const reset = () => setAgreed(false);
+  function pickKind(next: LeaveKind) {
+    setKind(next);
+    reset();
+    // Days the new type can't take go: vacation leave's notice.
+    const first = next === "vl" ? mine.rules.earliestVl : mine.rules.earliest;
+    setPicked((now) => now.filter((one) => one.day >= first));
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
     const done = await action.run(async () => {
+      if (!picked.length) throw new ApiFailure(400, "invalid", "Pick at least one date.", "dates");
+      if (!reason.trim()) throw new ApiFailure(400, "invalid", "Say the reason for the leave.", "reason");
+      if (needProof && !files.length)
+        throw new ApiFailure(400, "invalid", `Sick leave of ${mine.rules.slProofFromDays} days or more needs a medical certificate.`, "file");
       const body = new FormData();
       body.set("kind", kind);
-      body.set("from", from);
-      body.set("to", halfDay ? from : to);
-      body.set("halfDay", String(halfDay));
-      if (reason.trim()) body.set("reason", reason.trim());
+      body.set("dates", JSON.stringify(picked));
+      body.set("reason", reason.trim());
+      if (unpaid && agreed) body.set("acceptUnpaid", "true");
       for (const file of files) body.append("file", await smaller(file));
       await api("/api/hr/leave/request", { body });
     });
@@ -355,103 +426,112 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
       onClose();
     }
   }
-  const left = (key: LeaveKind) =>
-    key === "vl" ? mine.balances.vl.left : key === "sl" ? mine.balances.sl.left : null;
+  const goesTo = mine.approver !== "HR";
   return (
     <Dialog
-      title="Ask for leave"
-      sub={`It goes to ${mine.approver}${mine.secondApprover ? ` and ${mine.secondApprover}` : ""}. Rest days and holidays don't count. Vacation leave is asked ${mine.rules.vlNoticeDays} days ahead.`}
+      title="File a leave"
+      sub={
+        goesTo
+          ? `Sent to ${mine.approver}${mine.secondApprover ? ` and ${mine.secondApprover}` : ""}, your supervisor on record, with a copy to HR. You will be told once it is approved or denied.`
+          : "Sent to HR. You will be told once it is approved or denied."
+      }
       onClose={onClose}
       busy={action.busy}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Label text="Kind *" error={action.at("kind")}>
-            <select
-              value={kind}
-              onChange={(event) => setKind(event.target.value as LeaveKind)}
-              className={FIELD}
-            >
-              {(Object.keys(LEAVE_WORDS) as LeaveKind[]).map((key) => {
-                const days = left(key);
-                return (
-                  <option key={key} value={key} disabled={days === 0}>
-                    {LEAVE_WORDS[key]}
-                    {days !== null ? ` (${days} left)` : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </Label>
-          <Label text="From *" error={action.at("from")}>
-            <input
-              type="date"
-              value={from}
-              min={kind === "vl" ? mine.rules.earliestVl : undefined}
-              onChange={(event) => setFrom(event.target.value)}
-              className={FIELD}
-            />
-          </Label>
-          {!halfDay && (
-            <Label text="To *" error={action.at("to")}>
-              <input
-                type="date"
-                value={to}
-                min={from}
-                onChange={(event) => setTo(event.target.value)}
-                className={FIELD}
-              />
-            </Label>
+        <div className="rounded-lg border-l-4 border-sky-400 bg-sky-50 px-3 py-2.5 text-sm text-slate-700">
+          {goesTo ? (
+            <>
+              <span className="text-slate-500">Goes to </span>
+              <strong className="text-slate-900">{mine.approver}</strong>
+              {mine.approverTitle ? <span className="text-slate-500"> · {mine.approverTitle}</span> : null}
+              <span className="text-slate-500"> · your supervisor on record. HR gets a copy.</span>
+            </>
+          ) : (
+            <>
+              <span className="text-slate-500">No supervisor on your record, so this goes to </span>
+              <strong className="text-slate-900">HR</strong>
+            </>
           )}
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={halfDay}
-            onChange={(event) => setHalfDay(event.target.checked)}
-            className="size-4 accent-emerald-600"
+        <Label text="Type" error={action.at("kind")}>
+          <select value={kind} onChange={(event) => pickKind(event.target.value as LeaveKind)} className={FIELD}>
+            {options.map(({ key, off }) => (
+              <option key={key} value={key} disabled={off}>
+                {ASK_WORDS[key]}
+                {off
+                  ? " — Insufficient leave"
+                  : key === "vl"
+                    ? ` — ${mine.balances.vl.left} left · file ${mine.rules.vlNoticeDays} days ahead`
+                    : key === "sl"
+                      ? ` — ${mine.balances.sl.left} left`
+                      : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-slate-600">
+            {kind === "vl"
+              ? `Vacation leave needs ${mine.rules.vlNoticeDays} days' notice — earliest start ${dayWords(mine.rules.earliestVl)}.`
+              : "Past dates can be filed, up to a month back."}
+          </span>
+        </Label>
+        {kind === "vl" && (
+          <div role="note" className="rounded-lg border-l-4 border-amber-400 bg-amber-50 px-3 py-2.5 text-sm text-slate-800">
+            <strong>Vacation leave is filed at least {mine.rules.vlNoticeDays} days ahead.</strong> You can only pick dates from{" "}
+            <strong>{dayWords(mine.rules.earliestVl)}</strong> onward.
+          </div>
+        )}
+        <div>
+          <LeaveDayPicker
+            value={picked}
+            onChange={(next) => {
+              setPicked(next);
+              reset();
+            }}
+            today={today}
+            min={min}
+            max={mine.rules.latest}
+            minReason={
+              kind === "vl"
+                ? `Vacation leave needs ${mine.rules.vlNoticeDays} days' notice: the first day you can pick is ${dayWords(mine.rules.earliestVl)}`
+                : "More than a month back"
+            }
+            workDays={mine.workDays}
+            holidays={mine.holidays}
           />
-          Half a day
-        </label>
-        <Label text={kind === "other" ? "What it is for *" : "Reason"} error={action.at("reason")}>
-          <input
+          {action.at("dates") && <p className="mt-1 text-xs text-rose-700">{action.at("dates")}</p>}
+        </div>
+        <Label text="Reason *" error={action.at("reason")}>
+          <textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            maxLength={1000}
             className={FIELD}
-            placeholder="Family matter"
+            placeholder={kind === "sl" ? "Illness or injury, e.g. fever and flu since Monday" : "Reason for the leave, e.g. family event in Cebu"}
           />
         </Label>
         <Label
-          text={
-            kind === "sl"
-              ? `Medical certificate (needed for ${mine.rules.slProofFromDays} days or more)`
-              : `Papers, if any (up to ${mine.rules.filesMax})`
-          }
+          text={`Supporting document${needProof ? " *" : " (optional)"}`}
           error={action.at("file")}
         >
           <span className="flex flex-wrap items-center gap-2">
             {files.length < mine.rules.filesMax && (
               <span className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-line bg-white px-3 py-2 text-[13px] font-semibold text-slate-700 shadow-sm hover:bg-hover">
-                <Camera size={15} /> {files.length ? "Another photo" : "Take or pick a photo"}
+                <Camera size={15} /> {files.length ? "Add another document" : "Attach a PDF or photo"}
                 <input
                   type="file"
                   multiple
                   accept="image/*,application/pdf"
                   className="sr-only"
                   onChange={(event) =>
-                    setFiles((now) =>
-                      [...now, ...Array.from(event.target.files ?? [])].slice(0, mine.rules.filesMax),
-                    )
+                    setFiles((now) => [...now, ...Array.from(event.target.files ?? [])].slice(0, mine.rules.filesMax))
                   }
                 />
               </span>
             )}
-            {files.length === 0 && <span className="text-xs text-slate-600">None</span>}
             {files.map((file, index) => (
-              <span
-                key={`${file.name}-${index}`}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700"
-              >
+              <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-700">
                 {file.name}
                 <button
                   type="button"
@@ -464,14 +544,47 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
               </span>
             ))}
           </span>
+          <span className="text-xs text-slate-600">
+            {kind === "sl"
+              ? needProof
+                ? "Medical certificate, PDF or photo, up to 10 MB each"
+                : `Optional for one day. Sick leave of ${mine.rules.slProofFromDays} days or more needs a medical certificate`
+              : "PDF or photo of proof if you have one (ticket, invitation, letter), up to 10 MB each"}
+            . Up to {mine.rules.filesMax} documents.
+          </span>
         </Label>
-        <Problem message={action.general(["kind", "from", "to", "reason", "file"])} />
+        {kind === "sl" && (
+          <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
+            <strong>Hand the original medical certificate to HR on the day you return to the office.</strong> The photo you
+            attach here lets your supervisor decide now; the original is what goes on file.
+          </div>
+        )}
+        {unpaid > 0 && (
+          <div className="rounded-lg border-l-4 border-amber-400 bg-amber-50 px-3 py-2.5 text-sm text-slate-800">
+            <p>
+              {action.problem?.message} If you continue,{" "}
+              <strong>
+                {unpaid} {unpaid === 1 ? "day" : "days"} will be filed without pay
+              </strong>{" "}
+              on this same request: no salary for {unpaid === 1 ? "that day" : "those days"}. Or pick fewer days to fit what is left.
+            </p>
+            <label className="mt-2 flex items-center gap-2">
+              <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} className="size-4 accent-amber-600" />
+              I understand and want to file them without pay
+            </label>
+          </div>
+        )}
+        <Problem message={unpaid ? null : action.general(["kind", "dates", "reason", "file"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Sending…" : "Ask for leave"}
+          <Button type="submit" variant="primary" disabled={action.busy || (unpaid > 0 && !agreed)}>
+            {action.busy
+              ? "Filing…"
+              : unpaid > 0
+                ? `File with ${unpaid} ${unpaid === 1 ? "day" : "days"} without pay`
+                : "Submit request"}
           </Button>
         </div>
       </form>

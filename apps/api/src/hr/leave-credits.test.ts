@@ -38,7 +38,8 @@ const pdf = (name: string) =>
   new File([new Uint8Array([37, 80, 68, 70, 1, name.length])], name, { type: "application/pdf" });
 const ask = (who: string, fields: Record<string, string>, papers: File[] = []) => {
   const body = new FormData();
-  for (const [key, value] of Object.entries(fields)) body.set(key, value);
+  // Every leave says its reason (14 Dec 2026, as the HR Portal): one unless the test gives its own.
+  for (const [key, value] of Object.entries({ reason: "Personal", ...fields })) body.set(key, value);
   for (const paper of papers) body.append("file", paper);
   return app.request("/api/hr/leave/request", {
     method: "POST",

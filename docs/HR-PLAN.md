@@ -394,6 +394,25 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       of HR says Employees too. Pages the HR Portal has no name for keep theirs (Joining, Sign-ups,
       Org chart, Seats, Positions…); Date Openings, Attendance Check, Recruitment and Interns take
       the HR Portal's names when built. The employee portal's names are not changed here.
+  10. *The employee portal in the HR Portal's names* (the user, 14 Dec; **done**): under My Workspace,
+      as a normal employee had it: My Dashboard (was Home), My Payslips, My Leave and Request a Form
+      (was one link, Leave & forms: now two pages, leave with its balances, and forms with the days to
+      fix), My Documents; My Profile last (the HR Portal had none in its sidebar). HR's own My Workspace
+      gets Request a Form too. Still to build, then added in the same place: My Attendance, My DTR,
+      Help & Support, the Playbook; supervisors' My Team stays in their work app for now.
+  11. *Filing a leave as the HR Portal does* (the user, 14 Dec; **done**): "File a leave" with the
+      days picked on a calendar, any days, each whole or half (rest days and holidays greyed, the
+      holiday named); "Goes to <supervisor> · <title>" on top; the HR Portal's types (Vacation, Sick,
+      Without Pay, Maternity / Paternity; "Other" stays HR's to record); a paid type with under half a
+      day left greyed "Insufficient leave"; the reason always asked; the sick leave papers and the
+      note to hand the original certificate to HR. Days past the credits left are not refused: the
+      person is asked, and once they agree the last days go without pay on the same request (payroll
+      counts them unpaid). Stored day by day (`person_leave_day`, migration 0210; every older leave
+      filled in from its first to its last day); attendance, payroll, the printout, the reports, the
+      field calendars and the "on leave today" count read the exact days; Data checks has "Every
+      leave has its days". Kept from our own rules where PLAN 12.13 says more than the HR Portal:
+      leave up to a month back (the HR Portal: sick leave two days back). HR's own recording of
+      leave stays a first and a last day. Still to come with Date Openings: HR opening past dates.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.

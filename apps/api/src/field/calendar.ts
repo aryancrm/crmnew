@@ -87,10 +87,12 @@ export async function fieldCalendar(
     shownIds.length
       ? rows<{ personId: number; kind: LeaveKind; from: string; to: string }>(
           db,
-          sql`select person_id::int as "personId", kind, to_char(from_day, 'YYYY-MM-DD') as "from",
-              to_char(to_day, 'YYYY-MM-DD') as "to"
-            from person_leave where status = 'approved' and person_id in (${ids(shownIds)})
-              and from_day <= ${last}::date and to_day >= ${first}::date`,
+          // Each of a leave's own days (a leave holds any days, 14 Dec 2026), one row a day.
+          sql`select l.person_id::int as "personId", l.kind, to_char(d.day, 'YYYY-MM-DD') as "from",
+              to_char(d.day, 'YYYY-MM-DD') as "to"
+            from person_leave l join person_leave_day d on d.leave_id = l.id
+            where l.status = 'approved' and l.person_id in (${ids(shownIds)})
+              and d.day between ${first}::date and ${last}::date`,
         )
       : Promise.resolve([]),
   ]);

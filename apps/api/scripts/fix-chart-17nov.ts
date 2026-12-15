@@ -51,7 +51,7 @@ const hospital = await unit(["Hospital Division"]);
 const pap = await unit(["Patient Assistance Program", "Patient Assistance", "Patient assistance"]);
 if (hospital && pap && pap.parentId !== hospital.id) {
   say(`move ${pap.parent ? `out of ${pap.parent} ` : ""}into the Hospital Division: Patient Assistance Program`);
-  if (apply) await updateUnit(db, me, pap.id, { parentId: hospital.id, name: "Patient Assistance Program" });
+  if (apply) await updateUnit(db, asHr(me), pap.id, { parentId: hospital.id, name: "Patient Assistance Program" });
 }
 
 // 2. Inside the Onco-Hema Division: Uro & Onco Care, Blood & Bone Care, MD Telesales Oncology.
@@ -73,12 +73,12 @@ if (onco) {
     const seat = await seatOf(name);
     if (!seat || seat.unitId === to) continue;
     say(`${name} into ${to === uro ? "Uro & Onco Care" : "Blood & Bone Care"}`);
-    if (apply) await updateSeat(db, me, seat.id, { unitId: to });
+    if (apply) await updateSeat(db, asHr(me), seat.id, { unitId: to });
   }
   const mdts = await unit(["MD Telesales Oncology", "MD Telesales"], "Prescription Business");
   if (mdts) {
     say("move MD Telesales into the Onco-Hema Division, as MD Telesales Oncology");
-    if (apply) await updateUnit(db, me, mdts.id, { parentId: onco.id, name: "MD Telesales Oncology" });
+    if (apply) await updateUnit(db, asHr(me), mdts.id, { parentId: onco.id, name: "MD Telesales Oncology" });
   }
 }
 
@@ -87,7 +87,7 @@ const claire = await seatOf("Claire Gallana");
 const subir = await seatOf("Subir Dey");
 if (claire && subir && claire.reportsTo !== subir.id) {
   say("Claire Gallana reports to Subir Dey (beside Jessa Domino)");
-  if (apply) await updateSeat(db, me, claire.id, { reportsToSeatId: subir.id });
+  if (apply) await updateSeat(db, asHr(me), claire.id, { reportsToSeatId: subir.id });
 }
 if (!apply) console.log("Nothing written. Add --apply to do it.");
 process.exit(0);

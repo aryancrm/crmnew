@@ -27,7 +27,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { count, dayLabel, PageHead, PageState, Panel, peso, Status, Tile } from "../ui";
 
-const LEAVE: Record<LeaveKind, string> = { vl: "Vacation leave", sl: "Sick leave", lwop: "Leave without pay", other: "Leave" };
+const LEAVE: Record<LeaveKind, string> = { vl: "Vacation leave", sl: "Sick leave", lwop: "Leave without pay", ml: "Maternity / Paternity", other: "Leave" };
 const PAY_STATUS = {
   running: ["Month running", "info"],
   ready: ["Ready to release", "warn"],
@@ -57,7 +57,7 @@ export function HrDeskPage() {
       <PageHead title={first ? `Good day, ${first}` : "HR Dashboard"} sub={`${longDay(data.today)} · HR's day at a glance`} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Working" value={count(people.working)} sub={`${count(people.joining)} joining`} icon={Users} to="/hr/people" />
+        <Tile label="Active" value={count(people.working)} sub={`${count(people.joining)} joining`} icon={Users} to="/hr/people" />
         <Tile
           label="In today"
           value={count(day.in)}

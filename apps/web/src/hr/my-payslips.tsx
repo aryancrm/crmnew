@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { longDay, PayslipView } from "./payslip";
-import { CARD, PageHead, PageState, peso } from "../ui";
+import { CARD, PageHead, PageState, Pager, peso, usePaged } from "../ui";
 import { EmptyState } from "../no-results";
 
 export function MyPayslipsPage() {
@@ -22,6 +22,8 @@ export function MyPayslipsPage() {
     enabled: Boolean(picked),
   });
   const data = list.data;
+  // Ten months at a time, as the HR Portal's My Payslips (the user, 12 Dec: no long lists).
+  const paged = usePaged(data?.slips ?? [], "", 10);
   if (!data) return <PageState query={list} what="your payslips" />;
   return (
     <div className="flex flex-col gap-4">
@@ -41,7 +43,7 @@ export function MyPayslipsPage() {
         <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <nav className={`${CARD} self-start overflow-hidden print:hidden`} aria-label="Payslips">
             <ul className="divide-y divide-slate-100">
-              {data.slips.map((one) => (
+              {paged.shown.map((one) => (
                 <li key={one.month}>
                   <Link
                     to={`/me/payslips/${one.month}`}
@@ -58,6 +60,7 @@ export function MyPayslipsPage() {
                 </li>
               ))}
             </ul>
+            <Pager paged={paged} className="justify-center px-2 text-xs" />
           </nav>
           {slip.data ? (
             <PayslipView

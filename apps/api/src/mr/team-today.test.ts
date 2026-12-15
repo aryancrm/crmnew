@@ -109,8 +109,12 @@ describe("Team today's field figures", () => {
     expect(rest && holiday && leave && absent).toBeTruthy();
     await db.execute(sql`insert into holiday (day, name, kind) values (${holiday}::date, 'Team today test holiday', 'regular')`);
     await db.execute(
-      sql`insert into person_leave (person_id, kind, from_day, to_day, status, made_by)
-        values (${ids.ryan}, 'vl', ${leave}::date, ${leave}::date, 'approved', ${ids.daniel})`,
+      // With its days, as every leave has them since 14 Dec (person_leave_day).
+      sql`with l as (insert into person_leave (person_id, kind, from_day, to_day, status, made_by)
+          values (${ids.ryan}, 'vl', ${leave}::date, ${leave}::date, 'approved', ${ids.daniel})
+          returning id, from_day, to_day, half_day)
+        insert into person_leave_day (leave_id, day, half)
+          select l.id, d::date, l.half_day from l, generate_series(l.from_day, l.to_day, interval '1 day') as d`,
     );
 
     const cases: [string, TeamToday["people"][number]["off"], (one: AttendanceToday["people"][number]) => boolean][] = [

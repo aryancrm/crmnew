@@ -13,10 +13,10 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, PageHead, PageState, Problem, Tabs, useAction, useOpenOnPress } from "../ui";
+import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction, useOpenOnPress } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixLineRow } from "./corrections";
-import { daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
+import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
 import { EmptyState } from "../no-results";
 
 type View = "waiting" | "asked" | "approved" | "refused" | "cancelled" | "returned" | "revoked";
@@ -98,6 +98,8 @@ export function LeaveListPage() {
     { key: "fixes", label: "Attendance", count: q?.fixes ?? 0 },
   ];
   // The picture with a line under it (Aryan, 26 Nov), in every section and tab.
+  // A new tab, switch or month starts the list again at page 1.
+  const pageKey = `${of ?? ""}|${view}|${month ?? ""}`;
   const empty = (
     <li>
       {view === "waiting" ? (
@@ -112,7 +114,7 @@ export function LeaveListPage() {
       <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
         {title} <span className="text-slate-500">· {lines.length}</span>
       </h2>
-      <ul className="divide-y divide-slate-100">{lines.length ? lines : empty}</ul>
+      <PagedList rows={lines} empty={empty} resetKey={pageKey} />
     </section>
   );
 
@@ -200,22 +202,18 @@ export function LeaveListPage() {
         </>
       ) : (
         <section className={`${CARD} overflow-hidden`}>
-          <ul className="divide-y divide-slate-100">
-            {forms
-              ? (formsQuery.data?.lines ?? []).map((line) => (
-                  <FormLineRow key={line.id} line={line} showPerson />
-                ))
-              : fixes
-                ? (fixesQuery.data?.lines ?? []).map((line) => (
-                    <FixLineRow key={line.id} line={line} showPerson />
-                  ))
-                : data.lines.map((line) => <Line key={line.id} line={line} />)}
-            {(forms
-              ? (formsQuery.data?.lines.length ?? 0)
-              : fixes
-                ? (fixesQuery.data?.lines.length ?? 0)
-                : data.lines.length) === 0 && empty}
-          </ul>
+          {/* Twenty at a time, as the HR Portal's lists (the user, 12 Dec: no long lists). */}
+          <PagedList
+            empty={empty}
+            resetKey={pageKey}
+            rows={
+              forms
+                ? (formsQuery.data?.lines ?? []).map((line) => <FormLineRow key={line.id} line={line} showPerson />)
+                : fixes
+                  ? (fixesQuery.data?.lines ?? []).map((line) => <FixLineRow key={line.id} line={line} showPerson />)
+                  : data.lines.map((line) => <Line key={line.id} line={line} />)
+            }
+          />
         </section>
       )}
     </div>
@@ -249,7 +247,7 @@ function Line({ line }: { line: LeaveLine }) {
             {named(line.person.id, line.person.name)}
           </Link>
           <span className="text-slate-700">{LEAVE_WORDS[line.kind]} leave</span>
-          <span className="text-slate-700">{spanWords(line.from, line.to)}</span>
+          <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
           <span
             className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}

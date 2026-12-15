@@ -53,8 +53,10 @@ export async function planMonth(db: Database, me: Me, asked: { month?: string | 
       holidayNamesOf(db, personId, first, last),
       rows<{ from: string; to: string; status: "approved" | "asked" | "refused" }>(
         db,
-        sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to", status from person_leave
-          where person_id = ${personId} and status in ('approved', 'asked', 'refused') and from_day <= ${last}::date and to_day >= ${first}::date`,
+        // Each of a leave's own days, one row a day (a leave holds any days, 14 Dec 2026).
+        sql`select to_char(d.day, 'YYYY-MM-DD') as "from", to_char(d.day, 'YYYY-MM-DD') as "to", l.status
+          from person_leave l join person_leave_day d on d.leave_id = l.id
+          where l.person_id = ${personId} and l.status in ('approved', 'asked', 'refused') and d.day between ${first}::date and ${last}::date`,
       ),
       rows<{ day: string; workType: WorkType; cities: string[]; workingWith: { id: number; name: string }[]; note: string | null }>(
         db,
@@ -306,8 +308,9 @@ export async function teamPlans(db: Database, me: Me, month: string | null | und
   );
   const leave = await rows<{ personId: number; from: string; to: string }>(
     db,
-    sql`select person_id::int as "personId", to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
-      from person_leave where status = 'approved' and from_day <= ${last}::date and to_day >= ${first}::date`,
+    sql`select l.person_id::int as "personId", to_char(d.day, 'YYYY-MM-DD') as "from", to_char(d.day, 'YYYY-MM-DD') as "to"
+      from person_leave l join person_leave_day d on d.leave_id = l.id
+      where l.status = 'approved' and d.day between ${first}::date and ${last}::date`,
   );
   // Each person's own holidays (their town's too), as their own tour plan and attendance count them.
   const holidaysBy = await holidaysOf(db, people.map((one) => one.id), first, last);

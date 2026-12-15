@@ -60,9 +60,11 @@ async function monthDays(db: Runner, personId: number, month: string) {
     workCalendar(db),
     rows<{ from: string; to: string }>(
       db,
-      sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
-        from person_leave where person_id = ${personId} and status = 'approved' and not half_day
-          and from_day <= ${last}::date and to_day >= ${first}::date`,
+      // Each whole day of leave, one row a day (a leave holds any days, 14 Dec 2026).
+      sql`select to_char(d.day, 'YYYY-MM-DD') as "from", to_char(d.day, 'YYYY-MM-DD') as "to"
+        from person_leave l join person_leave_day d on d.leave_id = l.id
+        where l.person_id = ${personId} and l.status = 'approved' and not d.half
+          and d.day between ${first}::date and ${last}::date`,
     ),
   ]);
   const days: { day: string; work: boolean; leave: boolean }[] = [];

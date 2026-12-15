@@ -22,10 +22,10 @@ describe("the portal's menu", () => {
   it("lists the person's own things, then their apps under Workspace", async () => {
     const { portalSpace, workspaceApps } = await import("../menus");
     const medrep = portalSpace(person("medrep"));
-    expect(medrep.groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile", "Leave & forms", "Payslips", "My documents"]);
+    expect(medrep.groups[0]?.items.map((one) => one.label)).toEqual(["My Dashboard", "My Payslips", "My Leave", "Request a Form", "My Documents", "My Profile"]);
     expect(medrep.groups[1]).toMatchObject({ title: "Workspace", items: [{ label: "MedReps", to: "/" }] });
     expect(workspaceApps(person("finance")).map((one) => one.label)).toEqual(["Finance", "Books"]);
     // HR keeps the CEO's and the Admin's leave and pay.
-    expect(portalSpace(person("ceo")).groups[0]?.items.map((one) => one.label)).toEqual(["Home", "My profile"]);
+    expect(portalSpace(person("ceo")).groups[0]?.items.map((one) => one.label)).toEqual(["My Dashboard", "My Profile"]);
   });
 });

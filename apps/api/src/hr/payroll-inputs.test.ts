@@ -119,8 +119,12 @@ beforeAll(async () => {
     else await workDay(ryan, at);
   }
   await db.execute(
-    sql`insert into person_leave (person_id, kind, from_day, to_day, half_day, reason, made_by, decided_by, decided_at)
-      values (${ryan}, 'lwop', ${W[1]}::date, ${W[1]}::date, false, 'Family', ${ids.helen}, ${ids.helen}, now())`,
+    // With its days, as every leave has them since 14 Dec (person_leave_day).
+    sql`with l as (insert into person_leave (person_id, kind, from_day, to_day, half_day, reason, made_by, decided_by, decided_at)
+        values (${ryan}, 'lwop', ${W[1]}::date, ${W[1]}::date, false, 'Family', ${ids.helen}, ${ids.helen}, now())
+        returning id, from_day, to_day, half_day)
+      insert into person_leave_day (leave_id, day, half)
+        select l.id, d::date, l.half_day from l, generate_series(l.from_day, l.to_day, interval '1 day') as d`,
   );
   // Overtime: 2 hours after work (1 of it at night), 10 hours on his Sunday rest day, 9 hours on
   // the regular holiday W[6].
