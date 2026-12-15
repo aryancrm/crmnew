@@ -1,31 +1,35 @@
-// Writing a business's quotation (docs/PLAN.md 38), made short (15 Dec, the developer: "easier,
-// direct, fewer clicks", the order form's way): one form, no numbered parts. The customer first, in
-// the same search box as the order form (their customers show before anything is typed); then the
-// medicines: search on top, one line each (price from the customer's list, pieces with − and +, the
-// amount); then how long the rates hold (7, 15 or 30 days in one tap), the terms and where it goes,
-// filled from the customer; what they asked for and our note wait under "More details". Save sits
-// at the bottom right with the total; pressing it with something left marks that field in red.
+// Writing a business's quotation (docs/PLAN.md 38), made like Create New Order (15 Dec, the
+// developer: "make it like the create new order, even the UX"): the same page, the same one white
+// card and the same pieces. The customer first (the order form's search box and its picked card),
+// then the medicines as the order form lists them (one line each: price, pieces with − and +, the
+// amount; the search under the list), then how long the rates hold and the terms with what they
+// mean, where it goes, and under "More details" what they asked for and our note. The total and
+// Save sit at the bottom right, as Place order does; pressing Save with something left marks the
+// field in red with one line under it, as the order form does.
 // The same form writes a new quotation, changes a draft, and makes a new version after the
 // customer has seen one (the version they saw is kept as it was).
 
 import { DIVISION_BUYERS, divisionOf, PAYMENT_TERMS } from "@2mg/api/divisions";
 import type { BuyerType, Catalogue, CatalogueRow, CustomerDetail, CustomerList, QuotationDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Info, Minus, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { CustomerDialog } from "../customers/dialog";
+import { VAT_WORDS } from "../inventory/vat";
 import { medicineLabel } from "../inventory/names";
+import { initials } from "../look";
 import { Notice } from "../notice";
+import { LESS } from "../orders/money";
+import { MedicineFinder } from "../orders/medicine-finder";
 import { PRICE_OF } from "../orders/lines-editor";
 import { CustomerCombo } from "../orders/order-form/customer-pick";
-import { FIELD, Label, SELECT } from "../orders/order-form/kit";
+import { BOX, FIELD, HELP, LINE_GRID, Label, SELECT } from "../orders/order-form/kit";
+import { TermPreview } from "../orders/order-form/terms";
 import { AddressInput } from "../places/address-input";
-import { Crumbs } from "../record";
 import { manilaToday } from "../team/range";
-import { Button, count, dayLabel, PageHead, PageState, Problem, peso, useAction } from "../ui";
+import { CARD, count, dayLabel, PageState, peso, useAction } from "../ui";
 
 type Line = {
   key: number;
@@ -69,9 +73,8 @@ const termOf = (terms: string, days: number | null) =>
  *  buyer's (the order form and the server pick the same). */
 const offerFor = (row: CatalogueRow, buyer: string | null | undefined) =>
   (row.offers ?? []).find((one) => buyer && one.buyerKind === buyer) ?? (row.offers ?? []).find((one) => one.buyerKind === null) ?? null;
-/** A field left empty after Save was pressed: its box in red, with what to do under it. */
-const RED = "border-rose-500! ring-2 ring-rose-500/15";
-const Need = ({ say }: { say: string }) => <div className="text-xs font-medium text-rose-700">{say}</div>;
+/** The order form's mark: a field left empty after Save gets data-missing with what to do (styles.css). */
+const mark = (on: boolean, say: string) => (on ? say : undefined);
 
 export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const id = Number(useParams().id) || null;
@@ -113,9 +116,6 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   });
 
   const [lines, setLines] = useState<Line[]>([]);
-  const [search, setSearch] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [active, setActive] = useState(0);
   const [validUntil, setValidUntil] = useState(plusDays(today, VALID_DAYS));
   const [paymentTerm, setPaymentTerm] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -124,8 +124,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const [theirRef, setTheirRef] = useState("");
   const [more, setMore] = useState(false);
   const [tried, setTried] = useState(false);
-  const [info, setInfo] = useState<number | null>(null);
-  const formRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // A draft or a new version starts from the newest version as it stands. The free pieces a
   // running offer gives (Buy 1 Take 1) aren't lines to type: they show under the paid line and the
@@ -204,20 +203,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const change = (key: number, changes: Partial<Line>) =>
     setLines((all) => all.map((line) => (line.key === key ? { ...line, ...changes } : line)));
 
-  const found = useMemo(() => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return (catalogue.data?.rows ?? [])
-      .filter((row) => {
-        const text = [row.name, row.strength, row.code, row.sku, row.generic].filter(Boolean).join(" ").toLowerCase();
-        return words.every((word) => text.includes(word));
-      })
-      .slice(0, 8);
-  }, [search, catalogue.data]);
-
   function add(row: CatalogueRow) {
-    setSearch("");
-    setActive(0);
     // A medicine goes on once: adding it again adds a piece to its line.
     const there = lines.find((line) => line.medicineId === row.id && !line.free);
     if (there) {
@@ -293,11 +279,12 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const badRate = (line: Line) => line.own && !line.free && !Number.isFinite(typed(line.price));
   const left = (noCustomer ? 1 : 0) + (noLines ? 1 : 0) + lines.filter((line) => emptyQty(line) || badRate(line)).length + (validUntil ? 0 : 1);
 
-  async function save() {
+  async function save(event?: React.FormEvent) {
+    event?.preventDefault();
     if (left > 0) {
       setTried(true);
       requestAnimationFrame(() =>
-        formRef.current?.querySelector("[data-left]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        formRef.current?.querySelector("[data-missing]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
       );
       return;
     }
@@ -332,33 +319,51 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const terms = paymentTerm && !PAYMENT_TERMS.includes(paymentTerm) ? [paymentTerm, ...PAYMENT_TERMS] : PAYMENT_TERMS;
   const holdDays = Math.round((Date.parse(`${validUntil}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 
+  const sub =
+    mode === "revise"
+      ? `Version ${data?.quotation.version} stays as ${data?.quotation.customer} saw it.`
+      : "The customer sees it, says yes, and it becomes the sales order: nothing is typed again.";
+  const missingCount = left;
+
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 pb-24">
-      <Crumbs list={back.list} to={back.to} />
-      <PageHead
-        title={title}
-        sub={mode === "revise" ? `Version ${data?.quotation.version} stays as ${data?.quotation.customer} saw it.` : undefined}
-      />
+    <form ref={formRef} onSubmit={save} noValidate className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
+      {/* The order form's head: the title and one line, no back arrow (the menu and the browser go back). */}
+      <div>
+        <h1 className="text-[22px] font-semibold tracking-tight text-ink sm:text-[24px]">{title}</h1>
+        <p className="text-sm text-ink-2">{sub}</p>
+      </div>
       {wrong ? (
         <Notice title={wrong} actions={<Link to={back.to} className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">Back to the quotation</Link>} />
       ) : (
         <>
-          <div ref={formRef} className="flex flex-col gap-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
-            {/* The customer: the order form's own search box; picked, one line with Change. */}
-            {name ? (
-              <div className="flex flex-col gap-1">
-                <Label text="Customer" />
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <div className="truncate text-[14px] font-semibold text-slate-900">{name}</div>
-                    <div className="truncate text-xs text-slate-500">
+          <div className={`${CARD} flex flex-col gap-6 p-4 sm:p-6`}>
+            {/* The customer: the order form's search box; picked, the order form's card with Change. */}
+            <section aria-label="Customer" className="flex flex-col gap-3">
+              {name ? (
+                <div className={`${BOX} flex items-start gap-3`}>
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-semibold text-white">
+                    {initials(name)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold tracking-tight text-slate-900">{name}</div>
+                    <div className="text-[11px] text-slate-500">
                       {[
+                        mode === "new" ? picked?.code : null,
                         KIND_WORDS[buyerKind ?? ""] ?? buyerKind,
                         mode === "new" ? picked?.city : data?.quotation.customerCity,
-                        `${labelOf(kind)} prices`,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {labelOf(kind)} prices
+                      </span>
+                      {mode === "new" && picked && termOf(picked.paymentTerms, picked.paymentDays) && (
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {termOf(picked.paymentTerms, picked.paymentDays)}
+                        </span>
+                      )}
                     </div>
                   </div>
                   {mode === "new" && (
@@ -371,104 +376,49 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                         setPaymentTerm("");
                         setDeliveryAddress("");
                       }}
-                      className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-semibold text-brand hover:bg-white"
+                      className="h-9 px-1 text-xs font-medium text-emerald-700 hover:underline"
                     >
                       Change
                     </button>
                   )}
                 </div>
-              </div>
-            ) : (
-              <div data-left={tried && noCustomer ? "" : undefined} className={tried && noCustomer ? "[&_input]:border-rose-500" : ""}>
-                <CustomerCombo
-                  find={findCustomer}
-                  onFind={setFindCustomer}
-                  placeholder="Type the hospital's, drugstore's or distributor's name"
-                  rows={customerRows.slice(0, 12)}
-                  recentHeading="Your customers"
-                  kindLabel={(one) => KIND_WORDS[one]}
-                  loading={customers.isPending}
-                  otherKinds={0}
-                  onEveryKind={() => undefined}
-                  canAdd={Boolean(customers.data?.can.add)}
-                  error={action.at("customerId")}
-                  onPick={(picked) => setCustomerId(picked)}
-                  onAdd={() => setAdding(true)}
-                />
-                {tried && noCustomer && <Need say="Pick the customer, or add a new one." />}
-              </div>
-            )}
+              ) : (
+                <div data-missing={mark(tried && noCustomer, "Pick a customer, or add a new one.")}>
+                  <CustomerCombo
+                    find={findCustomer}
+                    onFind={setFindCustomer}
+                    placeholder="Type the hospital's, drugstore's or distributor's name"
+                    rows={customerRows.slice(0, 12)}
+                    recentHeading="Your customers"
+                    kindLabel={(one) => KIND_WORDS[one]}
+                    loading={customers.isPending}
+                    otherKinds={0}
+                    onEveryKind={() => undefined}
+                    canAdd={Boolean(customers.data?.can.add)}
+                    error={action.at("customerId")}
+                    onPick={(one) => setCustomerId(one)}
+                    onAdd={() => setAdding(true)}
+                  />
+                </div>
+              )}
+            </section>
 
-            {/* The medicines: search on top, one line each under it. */}
-            <div className="flex flex-col gap-2">
-              <Label text="Medicines" needed />
-              <div className="relative" data-left={tried && noLines ? "" : undefined}>
-                <Search className="pointer-events-none absolute top-3.5 left-3.5 size-4 text-slate-400" />
-                <input
-                  role="combobox"
-                  aria-expanded={searching && found.length > 0}
-                  aria-label="Search a medicine to add"
-                  autoComplete="off"
-                  value={search}
-                  disabled={!name}
-                  onFocus={() => setSearching(true)}
-                  onBlur={() => setTimeout(() => setSearching(false), 150)}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setActive(0);
-                    setSearching(true);
-                  }}
-                  // Enter adds the one marked, so a list is typed without the mouse.
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      setActive((at) => Math.min(at + 1, found.length - 1));
-                    } else if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      setActive((at) => Math.max(at - 1, 0));
-                    } else if (event.key === "Enter" && found[active]) {
-                      event.preventDefault();
-                      add(found[active]);
-                    } else if (event.key === "Escape") setSearch("");
-                  }}
-                  placeholder={name ? "Type a medicine's name or code, then Enter" : "Pick the customer first"}
-                  className={`${FIELD} pl-10 disabled:bg-slate-50 ${tried && noLines ? RED : ""}`}
-                />
-                {searching && found.length > 0 && (
-                  <ul role="listbox" className="absolute right-0 left-0 z-20 mt-1 max-h-80 overflow-y-auto rounded-xl border border-slate-300 bg-white shadow-lg">
-                    {found.map((row, at) => (
-                      <li
-                        key={row.id}
-                        role="option"
-                        aria-selected={at === active}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => setActive(at)}
-                        onClick={() => add(row)}
-                        className={`flex cursor-pointer items-center justify-between gap-3 border-b border-slate-100 px-3.5 py-2 ${at === active ? "bg-slate-100" : ""}`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-semibold text-slate-900">{medicineLabel(row.name, row.strength)}</span>
-                          <span className="block truncate text-[11px] text-slate-500">
-                            {[row.code, row.generic, `${count(row.free)} free to sell`].filter(Boolean).join(" · ")}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-[13px] font-semibold text-slate-900 tabular-nums">{peso(priceOf(row))}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              {tried && noLines && <Need say="Add at least one medicine." />}
-
-              {lines.length > 0 && (
-                <div className="flex flex-col">
-                  <div className="hidden grid-cols-[minmax(0,1fr)_12rem_8.5rem_6.5rem_2rem] gap-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold text-slate-500 sm:grid">
-                    <span>Medicine</span>
-                    <span>Price</span>
-                    <span>Pieces</span>
-                    <span className="text-right">Amount</span>
-                    <span />
-                  </div>
+            {/* The medicines, as the order form lists them: the lines, then the search under them. */}
+            <section aria-label="Medicines" className="flex flex-col gap-3">
+              <div>
+                <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
+                  <span>Medicine</span>
+                  <span>Price</span>
+                  <span className="text-center">Qty</span>
+                  <span className="text-right">Total</span>
+                  <span />
+                </div>
+                <ul className="divide-y divide-slate-200 border-b border-slate-200">
+                  {lines.length === 0 && (
+                    <li className="py-4 text-[13px] text-slate-500">
+                      {name ? "No medicines yet. Find one below to add it." : "Pick the customer first, then find the medicines below."}
+                    </li>
+                  )}
                   {lines.map((line) => {
                     const price = line.free ? 0 : typed(line.price);
                     const below = !line.free && Number.isFinite(price) && price < line.listPrice;
@@ -476,34 +426,50 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                     const withOffer = offerFree(line);
                     const short = Math.max(0, (Number(line.qty) || 0) + withOffer - (row?.free ?? 0));
                     const offer = line.free ? null : offerOf(line.medicineId);
-                    const qtyLeft = tried && emptyQty(line);
-                    const rateLeft = tried && badRate(line);
                     return (
-                      <div key={line.key} className="border-b border-slate-100 py-2.5" data-left={qtyLeft || rateLeft ? "" : undefined}>
-                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_12rem_8.5rem_6.5rem_2rem]">
-                          <div className="col-span-2 min-w-0 sm:col-span-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-[14px] font-semibold text-slate-900">
+                      <li key={line.key} className="flex flex-col gap-2 py-3">
+                        <div className={`grid items-center gap-x-3 gap-y-2 ${LINE_GRID}`}>
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold tracking-tight text-slate-900">
                                 {line.medicine}
                                 {line.free && <span className="ml-1 text-emerald-700">(Free)</span>}
                               </span>
                               {row && (
-                                <button
-                                  type="button"
-                                  aria-label={`About ${line.medicine}`}
-                                  onClick={() => setInfo((now) => (now === line.key ? null : line.key))}
-                                  className="shrink-0 rounded-full p-0.5 text-slate-400 hover:text-slate-700"
-                                >
-                                  <Info className="size-3.5" />
-                                </button>
+                                <span className="group relative shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`About ${line.medicine}`}
+                                    className="grid size-5 place-items-center rounded-full border border-slate-300 text-[11px] leading-none font-semibold text-slate-500 italic hover:border-slate-500 hover:text-slate-800"
+                                  >
+                                    i
+                                  </button>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute top-6 left-0 z-30 w-72 rounded-lg border border-slate-200 bg-white p-3 text-[12px] leading-snug text-slate-700 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {row.code && <span className="block">Code: {row.code}</span>}
+                                    {row.pack && <span className="block">Pack: {row.pack.toLowerCase()}</span>}
+                                    <span className="block">{VAT_WORDS[row.vat] ?? row.vat}</span>
+                                    <span className="block">{row.rx ? "Needs a prescription" : "Over the counter"}</span>
+                                    <span className="block">List price {peso(line.listPrice)} each</span>
+                                    {offer && (
+                                      <span className="block">
+                                        {offer.name}
+                                        {withOffer > 0 ? `: ${count(withOffer)} free with it` : ""}
+                                      </span>
+                                    )}
+                                  </span>
+                                </span>
+                              )}
+                              {short > 0 && (
+                                <span className="shrink-0 text-[11px] font-semibold text-rose-700">
+                                  {(row?.free ?? 0) <= 0 ? "Out of stock" : "Not all in stock"}
+                                </span>
                               )}
                             </div>
-                            <div className="truncate text-[11.5px] text-slate-500">
-                              {[row?.generic, offer ? `${offer.name}${withOffer > 0 ? `: ${count(withOffer)} free with it` : ""}` : null].filter(Boolean).join(" · ")}
-                              {short > 0 && <span className="font-medium text-rose-700">{row?.generic || offer ? " · " : ""}short by {count(short)}</span>}
-                            </div>
+                            {row?.generic && <div className="truncate text-[11px] text-slate-500">{row.generic}</div>}
                           </div>
-                          {/* The price: this customer's list first; "Our own rate" opens a box under the line. */}
                           {line.free ? (
                             <span className="text-[13px] text-slate-500">Given free</span>
                           ) : (
@@ -511,7 +477,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                               aria-label={`Price of ${line.medicine}`}
                               value={line.own ? "own" : line.priceKind}
                               onChange={(event) => pickPrice(line, event.target.value)}
-                              className={`${SELECT} h-10! text-[13px]!`}
+                              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums"
                             >
                               {row &&
                                 listsOf(row).map(([at, each]) => (
@@ -522,102 +488,134 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                               <option value="own">Our own rate…</option>
                             </select>
                           )}
-                          <div className={`flex h-10 items-center rounded-xl border bg-white ${qtyLeft ? "border-rose-500" : "border-slate-300"}`}>
-                            <button type="button" aria-label={`One less ${line.medicine}`} onClick={() => step(line, -1)} className="grid h-full w-9 place-items-center text-slate-600 hover:text-slate-900">
-                              <Minus className="size-3.5" />
-                            </button>
-                            <input
-                              aria-label={`Pieces of ${line.medicine}`}
-                              inputMode="numeric"
-                              value={line.qty}
-                              onChange={(event) => change(line.key, { qty: event.target.value.replace(/\D/g, "") })}
-                              placeholder="0"
-                              className="h-full w-full min-w-0 border-0 bg-transparent text-center text-[14px] tabular-nums focus:outline-none"
-                            />
-                            <button type="button" aria-label={`One more ${line.medicine}`} onClick={() => step(line, 1)} className="grid h-full w-9 place-items-center text-slate-600 hover:text-slate-900">
-                              <Plus className="size-3.5" />
+                          <div data-missing={mark(tried && emptyQty(line), "How many?")}>
+                            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white">
+                              <button
+                                type="button"
+                                aria-label={`One less ${line.medicine}`}
+                                onClick={() => step(line, -1)}
+                                className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
+                              >
+                                <span aria-hidden="true" className="text-lg leading-none">−</span>
+                              </button>
+                              <input
+                                aria-label={`How many of ${line.medicine}`}
+                                inputMode="numeric"
+                                value={line.qty}
+                                onChange={(event) => change(line.key, { qty: event.target.value.replace(/\D/g, "") })}
+                                className="w-14 border-0 bg-transparent text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`One more ${line.medicine}`}
+                                onClick={() => step(line, 1)}
+                                className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
+                              >
+                                <span aria-hidden="true" className="text-lg leading-none">+</span>
+                              </button>
+                            </div>
+                          </div>
+                          <span className="text-right text-sm font-semibold text-slate-900 tabular-nums">{peso(amountOf(line))}</span>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Remove ${line.medicine}${line.free ? " (free)" : ""}`}
+                              onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
+                              className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            >
+                              <span aria-hidden="true">×</span>
                             </button>
                           </div>
-                          <div className="text-right text-[14px] font-semibold text-slate-900 tabular-nums">{peso(amountOf(line))}</div>
-                          <button
-                            type="button"
-                            aria-label={`Take ${line.medicine}${line.free ? " (free)" : ""} off`}
-                            onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
-                            className="grid size-8 place-items-center justify-self-end rounded-lg text-slate-400 hover:bg-slate-100 hover:text-rose-700"
-                          >
-                            <X className="size-4" />
-                          </button>
                         </div>
-                        {qtyLeft && <Need say="How many pieces?" />}
-                        {info === line.key && row && (
-                          <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-slate-600">
-                            {[row.code, row.form, `VAT ${row.vat === "vat12" ? "12% inside" : row.vat === "zero" ? "zero-rated" : "exempt"}`, `${count(row.free)} free to sell`, `list ${peso(line.listPrice)} each`]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </div>
-                        )}
+                        {/* Our own rate: the order form's "Other price" box under the line. */}
                         {line.own && !line.free && (
-                          <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
-                            <input
-                              aria-label={`Our rate for ${line.medicine}`}
-                              inputMode="decimal"
-                              value={line.price}
-                              onChange={(event) => change(line.key, { price: event.target.value })}
-                              placeholder="₱ each"
-                              className={`${FIELD} h-10! text-right tabular-nums ${rateLeft ? RED : below ? "text-rose-700" : ""}`}
-                            />
-                            <input
-                              aria-label={`Reason for ${line.medicine}`}
-                              value={line.reason}
-                              onChange={(event) => change(line.key, { reason: event.target.value })}
-                              placeholder={below ? "Why below the list price (Management reads it)" : "Why this rate"}
-                              className={`${FIELD} h-10!`}
-                            />
+                          <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-amber-900">Our own rate · the list price is {peso(line.listPrice)}</span>
+                              <button
+                                type="button"
+                                onClick={() => pickPrice(line, line.priceKind)}
+                                className="text-[11px] font-medium text-amber-800 hover:underline"
+                              >
+                                Use the list price
+                              </button>
+                            </div>
+                            <label className="flex flex-col gap-1" data-missing={mark(tried && badRate(line), "Type our rate, e.g. 120.50")}>
+                              <span className="text-[11px] text-amber-900">Our rate (₱ each)</span>
+                              <input
+                                inputMode="decimal"
+                                value={line.price}
+                                onChange={(event) => change(line.key, { price: event.target.value })}
+                                className={FIELD}
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[11px] text-amber-900">Why</span>
+                              <input
+                                value={line.reason}
+                                onChange={(event) => change(line.key, { reason: event.target.value })}
+                                placeholder={below ? "Why below the list price (Management reads it)" : "e.g. Hospital asked to match their last order"}
+                                className={FIELD}
+                              />
+                            </label>
+                            {below && (
+                              <div className="text-xs text-amber-900">
+                                {peso(line.listPrice - price)} below the list price ({((100 * (line.listPrice - price)) / line.listPrice).toFixed(1)}%). Management sees it.
+                              </div>
+                            )}
                           </div>
                         )}
-                        {rateLeft && <Need say="Type our rate, e.g. 120.50" />}
-                      </div>
+                      </li>
                     );
                   })}
-                  {lineProblem && <Problem message={lineProblem} />}
+                </ul>
+                {lineProblem && <div className="mt-1 text-xs text-rose-700">{lineProblem}</div>}
+                <div className="mt-3" data-missing={mark(tried && noLines, "Add at least one medicine.")}>
+                  {name && catalogue.data ? (
+                    <MedicineFinder
+                      id="quotation-medicine"
+                      buyer={kind}
+                      division={ownKinds ? { name: "Your Division", kinds: [...ownKinds] } : null}
+                      catalogue={catalogue.data}
+                      taken={lines.filter((line) => !line.free).map((line) => line.medicineId)}
+                      takenWhy="Already on the quotation"
+                      onPick={add}
+                    />
+                  ) : (
+                    <input disabled aria-label="Find a medicine" placeholder="Pick the customer first" className={`${FIELD} disabled:bg-slate-50`} />
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
+            </section>
 
-            {/* How long, the terms, where it goes: filled from the customer, changed only if needed. */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1" data-left={tried && !validUntil ? "" : undefined}>
+            {/* How long, the terms and where it goes: the order form's two columns under a line. */}
+            <section aria-label="Terms and delivery" className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1" data-missing={mark(tried && !validUntil, "Pick how long the rates hold.")}>
                 <Label text="Rates hold for" needed />
-                <div className="flex gap-2">
-                  <div role="radiogroup" aria-label="Rates hold for" className="flex shrink-0 overflow-hidden rounded-xl border border-slate-300">
-                    {HOLD_CHOICES.map((days) => (
-                      <button
-                        key={days}
-                        type="button"
-                        role="radio"
-                        aria-checked={holdDays === days}
-                        onClick={() => setValidUntil(plusDays(today, days))}
-                        className={`h-11 px-3 text-[13px] font-semibold transition-colors ${holdDays === days ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"} border-r border-slate-300 last:border-r-0`}
-                      >
-                        {days} days
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="date"
-                    aria-label="Rates hold until"
-                    min={today}
-                    value={validUntil}
-                    onChange={(event) => setValidUntil(event.target.value)}
-                    className={`${FIELD} min-w-0 ${tried && !validUntil ? RED : ""}`}
-                  />
+                <div role="radiogroup" aria-label="Rates hold for" className="grid h-11 grid-cols-3 overflow-hidden rounded-lg border border-slate-300">
+                  {HOLD_CHOICES.map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      role="radio"
+                      aria-checked={holdDays === days}
+                      onClick={() => setValidUntil(plusDays(today, days))}
+                      className={`border-l border-slate-300 text-[13px] font-semibold first:border-l-0 ${holdDays === days ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                    >
+                      {days} days
+                    </button>
+                  ))}
                 </div>
-                <div className="text-[11.5px] text-slate-500">{validUntil ? `Until ${dayLabel(validUntil)}` : ""}</div>
-                {action.at("validUntil") && <Need say={action.at("validUntil") ?? ""} />}
+                {action.at("validUntil") && <div className="text-xs text-rose-700">{action.at("validUntil")}</div>}
               </div>
               <label className="flex flex-col gap-1">
+                <Label text="Or until a day" />
+                <input type="date" aria-label="Rates hold until" min={today} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} className={FIELD} />
+                <span className={HELP}>{validUntil ? `The rates hold until ${dayLabel(validUntil)}.` : ""}</span>
+              </label>
+              <div className="flex flex-col gap-1">
                 <Label text="Payment terms" />
-                <select value={paymentTerm} onChange={(event) => setPaymentTerm(event.target.value)} className={SELECT}>
+                <select aria-label="Payment terms" value={paymentTerm} onChange={(event) => setPaymentTerm(event.target.value)} className={SELECT}>
                   <option value="">Their usual terms</option>
                   {terms.map((term) => (
                     <option key={term} value={term}>
@@ -625,79 +623,112 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                     </option>
                   ))}
                 </select>
-                {action.at("paymentTerm") && <Need say={action.at("paymentTerm") ?? ""} />}
-              </label>
-            </div>
-            <AddressInput label="Deliver to" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
+                <TermPreview term={paymentTerm} total={total} delivery="" empty={lines.length === 0} />
+                {action.at("paymentTerm") && <div className="text-xs text-rose-700">{action.at("paymentTerm")}</div>}
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label text="Deliver to" />
+                <AddressInput label="" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
+              </div>
+              <div className="flex flex-col gap-3 sm:col-span-2">
+                <button
+                  type="button"
+                  aria-expanded={more}
+                  onClick={() => setMore((now) => !now)}
+                  className="self-start text-[13px] font-semibold text-slate-700 hover:text-slate-900"
+                >
+                  {more ? "− " : "+ "}More details <span className="font-normal text-slate-500">· what they asked for, their reference, our note</span>
+                </button>
+                {more && (
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
+                    <label className="flex flex-col gap-1">
+                      <Label text="What they asked for" />
+                      <textarea
+                        rows={2}
+                        value={asked}
+                        onChange={(event) => setAsked(event.target.value)}
+                        placeholder="e.g. Their pharmacy's list for January, sent by email on 6 Dec"
+                        className={`${FIELD} h-auto! min-h-16 py-2.5`}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <Label text="Their reference no." />
+                      <input value={theirRef} onChange={(event) => setTheirRef(event.target.value)} placeholder="e.g. RFQ-2026-118" className={FIELD} />
+                    </label>
+                    <label className="flex flex-col gap-1 sm:col-span-2">
+                      <Label text="Our note, printed on the quotation" />
+                      <textarea
+                        rows={2}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        placeholder="e.g. Delivery within 5 working days of your purchase order."
+                        className={`${FIELD} h-auto! min-h-16 py-2.5`}
+                      />
+                      {action.at("note") && <div className="text-xs text-rose-700">{action.at("note")}</div>}
+                    </label>
+                  </div>
+                )}
+              </div>
+            </section>
 
-            {/* What they asked for, their reference and our printed note: under More details. */}
-            <div className="flex flex-col gap-3">
-              <button
-                type="button"
-                aria-expanded={more}
-                onClick={() => setMore((now) => !now)}
-                className="flex items-center gap-1.5 self-start text-[13px] font-semibold text-slate-700 hover:text-slate-900"
-              >
-                <ChevronDown className={`size-4 transition-transform ${more ? "rotate-180" : ""}`} />
-                More details <span className="font-normal text-slate-500">· what they asked for, their reference, our note</span>
-              </button>
-              {more && (
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
-                  <label className="flex flex-col gap-1">
-                    <Label text="What they asked for" />
-                    <textarea
-                      rows={2}
-                      value={asked}
-                      onChange={(event) => setAsked(event.target.value)}
-                      placeholder="e.g. Their pharmacy's list for January, sent by email on 6 Dec"
-                      className={`${FIELD} h-auto! min-h-16 py-2.5`}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <Label text="Their reference no." />
-                    <input value={theirRef} onChange={(event) => setTheirRef(event.target.value)} placeholder="e.g. RFQ-2026-118" className={FIELD} />
-                  </label>
-                  <label className="flex flex-col gap-1 sm:col-span-2">
-                    <Label text="Our note, printed on the quotation" />
-                    <textarea
-                      rows={2}
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                      placeholder="e.g. Delivery within 5 working days of your purchase order."
-                      className={`${FIELD} h-auto! min-h-16 py-2.5`}
-                    />
-                    {action.at("note") && <Need say={action.at("note") ?? ""} />}
-                  </label>
+            {/* Review, as the order form's foot: the sums, what is left, then Save alone at the right. */}
+            <section aria-label="Review and save" className="flex flex-col gap-3">
+              {lines.length > 0 && (
+                <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 px-4 py-3 text-[13px]">
+                  {listTotal !== total && (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">
+                          Subtotal at list prices, {lines.length} {lines.length === 1 ? "medicine" : "medicines"}
+                        </span>
+                        <span className="tabular-nums">{peso(listTotal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{total < listTotal ? "Our lower rates" : "Above the list"}</span>
+                        <span className={`tabular-nums ${total < listTotal ? LESS : ""}`}>
+                          {total < listTotal ? "−" : "+"}
+                          {peso(Math.abs(listTotal - total))}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">VAT</span>
+                    <span>Included in the prices</span>
+                  </div>
+                  <div className="mt-1 flex justify-between border-t border-slate-100 pt-2 font-semibold">
+                    <span>Total</span>
+                    <span className="text-base tabular-nums">{peso(total)}</span>
+                  </div>
                 </div>
               )}
-            </div>
+              {action.problem && action.general(["customerId", "validUntil", "paymentTerm", "deliveryAddress", "note"]) && !lineProblem && (
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                  {action.problem.message}
+                </div>
+              )}
+              {tried && missingCount > 0 ? (
+                <div role="alert" className="rounded-lg border border-bad/30 bg-bad-tint px-3 py-2 text-[13px] font-medium text-bad">
+                  {missingCount === 1 ? "1 field still needs filling. It's marked in red above." : `${missingCount} fields still need filling. They're marked in red above.`}
+                </div>
+              ) : missingCount === 0 ? (
+                <div className="text-[13px] text-good">Everything needed is filled.</div>
+              ) : null}
+            </section>
           </div>
 
-          <Problem message={action.general(["customerId", "validUntil", "paymentTerm", "deliveryAddress", "note"]) && !lineProblem ? action.problem?.message : null} />
-
-          {/* The total and Save, always in reach at the bottom right. */}
-          <div className="sticky bottom-[var(--bottom-nav,0px)] z-10 -mx-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
-            <div className="mr-auto text-[13px] text-slate-600">
-              {tried && left > 0 ? (
-                <span className="font-medium text-rose-700">
-                  {left === 1 ? "1 thing still needs filling." : `${left} things still need filling.`} Marked in red above.
-                </span>
-              ) : listTotal !== total && lines.length > 0 ? (
-                <span>
-                  List {peso(listTotal)} · {total < listTotal ? "our discount" : "above the list"} {peso(Math.abs(listTotal - total))}
-                </span>
-              ) : null}
-            </div>
-            <div className="text-right">
-              <div className="text-[11px] text-slate-500">Total, VAT inside</div>
-              <div className="text-[17px] font-bold text-slate-900 tabular-nums">{peso(total)}</div>
-            </div>
-            <Link to={back.to} className="inline-flex h-10 items-center rounded-[10px] px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+          {/* The buttons alone at the bottom right, a normal size, as Place order. */}
+          <div className="flex justify-end gap-2 pt-1">
+            <Link to={back.to} className="inline-flex h-10 items-center rounded-lg px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">
               Cancel
             </Link>
-            <Button variant="primary" onClick={save} disabled={action.busy}>
+            <button
+              type="submit"
+              disabled={action.busy}
+              className="h-10 rounded-lg bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
+            >
               {action.busy ? "Saving…" : mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : `Save version ${nextVersion}`}
-            </Button>
+            </button>
           </div>
         </>
       )}
@@ -717,6 +748,6 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
           }}
         />
       )}
-    </div>
+    </form>
   );
 }
