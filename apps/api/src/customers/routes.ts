@@ -8,6 +8,7 @@ import { allow, type Env, idParam, Refusal, readBody } from "../http";
 import { customerFiles } from "./files";
 import { addCustomerField, customerFields, FIELD_TYPES, saveCustomerField } from "./fields";
 import { customerPage } from "./page";
+import { customerTimeline } from "./timeline";
 import { doctorHqs, hqChoices, setDoctorHq } from "./doctor-hqs";
 import { customerPrices } from "./prices";
 import { refillsWaiting, reorders, setRefill } from "./reorders";
@@ -189,6 +190,10 @@ export function customerRoutes(
   });
   app.get("/api/customers/:id/page", async (c) =>
     c.json(await customerPage(db, c.get("me"), idParam(c))),
+  );
+  // One timeline per customer (PLAN 49): everything with them, newest first, a page at a time.
+  app.get("/api/customers/:id/timeline", async (c) =>
+    c.json(await customerTimeline(db, c.get("me"), idParam(c), c.req.query("before"))),
   );
   // What they were given before, medicine by medicine (this CRM's orders and Zoho's).
   app.get("/api/customers/:id/prices", async (c) =>

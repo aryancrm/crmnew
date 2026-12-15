@@ -42,6 +42,7 @@ import {
   whoIs,
 } from "./auth/sessions";
 import { checkRoutes } from "./checks/routes";
+import { crmRoutes } from "./crm/routes";
 import { customerRoutes } from "./customers/routes";
 import { countQueries, type Database, rows, uncounted } from "./db/index";
 import { person, session } from "./db/schema";
@@ -892,6 +893,7 @@ export function createApp(db: Database, options: AppOptions) {
   speedRoutes(app, db, signedIn);
   purchaseRoutes(app, db, signedIn);
   customerRoutes(app, db, signedIn);
+  crmRoutes(app, db, signedIn);
   overviewRoutes(app, db, signedIn);
   // Before the orders' own addresses: /api/orders/:id/returns is theirs.
   returnRoutes(app, db, signedIn);

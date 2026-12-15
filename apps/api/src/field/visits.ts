@@ -200,6 +200,7 @@ async function planOn(
   me: Me,
   input: VisitPlanInput,
   fromVisit: number | null,
+  personId: number = me.id,
 ): Promise<number | null> {
   const [customer] = await rows<{ id: number; name: string }>(
     tx,
@@ -216,7 +217,7 @@ async function planOn(
     );
   const [open] = await rows<{ id: number }>(
     tx,
-    sql`select id::int as id from visit where person_id = ${me.id} and customer_id = ${customer.id}
+    sql`select id::int as id from visit where person_id = ${personId} and customer_id = ${customer.id}
       and day = ${input.day}::date and status in ('planned', 'done')`,
   );
   if (open) {
@@ -224,16 +225,16 @@ async function planOn(
     throw new Refusal(
       409,
       "taken",
-      `${customer.name} is already on your visits that day.`,
+      `${customer.name} is already on ${personId === me.id ? "your" : "their"} visits that day.`,
       "customerId",
     );
   }
   const [made] = await rows<{ id: number }>(
     tx,
     sql`insert into visit (person_id, seat_id, customer_id, day, objective, from_visit, made_by)
-      values (${me.id},
+      values (${personId},
         (select h.seat_id from seat_holder h join seat s on s.id = h.seat_id and s.active
-          where h.person_id = ${me.id} and h.kind = 'holder' and ${inForce("h", todayManila())}
+          where h.person_id = ${personId} and h.kind = 'holder' and ${inForce("h", todayManila())}
           order by h.starts_on, h.id limit 1),
         ${customer.id}, ${input.day}::date, ${clean(input.objective) ?? null}, ${fromVisit}, ${me.id})
       returning id::int as id`,
@@ -252,7 +253,12 @@ export async function planVisit(
     throw new Refusal(400, "invalid", "Plan it for today or a day ahead.", "day");
   if (input.day > ahead(today))
     throw new Refusal(400, "invalid", "Plan at most two months ahead.", "day");
-  return db.transaction(async (tx) => ({ id: (await planOn(tx, me, input, null)) as number }));
+  // A lead may put a visit on one of their people's list (PLAN 50, 14 Dec: "otherwise their leader
+  // can"): the person visits it, the lead is noted as who planned it.
+  const personId = input.personId ?? me.id;
+  if (personId !== me.id && !(await leads(db, me, personId)))
+    throw new Refusal(403, "not_allowed", "You plan visits for yourself or for the people you lead.", "personId");
+  return db.transaction(async (tx) => ({ id: (await planOn(tx, me, input, null, personId)) as number }));
 }
 
 /** Checks in at the doctor: today's planned visit, the time and the phone's place. */

@@ -1,4 +1,7 @@
 import { MedicineRequestsPage } from "./inventory/requests";
+import { CleanUpPage } from "./crm/clean-up";
+import { CrmTodayPage } from "./crm/today";
+import { DealsPage } from "./crm/deals";
 import { hasPap, readsMarketing } from "./menus";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
@@ -347,6 +350,9 @@ createRoot(root).render(
             <Route path="customers" element={<Customers key="all" />} />
             <Route path="customers/:id" element={<Customer />} />
             <Route path="customers/:id/statement" element={<StatementPage />} />
+            <Route path="crm/clean-up" element={<CleanUpPage />} />
+            <Route path="crm/today" element={<CrmTodayPage />} />
+            <Route path="crm/deals" element={<DealsPage />} />
             <Route path="my/area" element={<Customers key="mine" mine />} />
             <Route path="inbox" element={<OnlyFor allow={readsOnlineDesk}><InboxPage /></OnlyFor>} />
             <Route path="channels" element={<ChannelsPage />} />

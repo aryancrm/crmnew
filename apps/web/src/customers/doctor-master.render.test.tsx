@@ -248,6 +248,6 @@ describe("a doctor's page as it draws", () => {
   it("folds his money, medicines, details and what happened", () => {
     expect(text).toContain("His money | · owes ₱0 · paid ₱35.10 · pays in advance · 0 invoices, 0 payments");
     expect(text).toContain("Details and papers | · CUS-91939");
-    expect(text).toContain("What happened on his orders · 0");
+    expect(text).toContain("Timeline");
   });
 });

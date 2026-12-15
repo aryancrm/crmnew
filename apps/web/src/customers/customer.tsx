@@ -3,6 +3,7 @@
 // at their buying inside it, then their parts on the left (orders, medicines, money, enquiries,
 // doctors, details, activity) with the open one on the right. Everything comes from one read.
 
+import { CustomerTimeline } from "./timeline";
 import { hasPap } from "../menus";
 import { RefillCard } from "./refill";
 import { RefillFlow, refillFrom, refillsList } from "./refill-flow";
@@ -23,7 +24,6 @@ import { CHECK_TITLE, listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity as ActivityIcon,
   Banknote,
   Check,
   ClipboardList,
@@ -597,7 +597,7 @@ export function Customer() {
           )}
           {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
           <FilesPanel customerId={customer.id} kind={customer.kind} canAdd={can.add && !lookingOnly(me)} />
-          <Activity data={data} />
+          <CustomerTimeline customerId={customer.id} />
         </div>
       </div>
 
@@ -1365,59 +1365,6 @@ export function Details({ data }: { data: CustomerPage }) {
 
 /** What happened on their orders, newest first: the first six, then Show more, twenty at a time
  *  (Aryan, 7 Dec: "it becomes a very big block and takes much of the page"). */
-const ACTIVITY_ROWS = 6;
-export function Activity({ data }: { data: CustomerPage }) {
-  const [shown, setShown] = useState(ACTIVITY_ROWS);
-  const left = data.events.length - shown;
-  return (
-    <SectionPanel icon={ActivityIcon} title="Activity on their orders">
-      {data.events.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState small title="Nothing yet.">What happens on their orders shows here.</EmptyState>
-          </div>
-      ) : (
-        <>
-          <ol className="flex flex-col gap-3">
-            {data.events.slice(0, shown).map((event) => (
-              <li key={event.id} className="text-[13px] leading-snug">
-                <div className="text-slate-700">
-                  <Link
-                    to={`/orders/${event.orderId}`}
-                    className="font-semibold text-slate-900 hover:text-emerald-700"
-                  >
-                    {event.orderCode}
-                  </Link>{" "}
-                  {event.message}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-400">
-                  {event.by} · {timeLabel(event.at)}
-                </div>
-              </li>
-            ))}
-          </ol>
-          {(left > 0 || shown > ACTIVITY_ROWS) && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-              {left > 0 && (
-                <button type="button" onClick={() => setShown((now) => now + 20)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
-                  Show more ({left} more)
-                </button>
-              )}
-              {shown > ACTIVITY_ROWS && (
-                <button type="button" onClick={() => setShown(ACTIVITY_ROWS)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-                  Show less
-                </button>
-              )}
-              <span className="text-[11.5px] text-slate-400">
-                Showing {Math.min(shown, data.events.length)} of {data.events.length}
-              </span>
-            </div>
-          )}
-        </>
-      )}
-    </SectionPanel>
-  );
-}
-
 /** Finance or Management sets how a customer pays: in advance, on delivery, or on credit with its
  *  days, and the credit limit. New orders take these; placed orders keep theirs. */
 export function TermsDialog({

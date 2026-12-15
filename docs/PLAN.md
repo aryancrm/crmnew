@@ -3804,6 +3804,166 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
   sales against them, the hourly reminders, Finance's "Record actual sales", the Head's assistants, the
   printed form, and journal accounts filled in for Finance (which accounts: to ask).
 
+## 49. The CRM, its own app again (14 Dec 2026, plan)
+
+The developer, 14 Dec: the CRM is **its own app again**, beside Sales Hub. This replaces 11 Dec's "one
+app" (47) for the customer side. The worry then was a thin CRM (1 to 5 pages for most teams). Four parts
+from ovio now fill it, so every seller has a real reason to open it.
+
+**What goes where.**
+- **Sales Hub keeps the selling:** Home with the numbers, Create order, orders, quotations, collections,
+  tenders, Marketing activities, scores and targets, and PAP's section for PAP's people.
+- **The CRM gets the people we sell to and the work around them:**
+  - customers, doctors and hospitals
+  - prospects and accounts (B2B, CLIDP, MT)
+  - leads and enquiries
+  - calls, call lists and refills
+  - visits, the tour plan and its calendar, the field map, samples, field reports and tonight's huddle
+  - My team for leads and heads (their team's visits, calls and customers)
+- **The two link to each other:** a customer's page has New order, which opens Sales Hub's order form with
+  the customer picked. An order's customer opens their page in the CRM. One sign-in covers both, and the
+  app switcher moves between them.
+
+**The four new parts, from ovio** (`../ovio/frontend/src/modules/crm`):
+1. **Attention and win-back** (ovio: attention, retention, win-back): one list of who needs action today.
+   It covers customers who stopped ordering (past their usual gap; the gaps set by the Admin per Customer
+   Type), refills late, follow-ups overdue and quotations with no answer. A "win them back" step logs
+   the call or visit and its outcome. It is the CRM's home for a seller.
+2. **One timeline per customer** (ovio: activities, calendar): every visit, call, order, quotation,
+   payment, sample, note and paper on the customer's page in one feed, newest first, plus a calendar of
+   the seller's visits, calls and follow-ups.
+3. **Deals pipeline** (ovio: deals, deal stages, deal targets): big sales (a hospital's listing, a
+   distributor, a tender we follow) tracked through stages to won or lost, with the expected amount and
+   date. Stages are set by the Admin. Targets are per seller and per month, and a won deal links to its
+   orders.
+4. **Clean-up tools** (ovio: duplicates, transfer, sharing, list views, bulk):
+   - find and merge duplicate customers (the history moves to the one kept; nothing is deleted)
+   - hand a customer to another seller, or share one, with Management's OK where the rule asks
+   - saved list filters, and bulk changes such as owner, tag or area
+
+**Steps (to build one at a time, each shown before the next).**
+1. The CRM app on the sign-in list and the app switcher. Its menu takes the Customers pages out of Sales
+   Hub; old links still open the right page. `menus.test.ts` keeps checking that no page is lost.
+2. The timeline on the customer's page (it reads what we already keep; no new data).
+3. Attention and win-back, as the CRM's home.
+4. Clean-up tools.
+5. Deals pipeline.
+
+**Load** (scale-safe): the attention list and the timeline read each customer's own rows through
+indexes and come a page at a time. The attention counts are worked out once a night (and when an order
+is placed), not on every page open. Merging and bulk changes run as one transaction each, and are
+capped per press.
+
+**Built (14 Dec 2026, all five steps, on this computer only).**
+1. **The CRM app:** on the sign-in list and the app switcher beside Sales Hub. Sales Hub keeps the
+   selling; the CRM's menu has Today first, the customers' pages, Deals, Clean-up and My team. A page
+   opens in the app whose menu lists it (`sellerSpaceAt`, menus.ts).
+2. **Timeline** (`customers/timeline.ts`): orders' events, payments, quotations, calls, visits, samples
+   given, follow-ups and papers in one feed on the customer's and the doctor's page, 30 at a time
+   ("Show older"), with chips to show one kind.
+3. **Today** (`crm/today.ts`, the CRM's home for a seller): four counts, then Win them back (Due now,
+   Late, At risk, Lost: the "customers to call" list, each with Call and "Log the call"), the
+   follow-ups due, the calls promised back and the quotations sent 3+ days ago with no answer. *Changed
+   from the plan:* the counts are read when the page opens (each from the seller's own rows by their
+   indexes, a few rows shown), not once a night; this stays quick and is always current.
+4. **Clean-up** (`crm/cleanup.ts`, `/crm/clean-up`):
+   - *Look like one:* up to 30 sets of customers with the same phone, or the same name, Customer Type
+     and town. A head, Management or the Admin picks the one kept and merges: everything pointing at
+     the others moves to it (each table found from the database itself, so a new table moves too), the
+     others are switched off and point at it (`customer.merged_into`), and each merge is written as a
+     move (`customer_move`, why 'merge'). At most 5 at a time; nothing is deleted.
+   - *Hand over:* leads, heads, Management and the Admin tick up to 200 customers and pick the HQ; each
+     move is written down (why 'hand').
+   - *Saved lists:* on every customer list, "Save these filters" keeps the list's filters by name on the
+     person's own device (12 at most), opened in one press. No load on the server.
+   - *Not built:* sharing one customer with another seller (we have no shared-customer rule yet; a
+     customer is seen by its area's sellers and the office seller of its latest order already).
+5. **Deals** (`crm/deals.ts`, `/crm/deals`, migration 0216): a board with one column per stage (New,
+   Talking, Proposal sent, Agreeing terms, each with its chance), each column's count and amount, its
+   first 50 deals; a deal past its expected day shows "Was due" in red. A deal is added for a customer
+   the seller sees, moved along, then marked Won or Lost (with why); a closed deal can be opened again.
+   Four figures on top: open deals, likely to come in (each amount × its stage's chance), won this
+   month and the month's target. Leads, heads, Management and the Admin set each seller's target a
+   month. A seller sees their own deals, a lead or head their team's, Management everyone's.
+   *Still to do:* the Admin's page to rename the stages and their chances (the four are set in the
+   database for now); linking the winning order from the board (the server takes it already).
+
+## 50. Field, an app of its own for the people in the field (14 Dec 2026, plan)
+
+The developer, 14 Dec: the people in the field have **different KPIs** from the office, and their work
+(the day, the route, visits, samples, expenses) is not selling at a desk. Weighed: the CRM with a field
+version (as ovio does), Sales Hub, or an app of its own. Chosen: **an app of its own, Field**, beside
+Sales Hub and the CRM.
+
+**Who opens it.** Every seat whose `works` is **field** (29), whatever the Division: Rx CHC, Hospital
+CHC, B2B and PAP field MedReps, CLIDP and MT field. Their leads and heads open it for their team's
+field work. Management and the CEO see the field reports there too. An office seat never sees it.
+
+**What each person's sign-in list shows.**
+| Seat | Apps |
+|---|---|
+| Field MedRep who places no orders (Rx CHC: MD Telesales take them) | **Field** only |
+| Field MedRep who places orders (Hospital CHC, B2B field) | **Field** and **Sales Hub** |
+| Office MedRep | **CRM** and **Sales Hub** (as now) |
+| Lead or head with field people | **Field**, **CRM** and **Sales Hub** |
+
+**What moves into Field** (out of the CRM's menu; old links still open, in the app whose menu lists
+the page):
+- My day (Start working, today's route, visits to log), Tour plan, Visits and the calendar
+- My samples & gifts, My expenses
+- Their own customers to visit: My doctors / My hospitals / My accounts, each customer's page opening
+  inside Field (the same page and timeline as the CRM's, so nothing is kept twice)
+- For leads: Team today, People today (the map), Team visits, Approve tour plans, Expenses to approve,
+  Team samples & gifts, Visit reports, Evening huddles
+- My score (the Field work card)
+
+The CRM keeps the office work: the customer lists for calling, Today, Win them back, refills, calls,
+Deals and Clean-up.
+
+**Field's Dashboard: the field KPIs** (the developer's four, 14 Dec):
+1. **Calls a field day:** visits done ÷ days in the field (8 or more is full).
+2. **Coverage and frequency:** classed customers seen this month ÷ all of them; seen as often as the
+   class asks (A 4, B 2, C and D once; a listed doctor by tier).
+3. **Tour plan kept:** planned visits up to today that were done ÷ planned.
+4. **Sales from their area:** orders from the customers they visit, against their target, **even when
+   the office places the order** (an Rx CHC's doctors' orders taken by MD Telesales count here for the
+   field person too). This is the field's view; the sale still counts for whoever takes the order on
+   the office's card (29, decision 2).
+Beside them: today's route and visits left, the doctors not seen this month, samples in hand.
+
+**The Field work card** (`scores/recipes.ts`, interim weights, 23) changes to the four: Calls a field
+day 25 · Coverage 20 · Frequency 15 · Tour plan kept 15 · Sales from their area 25. Day reports sent
+stays shown, no longer weighed. The developer took these weights on 14 Dec ("complete it").
+
+**Steps (one at a time, each shown before the next).**
+1. The Field app on the sign-in list and the switcher for field seats and their leads; its menu takes
+   the field pages out of the CRM; `menus.test.ts` keeps checking no page is lost.
+2. Field's Dashboard with the four KPIs.
+3. "Sales from their area" on the Field work card, and the new weights.
+4. The lead's field view: each person's four KPIs side by side, who is behind on coverage.
+
+**Load** (scale-safe): the KPIs read the month's own visits, plans and orders through their indexes,
+per person; a lead's view is one row per person, capped.
+
+**Built (14 Dec 2026, change log 474-477).**
+- **Who opens Field:** `in_field_team` (migration 0217): a MedRep whose seat works in the field, or a
+  lead or head with field people up to four levels under them. Read with who is asking (`me.field`)
+  and checked on every sign-in and app switch (`opensApp`); an office MedRep is refused.
+- **Apps:** a field MedRep has Field and Sales Hub (no CRM: their customers are in Field) and a plain
+  sign-in opens Field; a lead or head with field people has Sales Hub, the CRM and Field; everyone else
+  as before. Sales Hub is kept for every field MedRep: no rule yet says an Rx field MedRep places no
+  orders, so it isn't taken away (to decide).
+- **Menu:** the field pages (My day, visits, tour plan, expenses, samples, the evening huddle; a lead's
+  Team today, approvals, Visit reports, People today, team samples) leave Sales Hub and the CRM for
+  whoever opens Field; the Visit button is Field's. `menus.test.ts` checks no page is lost.
+- **Dashboard** (`GET /api/field/dashboard`): the four KPIs as the Field work card reads them, the
+  card's score, today's route, who on their list isn't seen yet (8 shown, most asked first), samples in
+  hand; for a lead or head, each field person's KPIs side by side (40 shown, then "and N more").
+- **Field work card:** the new weights; "Sales from their area" = this month's orders from the
+  customers they visited in the last 90 days, whoever placed them, ÷ their sales target.
+- **Sample data:** `scripts/sample-crm.ts` adds field days, visits, today's route, visit classes, a
+  target and samples for each field sample seller.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -5833,6 +5993,23 @@ line; Finance releases it with a journal in our books; the seller liquidates it 
 - 14 Dec (460), the developer ("this too"): the order form's next refill box is tidied. Its title is "Next refill (optional)" with the question under it. The 15, 30, 60 and 90 days sit as one joined set of buttons, with "Or on a day" beside it at the same height and Clear at its corner. The Note has its own label and is the same size as the other fields. No server cost.
 - 14 Dec (461), the developer ("the GL and the sources are redundant, put it in the Sources, one setup"): the "Guarantee letter: an agency pays for it" tick and the Programme tiles are gone. For a patient in a PAP Division, the Source list starts with a group "Guarantee letter: an agency pays" (PCSO, IAPF, DSWD, Office of the President). Picking one makes it a guarantee letter's order: its programme and agency follow the Source, and the letter's details open right under the Source. Patient or Senior / PWD stays picked as before. Picking any other source makes it a plain order again. The agency is still asked only for IAPF, which names none. No server change.
 - 14 Dec (462), Aryan: "look at Inventory properly, what is extra, what is clutter, what could be easier; open Zoho too", then "Yes, do all". One low-stock rule (free to sell at or under its level) on Overview, the medicine list, To reorder and Buy again (they said 0, 3 and 4); vendors' old Zoho balances shown as "owed from before" on Purchases and the vendor (₱1.28M owed with ₱0 in bills); one code per medicine (the SKU); Batch trace says the city once; a request's answer opens the medicine. Menu 19 → 13: Medicines, Stock by warehouse and Stock report are one item with three views; the count tiles are filter buttons; Batch trace and the stock report sit in Inventory reports; the Books view buttons are gone (kept on records that came from the old system). Adjustments and Transfers: "New adjustment" / "New transfer" take many medicines in one form, all saved or none, a refused line named. The medicine page shows only warehouses holding it; the purchase order's medicine box is wide and takes the SKU too. The practice data's two vendors (Natco Pharma, Beta Drugs Ltd.) put under Inactive by a one-time data step. The old demo stock lines ("taken off before going live") stay: they are the record of that stock leaving.
-- 14 Dec (463), Aryan, from his boss: "do encoding under 2MG products and map with our 2MG website and keep it real time sync". A medicine is encoded once here (Inventory → Medicines & stock → Add medicine; Inventory gives it a Website price, see 464); it is on the website under its own id from then on. The stock link now sends a change within seconds of any save (a price, an offer, a medicine's details, stock in or out), no longer only every ten minutes; the ten-minute pass stays. New view Medicines & stock → **On the website** (Inventory, Management, CEO, Admin): the website's price a piece and a pack (and the sale price when a website offer runs), the stock it shows, Up to date / Changed: going now / New: going now, and filters On sale there, No website price, Shows out of stock, Waiting to send, Not sold.
-- 14 Dec (464), Aryan: "'Management gives it a Website price': don't. The Inventory person adds all the prices; Management has nothing to do with it. Explain start to end: vendor, then purchase order, then receive; which section, what to fill, what happens; simplify if it can be." **Prices, promos, offers and PCSO's vendor prices are Inventory's and the CEO's** (were Management's and the CEO's); each company's own who-may-do-what is moved by the one-time step 2026-12-14 prices-are-inventorys; the medicine page and the order form say Inventory. Management keeps the price check at approval and the cold-chain box price. Walked on a copy, Inventory then Finance: new vendor (Net 30) → its New purchase order → Save and send → Receive 300 with batch and expiry → bill → Finance's Record payment (the bill filled in) → Paid; vendor page, Bills and Payments made agree. Simpler now: a medicine typed short ("imatinib") offers the medicines it may be, one press each, before it is bought as an item with no stock; the order's Payment terms box shows the vendor's usual terms (kept when left empty); the bill's Due date fills from Net N days (a Net 30 bill was due the day it came).
-- 15 Dec (465), Aryan: "is the Online person's report made properly? How much business came from the website, how much from which channel of which Messenger, how much he typed into a lead himself (that came by a call), how much from which website: build it properly and push it." Found: the Online agent's Online reports page listed nothing for them (its reports were the CEO's and Admin's only), and enquiries were grouped by a raw source only (no website or page by name, cancelled and draft orders counted). Built **Online reports → Where the business came from** (section 7): tiles for the whole desk, Website, Messenger, Typed in by the desk (Email when anything came by it); a line per website, per Messenger page and per what was typed in (enquiries, became orders, orders, sales); a line per agent (typed in themselves, sales by way in); the orders behind any line, each opening its order and its enquiry; Today, Last 7 days, This month, Last month, This year or any days. In the agent's menu (Online reports) and in Reports for the CEO, Admin and Management. Reports → Online Cases now splits by the same way in and place, the desk's cases only, drafts and cancelled left out. The report maker's enquiries gained Came in by, Which website or page, Typed in by and Sold; the desk opens its own reports and reports on its enquiries, Management reads enquiries too (one-time step 2026-12-15 online-reads-its-reports gives each company's sets). Walked on a copy with 13 enquiries (two websites, two pages, calls, a walk-in, a referral) and 9 orders, one cancelled: the page, the two ready reports and Online Cases all come to the same ₱3,098.80; each agent's split checked by hand.
+- 14 Dec (463), Aryan, from his boss: "do encoding under 2MG products and map with our 2MG website and keep it real time sync". A medicine is encoded once here (Inventory → Medicines & stock → Add medicine; Inventory gives it a Website price, see 481); it is on the website under its own id from then on. The stock link now sends a change within seconds of any save (a price, an offer, a medicine's details, stock in or out), no longer only every ten minutes; the ten-minute pass stays. New view Medicines & stock → **On the website** (Inventory, Management, CEO, Admin): the website's price a piece and a pack (and the sale price when a website offer runs), the stock it shows, Up to date / Changed: going now / New: going now, and filters On sale there, No website price, Shows out of stock, Waiting to send, Not sold.
+- 14 Dec (464), the developer: plan for **the CRM as its own app again** (49), beside Sales Hub. Sales Hub keeps the selling; the CRM takes customers, doctors, hospitals, prospects and accounts, leads, calls and refills, visits and the field. Four parts from ovio fill it: Attention and win-back (its home), one timeline per customer, a Deals pipeline, and clean-up tools (merge duplicates, hand over or share a customer, saved filters, bulk changes). Plan only; built in five steps.
+- 14 Dec (465), the developer: **the CRM is its own app** (49, step 1) beside Sales Hub, with Today first in its menu; Sales Hub keeps the selling.
+- 14 Dec (466), the developer: **one timeline per customer** (49, step 2) on the customer's and the doctor's page: orders, payments, quotations, calls, visits, samples, follow-ups and papers, 30 at a time.
+- 14 Dec (467), the developer: **the CRM's Today** (49, step 3), a seller's home in the CRM: customers who stopped ordering (win them back, with the call logged there), follow-ups due, calls promised back, quotations with no answer.
+- 14 Dec (468), the developer: **Clean-up** (49, step 4): customers that look like one, merged into the one kept (nothing deleted); customers handed to another HQ in bulk, each move written down; saved list filters on the device. Sharing a customer is not built.
+- 14 Dec (469), the developer: **Deals** (49, step 5): a board by stage to won or lost, with each seller's target a month. The Admin's page for the stages is still to come.
+- 14 Dec (470), the developer: **Proof of payment sits under Payment terms**, asked only when the terms pay before delivery (advance, cash, due on receipt, a down payment). Cash on delivery and credit terms ask for no proof; the order goes "on payment terms" by itself. It is no longer in Documents.
+- 14 Dec (471), the developer: **sample CRM and Sales Hub work** on the practice copy (`scripts/sample-crm.ts`): for every sample seller in 2MG and Getmeds, past orders with gaps, three customers who stopped ordering (due, late, lost), follow-ups, a call to make back, a quotation with no answer, deals at each stage (one won, one lost) with a target, a look-alike customer, and new orders placed through the app. Runs again without doubling.
+- 14 Dec (472), the developer: **the CRM's Dashboard** is its first page (from ovio's seller home); Today moves under it (`/crm/today`). Four figures (won this month against the target, open deals, quoted this month, customers kept), the orders of the last 12 months (the old system's included), To do (due now, next 2 weeks), My customers (kept, due or late, at risk, lost), deals by stage, deals closing soon, and the latest quotations. A seller sees their own, a lead or head their team's. Each part is a few capped rows or twelve month sums.
+- 14 Dec (473), the developer: plan for **Field, an app of its own** (50) for the seats that work in the field and their leads: My day, tour plan, visits, samples, expenses and their own customers move there from the CRM; its Dashboard shows the field KPIs (calls a field day, coverage and frequency, tour plan kept, sales from their area). Plan only.
+- 14 Dec (474), the developer ("complete it"): **Field is its own app** (50): field MedReps and the leads and heads with field people open it (checked on every sign-in); a field MedRep's apps are Field and Sales Hub, and a plain sign-in opens Field; the field pages leave Sales Hub and the CRM for them. Office MedReps are unchanged.
+- 14 Dec (475): **Field's Dashboard**: calls a field day, coverage and frequency, tour plan kept, sales from their area, the field score, today's route, who isn't seen yet this month, samples in hand.
+- 14 Dec (476): **the Field work card's new weights**: calls 25, coverage 20, frequency 15, tour plan kept 15, sales from their area 25 (new: this month's orders from the customers they visited in the last 90 days, against their target); day reports sent shown, not weighed.
+- 14 Dec (477): **the lead's field view** on Field's Dashboard: each field person's four KPIs and score side by side (40 shown). Sample field work for the practice copy.
+- 14 Dec (478), the developer ("This page could not open" on Field's All my customers): the customers list asked who is signed in after it had already shown its loading state, so React refused it the moment the list arrived. It now asks first; the page opens. Field's other pages checked in a browser as the Rx and Hospital field samples.
+- 14 Dec (479), the developer ("they must put a list of what they need to visit in there, otherwise their leader can, like a pin on the map"): **Places to visit** on Field's Dashboard: the planned visits two weeks ahead on a map at the customers' pins (orange), the ones on their list not seen yet this month (red), the list by day, and **Add a place to visit** (whom, which day). A lead adds one for any of their field people (checked on the server: only the people they lead); the person sees it with "added by" the lead. Sample pins and the next days' visits for the field samples.
+- 14 Dec (480), the developer ("it doesn't look like a real map like Google Maps"): Field's maps (Places to visit, People today) use OpenFreeMap's full-colour street style (Liberty: roads in colour, parks, water, buildings, shop and clinic names) instead of the grey Positron; the visits still to do are blue and bigger so they stand out from the roads. The Territory Map keeps the grey one under its coloured regions. Still free and open (OpenStreetMap).
+- 14 Dec (481), Aryan: "'Management gives it a Website price': don't. The Inventory person adds all the prices; Management has nothing to do with it. Explain start to end: vendor, then purchase order, then receive; which section, what to fill, what happens; simplify if it can be." **Prices, promos, offers and PCSO's vendor prices are Inventory's and the CEO's** (were Management's and the CEO's); each company's own who-may-do-what is moved by the one-time step 2026-12-14 prices-are-inventorys; the medicine page and the order form say Inventory. Management keeps the price check at approval and the cold-chain box price. Walked on a copy, Inventory then Finance: new vendor (Net 30) → its New purchase order → Save and send → Receive 300 with batch and expiry → bill → Finance's Record payment (the bill filled in) → Paid; vendor page, Bills and Payments made agree. Simpler now: a medicine typed short ("imatinib") offers the medicines it may be, one press each, before it is bought as an item with no stock; the order's Payment terms box shows the vendor's usual terms (kept when left empty); the bill's Due date fills from Net N days (a Net 30 bill was due the day it came).
+- 15 Dec (482), Aryan: "is the Online person's report made properly? How much business came from the website, how much from which channel of which Messenger, how much he typed into a lead himself (that came by a call), how much from which website: build it properly and push it." Found: the Online agent's Online reports page listed nothing for them (its reports were the CEO's and Admin's only), and enquiries were grouped by a raw source only (no website or page by name, cancelled and draft orders counted). Built **Online reports → Where the business came from** (section 7): tiles for the whole desk, Website, Messenger, Typed in by the desk (Email when anything came by it); a line per website, per Messenger page and per what was typed in (enquiries, became orders, orders, sales); a line per agent (typed in themselves, sales by way in); the orders behind any line, each opening its order and its enquiry; Today, Last 7 days, This month, Last month, This year or any days. In the agent's menu (Online reports) and in Reports for the CEO, Admin and Management. Reports → Online Cases now splits by the same way in and place, the desk's cases only, drafts and cancelled left out. The report maker's enquiries gained Came in by, Which website or page, Typed in by and Sold; the desk opens its own reports and reports on its enquiries, Management reads enquiries too (one-time step 2026-12-15 online-reads-its-reports gives each company's sets). Walked on a copy with 13 enquiries (two websites, two pages, calls, a walk-in, a referral) and 9 orders, one cancelled: the page, the two ready reports and Online Cases all come to the same ₱3,098.80; each agent's split checked by hand.
