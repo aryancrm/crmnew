@@ -99,12 +99,12 @@ export function FixLineRow({ line, showPerson = false }: { line: FixLine; showPe
               <input
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="Why not"
-                aria-label="Why not"
+                placeholder="Reason for rejection"
+                aria-label="Reason for rejection"
                 className="h-8 w-48 rounded-lg border border-slate-300 px-2 text-sm"
               />
               <Button small type="submit" disabled={action.busy}>
-                Not approved
+                Reject
               </Button>
             </form>
           ) : (
@@ -113,7 +113,7 @@ export function FixLineRow({ line, showPerson = false }: { line: FixLine; showPe
                 <Check size={14} /> Approve
               </Button>
               <Button small onClick={() => setRefusing(true)}>
-                <Undo2 size={14} /> Not approved
+                <Undo2 size={14} /> Reject
               </Button>
             </>
           ))}

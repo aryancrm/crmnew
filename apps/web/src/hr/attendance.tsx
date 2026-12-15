@@ -588,7 +588,7 @@ export function AttendanceMonthPage() {
       {data.fixes.length > 0 && (
         <section className={`${CARD} overflow-hidden`}>
           <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-            Days asked to put right
+            Attendance Corrections
           </h2>
           <ul className="divide-y divide-slate-100 text-sm">
             {data.fixes.map((one) => (

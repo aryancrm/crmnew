@@ -81,18 +81,18 @@ export function LeaveListPage() {
     counts[key] !== undefined ? [{ key, label, count: counts[key] as number }] : [];
   const tabs: { key: View; label: string; count: number }[] = [
     ...(counts.waiting || view === "waiting"
-      ? [{ key: "waiting" as View, label: "Waiting for you", count: counts.waiting }]
+      ? [{ key: "waiting" as View, label: "For Your Approval", count: counts.waiting }]
       : []),
-    ...tab("asked", "Asked"),
+    ...tab("asked", "Pending"),
     ...tab("approved", "Approved"),
-    ...(forms ? tab("returned", "Returned to fix") : []),
-    ...tab("refused", "Not approved"),
+    ...(forms ? tab("returned", "Returned for Revision") : []),
+    ...tab("refused", "Rejected"),
     ...tab("cancelled", "Cancelled"),
     ...(fixes ? [] : tab("revoked", "Revoked")),
   ];
   const q = queue.data;
   const switches = [
-    ...(q && q.total > 0 ? [{ key: "all", label: "All waiting", count: q.total }] : []),
+    ...(q && q.total > 0 ? [{ key: "all", label: "All Pending", count: q.total }] : []),
     { key: null, label: "Leave", count: q?.leave ?? 0 },
     { key: "forms", label: "Forms", count: q?.forms ?? 0 },
     { key: "fixes", label: "Attendance", count: q?.fixes ?? 0 },
@@ -103,9 +103,9 @@ export function LeaveListPage() {
   const empty = (
     <li>
       {view === "waiting" ? (
-        <EmptyState title="Nothing waiting for you.">Requests that need your decision show here.</EmptyState>
+        <EmptyState title="No requests for your approval.">Requests that need your decision appear here.</EmptyState>
       ) : (
-        <EmptyState title="Nothing here.">Requests in this tab show here. Try another tab or month.</EmptyState>
+        <EmptyState title="No requests found.">There are no requests under this tab. Try another tab or month.</EmptyState>
       )}
     </li>
   );
@@ -121,7 +121,7 @@ export function LeaveListPage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title={all ? "Waiting for you" : forms ? "Form Requests" : fixes ? "Attendance days to put right" : "Leave Requests"}
+        title={all ? "For Your Approval" : forms ? "Form Requests" : fixes ? "Attendance Corrections" : "Leave Requests"}
         sub={
           all && q?.atHr
             ? `${q.atHr.total} came to HR itself; the rest wait for a lead first (HR may decide them too).`
@@ -196,7 +196,7 @@ export function LeaveListPage() {
             (formsQuery.data?.lines ?? []).map((line) => <FormLineRow key={line.id} line={line} showPerson />),
           )}
           {section(
-            "Attendance days to put right",
+            "Attendance Corrections",
             (fixesQuery.data?.lines ?? []).map((line) => <FixLineRow key={line.id} line={line} showPerson />),
           )}
         </>
@@ -288,11 +288,11 @@ function Line({ line }: { line: LeaveLine }) {
               <input
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="Why not"
+                placeholder="Reason for rejection"
                 className="h-8 w-48 rounded-lg border border-slate-300 px-2 text-sm"
               />
               <Button small type="submit" disabled={action.busy}>
-                Not approved
+                Reject
               </Button>
             </form>
           ) : (
@@ -306,7 +306,7 @@ function Line({ line }: { line: LeaveLine }) {
                 <Check size={14} /> Approve
               </Button>
               <Button small onClick={() => setRefusing(true)}>
-                <Undo2 size={14} /> Not approved
+                <Undo2 size={14} /> Reject
               </Button>
             </>
           ))}

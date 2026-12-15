@@ -44,15 +44,15 @@ import { EmptyState } from "../no-results";
 const OUTLINED = "border border-slate-200 bg-white";
 
 export const LEAVE_STATUS: Record<LeaveLine["status"], { word: string; tone: string }> = {
-  asked: { word: "Waiting", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
+  asked: { word: "Pending", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
   approved: { word: "Approved", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  refused: { word: "Not approved", tone: "bg-rose-50 text-rose-700 ring-rose-200" },
+  refused: { word: "Rejected", tone: "bg-rose-50 text-rose-700 ring-rose-200" },
   cancelled: { word: "Cancelled", tone: "bg-slate-100 text-slate-600 ring-slate-200" },
   revoked: { word: "Revoked", tone: "bg-slate-100 text-slate-600 ring-slate-200" },
 };
 export const FORM_STATUS: Record<FormStatus, { word: string; tone: string }> = {
   ...LEAVE_STATUS,
-  returned: { word: "Returned to fix", tone: "bg-orange-50 text-orange-800 ring-orange-200" },
+  returned: { word: "Returned for Revision", tone: "bg-orange-50 text-orange-800 ring-orange-200" },
 };
 export const spanWords = (from: string, to: string) => {
   const one = (day: string) =>
@@ -278,7 +278,7 @@ export function MyLeavePage() {
       </section>
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-          Attendance days to put right
+          Attendance Corrections
         </h2>
         <ul className="divide-y divide-slate-100">
           {fixesPaged.shown.map((line) => (
@@ -703,11 +703,11 @@ export function FormLineRow({
             <input
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder={refusing === "return" ? "What to fix" : "Why not"}
+              placeholder={refusing === "return" ? "What to revise" : "Reason for rejection"}
               className="h-8 w-48 rounded-lg border border-slate-300 px-2 text-sm"
             />
             <Button small type="submit" disabled={action.busy}>
-              {refusing === "return" ? "Return it" : "Not approved"}
+              {refusing === "return" ? "Return for revision" : "Reject"}
             </Button>
             <Button small variant="quiet" onClick={() => setRefusing(null)}>
               <X size={14} />
@@ -727,7 +727,7 @@ export function FormLineRow({
                 </Button>
                 {line.kind !== "incident" && (
                   <Button small onClick={() => setRefusing("refuse")}>
-                    Not approved
+                    Reject
                   </Button>
                 )}
               </>
