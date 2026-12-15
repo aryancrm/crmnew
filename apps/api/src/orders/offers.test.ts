@@ -46,7 +46,7 @@ beforeAll(async () => {
   await seedDemo(db, PASSWORD);
   await seedFixture(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "sarla"]) {
+  for (const name of ["ryan", "sarla", "irene"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -67,7 +67,7 @@ beforeAll(async () => {
 
 describe("offers", () => {
   it("Buy 1 Take 1 for hospitals: the free pieces come by themselves, never typed", async () => {
-    const made = await post("sarla", `/api/inventory/medicines/${medicine.id}/offers`, {
+    const made = await post("irene", `/api/inventory/medicines/${medicine.id}/offers`, {
       buyerKind: "hospital",
       buy: 1,
       take: 1,
@@ -93,7 +93,7 @@ describe("offers", () => {
     // One running offer per kind of buyer at a time.
     expect(
       (
-        await post("sarla", `/api/inventory/medicines/${medicine.id}/offers`, {
+        await post("irene", `/api/inventory/medicines/${medicine.id}/offers`, {
           buyerKind: "hospital",
           buy: 2,
           take: 1,
@@ -139,7 +139,7 @@ describe("offers", () => {
     expect(relief.items.some((item) => item.free)).toBe(false);
 
     // Ended: orders from now on don't take it.
-    expect((await post("sarla", `/api/inventory/offers/${offerId}/end`)).status).toBe(200);
+    expect((await post("irene", `/api/inventory/offers/${offerId}/end`)).status).toBe(200);
     const after = await place({
       customerId: hospital,
       items: [{ medicineId: medicine.id, qty: 10, priceKind: "hospital" }],
@@ -151,7 +151,7 @@ describe("offers", () => {
     const price = medicine.doctor - 100;
     expect(
       (
-        await post("sarla", `/api/inventory/medicines/${medicine.id}/offers`, {
+        await post("irene", `/api/inventory/medicines/${medicine.id}/offers`, {
           buyerKind: "doctor",
           buy: 2,
           take: 1,

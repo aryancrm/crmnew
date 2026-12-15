@@ -659,7 +659,7 @@ const onlineApp: Space = {
         { to: "/points", label: "Points", icon: Gift },
         { to: "/channels", label: "Channels", icon: Radio },
         { to: "/settings", label: "Company details", icon: Building2 },
-        { to: "/reports/app/online", label: "Online reports", icon: BarChart3 },
+        { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
       ],
     },
   ],
@@ -2019,6 +2019,8 @@ function ownDesk(me: Me): Space {
               "Patients",
             ),
             { to: "/my/score", label: "My score", icon: Gauge, short: "Score" },
+            // Where the desk's business came from: each website, each page, what was typed in (15 Dec).
+            { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
           ],
           Inbox,
         ),

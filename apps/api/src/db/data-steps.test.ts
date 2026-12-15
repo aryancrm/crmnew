@@ -77,3 +77,65 @@ describe("one-time data steps", () => {
     expect((await rows<{ n: number }>(db, sql`select count(*)::int as n from place_grant`))[0]?.n).toBe(before[0]?.n);
   });
 });
+
+describe("prices are Inventory's (14 Dec)", () => {
+  it("moves the price, promo and offer rights from Management's set to Inventory's, once", async () => {
+    const { syncAuthz } = await import("../access/sync");
+    const { DATA_STEPS } = await import("./data-steps");
+    await syncAuthz(db);
+    const holders = async (code: string) =>
+      (
+        await rows<{ role: string }>(
+          db,
+          sql`select replace(s.code, 'role:', '') as role from authz.permission_set_item i
+                join authz.permission_set s on s.id = i.set_id
+               where i.permission = ${code} and s.code in ('role:management', 'role:inventory', 'role:ceo') order by 1`,
+        )
+      ).map((one) => one.role);
+    // A company made before the change: Management holds it, Inventory does not.
+    await db.execute(sql`delete from authz.permission_set_item i using authz.permission_set s
+      where i.set_id = s.id and s.code = 'role:inventory' and i.permission = 'inventory.prices.update'`);
+    await db.execute(sql`insert into authz.permission_set_item (set_id, permission)
+      select id, 'inventory.prices.update' from authz.permission_set where code = 'role:management' on conflict do nothing`);
+    expect(await holders("inventory.prices.update")).toEqual(["ceo", "management"]);
+    const [before] = await rows<{ version: number }>(db, sql`select version::int as version from authz.state`);
+
+    const step = DATA_STEPS.filter((one) => one.name === "2026-12-14 prices-are-inventorys");
+    await db.execute(sql`delete from data_step where name = '2026-12-14 prices-are-inventorys'`);
+    const said: string[] = [];
+    await runDataSteps(db, (line) => said.push(line), step);
+    for (const code of ["inventory.prices.update", "inventory.promo.create", "inventory.offer.create", "inventory.promo.end", "inventory.offer.end"])
+      expect(await holders(code)).toEqual(["ceo", "inventory"]);
+    const [after] = await rows<{ version: number }>(db, sql`select version::int as version from authz.state`);
+    expect(after?.version).toBeGreaterThan(before?.version ?? 0);
+    expect(said.join(" ")).toContain("Inventory's now");
+  });
+});
+
+describe("the Online desk reads its own reports (15 Dec)", () => {
+  it("gives the desk and Management the report rights in a company made before, once", async () => {
+    const { syncAuthz } = await import("../access/sync");
+    const { DATA_STEPS } = await import("./data-steps");
+    await syncAuthz(db);
+    const holds = async (set: string, permission: string) =>
+      (
+        await rows<{ ok: boolean }>(
+          db,
+          sql`select exists (select 1 from authz.permission_set_item i join authz.permission_set s on s.id = i.set_id
+                where s.code = ${set} and i.permission = ${permission}) as ok`,
+        )
+      )[0]?.ok;
+    // A company made before: the desk has none of them.
+    await db.execute(sql`delete from authz.permission_set_item i using authz.permission_set s
+      where i.set_id = s.id and s.code in ('role:online', 'role:management')
+        and i.permission in ('reports.desk_reports.view', 'reports.maker_enquiries.view', 'online.business_sources.view')`);
+    expect(await holds("role:online", "reports.desk_reports.view")).toBe(false);
+    await db.execute(sql`delete from data_step where name = '2026-12-15 online-reads-its-reports'`);
+    const said: string[] = [];
+    await runDataSteps(db, (line) => said.push(line), DATA_STEPS.filter((one) => one.name === "2026-12-15 online-reads-its-reports"));
+    for (const permission of ["reports.desk_reports.view", "reports.maker_enquiries.view", "online.business_sources.view"])
+      expect(await holds("role:online", permission)).toBe(true);
+    expect(await holds("role:management", "reports.maker_enquiries.view")).toBe(true);
+    expect(said.join(" ")).toContain("5 permissions given");
+  });
+});

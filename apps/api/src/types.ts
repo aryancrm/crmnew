@@ -45,3 +45,4 @@ export type { PayAttendance, PayLine } from "./hr/pay-rules";
 
 export type { FieldKind as ReportFieldKind, ReportAsk, ReportCatalog, ReportColumn, ReportFilter, ReportFindHit, ReportOp, ReportResult, ReportRow, SavedReport } from "./reports/ask";
 export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";
+export type { BusinessOrder, BusinessPerson, BusinessPlace, BusinessWay, OnlineBusiness } from "./online/business";

@@ -10,6 +10,7 @@ import { inForce } from "../org/service";
 import { leadOfBox, SHEET_PLACE, sheetNameOfBox } from "../sales/service";
 import type { Insight, Me, Role } from "../types";
 import { LEDGER_INSIGHTS } from "./ledger-reports";
+import { CAME_IN_SQL, PLACE_SQL } from "../online/business";
 
 const SALES_ROLES: Role[] = ["ceo", "admin", "management", "finance"];
 const STOCK_ROLES: Role[] = ["ceo", "admin", "management", "finance", "inventory"];
@@ -308,19 +309,26 @@ async function purchases(db: Database, asked: { from?: string | null; to?: strin
 async function cases(db: Database, asked: { from?: string | null; to?: string | null; by?: string | null }): Promise<Insight> {
   const { from, to } = period(asked);
   const byPerson = asked.by === "person";
-  const key: SQL = byPerson ? sql`coalesce(p.name, 'Not given to anyone')` : sql`initcap(replace(l.source, '_', ' '))`;
-  const found = await rows<{ name: string; raw: string | null; cases: number; ordered: number; sold: number }>(
+  // By source: the way it came in and the exact website or Messenger page, as Online reports →
+  // Where the business came from (15 Dec); the Online desk's cases (and those it handed to PAP); an
+  // order counts when it is placed, not a draft, not cancelled: the two pages agree.
+  const way = sql.raw(CAME_IN_SQL);
+  const place = sql.raw(PLACE_SQL);
+  const key: SQL = byPerson ? sql`coalesce(p.name, 'Not given to anyone')` : sql`${way} || ' · ' || ${place}`;
+  const found = await rows<{ name: string; raw: string | null; way: string | null; place: string | null; cases: number; ordered: number; sold: number }>(
     db,
-    sql`select ${key} as name, ${byPerson ? sql`p.id::text` : sql`l.source`} as raw, count(*)::int as cases,
-        count(*) filter (where exists (select 1 from sales_order o where o.lead_id = l.id and o.status <> 'cancelled'))::int as ordered,
-        coalesce(sum((select sum(o.total) from sales_order o where o.lead_id = l.id and o.status <> 'cancelled')), 0)::float8 as sold
+    sql`select ${key} as name, ${byPerson ? sql`p.id::text` : sql`null::text`} as raw,
+        ${byPerson ? sql`null::text` : way} as way, ${byPerson ? sql`null::text` : place} as place, count(*)::int as cases,
+        count(*) filter (where exists (select 1 from sales_order o where o.lead_id = l.id and o.status not in ('draft', 'cancelled')))::int as ordered,
+        coalesce(sum((select sum(o.total) from sales_order o where o.lead_id = l.id and o.status not in ('draft', 'cancelled'))), 0)::float8 as sold
       from lead l left join person p on p.id = l.assigned_to
-      where (l.created_at at time zone 'Asia/Manila')::date between ${from}::date and ${to}::date
-      group by 1, 2 order by 3 desc`,
+        left join channel_account site on site.id = l.site_account_id left join channel_account chat on chat.id = l.chat_account_id
+      where (l.desk = 'online' or l.from_desk) and (l.created_at at time zone 'Asia/Manila')::date between ${from}::date and ${to}::date
+      group by 1, 2, 3, 4 order by 7 desc, 5 desc`,
   );
   // A row opens its enquiries: the same ones, in the report maker (the CEO's and the Admin's, see insight()).
-  const behind = (row: { name: string; raw: string | null }) =>
-    row.raw === null
+  const behind = (row: { name: string; raw: string | null; way: string | null; place: string | null }) =>
+    (byPerson ? row.raw === null : row.way === null)
       ? null
       : `/reports/new?a=${encodeURIComponent(
           JSON.stringify({
@@ -329,14 +337,19 @@ async function cases(db: Database, asked: { from?: string | null; to?: string | 
             from,
             to,
             dateField: "created",
-            filters: [byPerson ? { field: "assigned", op: "id", value: row.raw } : { field: "source", op: "in", value: [row.raw] }],
+            filters: byPerson
+              ? [{ field: "assigned", op: "id", value: row.raw }]
+              : [
+                  { field: "cameIn", op: "in", value: [row.way] },
+                  { field: "place", op: "in", value: [row.place] },
+                ],
           }),
         )}&t=${encodeURIComponent(`Online cases: ${row.name}`)}`;
   return {
     title: byPerson ? "Online cases by person" : "Online cases by source",
-    note: `Cases opened ${from} to ${to}: how many became an order, and what those orders came to.`,
-    columns: [col("name", byPerson ? "Person" : "Source"), col("cases", "Cases", "number"), col("ordered", "Became an order", "number"), col("rate", "Conversion", "percent"), col("sold", "Ordered", "money")],
-    rows: found.map(({ raw, ...row }) => ({ ...row, rate: row.cases ? Math.round((row.ordered / row.cases) * 1000) / 10 : 0, _link: behind({ name: row.name, raw }) })),
+    note: `The Online desk's cases opened ${from} to ${to}, by ${byPerson ? "who has them" : "how they came in and the exact website or page"}: how many became an order (drafts and cancelled left out), and what those orders came to.`,
+    columns: [col("name", byPerson ? "Person" : "Came in by · website or page"), col("cases", "Cases", "number"), col("ordered", "Became an order", "number"), col("rate", "Conversion", "percent"), col("sold", "Ordered", "money")],
+    rows: found.map(({ raw, way: w, place: at, ...row }) => ({ ...row, rate: row.cases ? Math.round((row.ordered / row.cases) * 1000) / 10 : 0, _link: behind({ name: row.name, raw, way: w, place: at }) })),
     totals: { name: "Total", cases: found.reduce((n, row) => n + row.cases, 0), ordered: found.reduce((n, row) => n + row.ordered, 0), sold: found.reduce((n, row) => n + row.sold, 0) },
   };
 }
