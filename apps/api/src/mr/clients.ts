@@ -179,10 +179,14 @@ export async function clientsIn(
                 or (c.kind = 'doctor' and lower(coalesce(c.licence_no, '')) like ${`%${find}%`}))`
             : sql``
         }
-      order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit 300`,
+      order by ${lookedAfterBy(sql`${me.id}`, today)} desc, c.name limit ${PICK_PAGE + 1}`,
   );
   return found.map((one) => one.row);
 }
+
+/** How many a search shows at most (15 Dec 2026: a list grows; typing narrows it). One more is read
+ *  to tell the screen there are more. */
+export const PICK_PAGE = 30;
 
 /** The cities of the customers a person may visit (to pick the day's). */
 export async function fieldCities(db: Runner, me: Me): Promise<string[]> {
@@ -203,6 +207,24 @@ async function seenCustomer(db: Runner, me: Me, id: number) {
   );
   if (!found) throw new Refusal(404, "not_found", "No such doctor, hospital or firm of yours.");
   return found;
+}
+
+/** Pin a doctor's, hospital's or firm's place by hand on the map (15 Dec, the Tour plan's map, "like
+ *  Lalamove"): the first pin by anyone in the field who sees them; moving a pin already there is their
+ *  lead's (as a check-in's pin, PLAN). The place is "lat,lng" inside the Philippines. */
+export async function pinOnMap(db: Database, me: Me, id: number, place: string): Promise<void> {
+  if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Looking at someone's screens changes nothing.");
+  const access = await mustUse(db, me);
+  if (access === "viewer") throw new Refusal(403, "not_allowed", "Pins are placed by the MedReps and their leads.");
+  const [lat = Number.NaN, lng = Number.NaN] = place.split(",").map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 4 || lat > 22 || lng < 115 || lng > 128)
+    throw new Refusal(400, "invalid", "Put the pin on the place, in the Philippines.", "place");
+  await seenCustomer(db, me, id);
+  await db.transaction(async (tx) => {
+    const [found] = await rows<{ pin: string | null }>(tx, sql`select pin from customer where id = ${id} for update`);
+    if (found?.pin && access !== "lead") throw new Refusal(409, "taken", "This place is pinned already. Ask your team lead to move it.");
+    await tx.execute(sql`update customer set pin = ${`${lat.toFixed(6)},${lng.toFixed(6)}`}, pinned_by = ${me.id} where id = ${id}`);
+  });
 }
 
 /** A customer's field page. */

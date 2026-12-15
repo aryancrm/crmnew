@@ -9,23 +9,12 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction } from "../ui";
+import { Button, Dialog, PageHead, PageState, Panel, Problem, useAction, Label } from "../ui";
 import { WORKSPACES } from "../workspaces";
 import { RemoveDialog } from "./remove-dialog";
 
 const FIELD = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-brand";
 const OUTLINED = "border border-slate-200 bg-white";
-
-function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{label}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
-}
 
 /** A small form in a dialog: its fields, Cancel and the main button. */
 function FormDialog({ title, sub, button, onClose, onSubmit, children, busy, problem }: { title: string; sub?: string; button: string; onClose: () => void; onSubmit: (event: FormEvent) => void; children: ReactNode; busy: boolean; problem?: string | null }) {
@@ -60,9 +49,9 @@ function WhyDialog({ title, sub, label, placeholder, required, yes, busy, proble
         }}
         className="flex flex-col gap-4"
       >
-        <Field label={label}>
+        <Label text={label}>
           <input autoFocus value={why} onChange={(event) => setWhy(event.target.value)} className={FIELD} placeholder={placeholder} maxLength={300} />
-        </Field>
+        </Label>
         <Problem message={problem} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={busy}>
@@ -265,9 +254,9 @@ export function GroupsPage() {
             if (await action.run(async () => (await api("/api/access/groups", { body: { label } }), await refresh()))) setMaking(false);
           }}
         >
-          <Field label="Name *" error={action.at("label")}>
+          <Label text="Name *" error={action.at("label")}>
             <input value={label} onChange={(event) => setLabel(event.target.value)} className={FIELD} placeholder="Month-end helpers" />
-          </Field>
+          </Label>
         </FormDialog>
       )}
       {givingApp && apps.data && (
@@ -285,7 +274,7 @@ export function GroupsPage() {
               .then((done) => done && setGivingApp(null));
           }}
         >
-          <Field label="App">
+          <Label text="App">
             <select required value={appPick} onChange={(event) => setAppPick(event.target.value)} className={FIELD}>
               <option value="">Pick one</option>
               {apps.data.apps
@@ -296,7 +285,7 @@ export function GroupsPage() {
                   </option>
                 ))}
             </select>
-          </Field>
+          </Label>
         </FormDialog>
       )}
       {endingApp && (
@@ -344,7 +333,7 @@ export function GroupsPage() {
             if (await action.run(async () => (await api(`/api/access/groups/${giving.id}/roles`, { body: { role, reason } }), await refresh()))) setGiving(null);
           }}
         >
-          <Field label="Role *" error={action.at("role")}>
+          <Label text="Role *" error={action.at("role")}>
             <select value={role} onChange={(event) => setRole(event.target.value)} className={FIELD}>
               <option value="">Pick a role…</option>
               {(people.data?.roles ?? [])
@@ -355,10 +344,10 @@ export function GroupsPage() {
                   </option>
                 ))}
             </select>
-          </Field>
-          <Field label="Why *" error={action.at("reason")}>
+          </Label>
+          <Label text="Why *" error={action.at("reason")}>
             <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="They help close the month" />
-          </Field>
+          </Label>
         </FormDialog>
       )}
     </div>
@@ -567,10 +556,10 @@ export function PoliciesPage() {
             });
           }}
         >
-          <Field label="What it's for *" error={action.at("label")}>
+          <Label text="What it's for *" error={action.at("label")}>
             <input value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })} className={FIELD} placeholder="No payroll release on weekends" />
-          </Field>
-          <Field label="Refuses *" error={action.at("permission") ?? action.at("module")}>
+          </Label>
+          <Label text="Refuses *" error={action.at("permission") ?? action.at("module")}>
             <select value={form.target} onChange={(event) => setForm({ ...form, target: event.target.value })} className={FIELD}>
               <option value="">Pick a module or one permission…</option>
               <optgroup label="A whole module">
@@ -590,9 +579,9 @@ export function PoliciesPage() {
                   ))}
               </optgroup>
             </select>
-          </Field>
+          </Label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="To" error={action.at("role")}>
+            <Label text="To" error={action.at("role")}>
               <select value={form.who} onChange={(event) => setForm({ ...form, who: event.target.value })} className={FIELD}>
                 <option value="">Everyone</option>
                 {data.roles.map((one) => (
@@ -606,8 +595,8 @@ export function PoliciesPage() {
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field label="When">
+            </Label>
+            <Label text="When">
               <select value={form.condition} onChange={(event) => setForm({ ...form, condition: event.target.value as keyof typeof CONDITIONS })} className={FIELD}>
                 {Object.entries(CONDITIONS).map(([key, words]) => (
                   <option key={key} value={key}>
@@ -615,7 +604,7 @@ export function PoliciesPage() {
                   </option>
                 ))}
               </select>
-            </Field>
+            </Label>
           </div>
         </FormDialog>
       )}
@@ -634,7 +623,7 @@ export function PoliciesPage() {
         >
           <div className="grid gap-3 sm:grid-cols-2">
             {(["roleA", "roleB"] as const).map((key, at) => (
-              <Field key={key} label={at ? "And *" : "Role *"} error={action.at(key)}>
+              <Label key={key} text={at ? "And *" : "Role *"} error={action.at(key)}>
                 <select value={pair[key]} onChange={(event) => setPair({ ...pair, [key]: event.target.value })} className={FIELD}>
                   <option value="">Pick…</option>
                   {data.roles.map((one) => (
@@ -643,12 +632,12 @@ export function PoliciesPage() {
                     </option>
                   ))}
                 </select>
-              </Field>
+              </Label>
             ))}
           </div>
-          <Field label="Why *" error={action.at("reason")}>
+          <Label text="Why *" error={action.at("reason")}>
             <input value={pair.reason} onChange={(event) => setPair({ ...pair, reason: event.target.value })} className={FIELD} placeholder="Approves and confirms the same order" />
-          </Field>
+          </Label>
         </FormDialog>
       )}
     </div>
@@ -718,9 +707,9 @@ export function ReviewsPage() {
             if (made) navigate(`/admin/reviews/${(made as { id: number }).id}`);
           }}
         >
-          <Field label="Name *" error={action.at("title")}>
+          <Label text="Name *" error={action.at("title")}>
             <input value={title} onChange={(event) => setTitle(event.target.value)} className={FIELD} placeholder="Q4 2026 access review" />
-          </Field>
+          </Label>
         </FormDialog>
       )}
     </div>

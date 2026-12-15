@@ -6,11 +6,11 @@
 // back; revisions and deviations are kept. On the
 // CRM's own visits and customers; the lead's pages follow the company tree (the team switch).
 
-import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatus, VisitList, WorkType } from "@2mg/api/mr";
+import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatus, VisitList } from "@2mg/api/mr";
 import type { RxDay } from "@2mg/api/types";
-import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
+import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Plus, Send, TriangleAlert } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, MapPin, MapPinOff, Plus, Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -22,10 +22,12 @@ import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { perMonthWords, routeOf } from "../sellers/rx-route";
 import { Button, CARD, Dialog, dayLabel, manilaDay, PageState, Problem, useAction } from "../ui";
 import { NewDoctorForm } from "./new-doctor";
-import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
-import { TownPicker } from "./towns";
-import { EmptyState, NoInvoicesArt, NoVisitsArt } from "../no-results";
+import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, useMenuLabel, useMrMe } from "./parts";
+import { DayPlaceFields, type DayPlace, dayPlaceReady } from "./day-place";
+import { EmptyState, NoInvoicesArt } from "../no-results";
 import { VisitPlanPage } from "../field/visit-plan";
+import { ComboPick, PickNote } from "../combo-pick";
+import { DayMap, PinPicker } from "../field/plan-map";
 
 // A week is Monday to Sunday everywhere (29 Nov, the walk: Sales performance's week, Team today's
 // and the Visits report's disagreed); the calendar's rows too.
@@ -58,6 +60,9 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
   // The picked day is kept by its date, so its sheet shows the plan as it stands after each change.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const [pinning, setPinning] = useState<{ id: number; name: string } | null>(null);
   const [deciding, setDeciding] = useState<"approve" | "back" | null>(null);
   const [warning, setWarning] = useState(false);
   const data = query.data;
@@ -71,7 +76,8 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
     });
   const status = data.plan.status;
   const missing = data.days.filter((one) => one.work && !one.leave && !one.plan && one.planned === 0 && one.day >= data.today);
-  const picked = data.days.find((one) => one.day === pickedDay) ?? null;
+  // The day shown beside the map: the one tapped, else today (in this month), else the first working day.
+  const picked = data.days.find((one) => one.day === pickedDay) ?? data.days.find((one) => one.day === data.today) ?? data.days.find((one) => one.work) ?? data.days[0] ?? null;
   const ahead = data.days.filter((one) => one.work && one.leave !== "approved" && one.day >= data.today);
   const filled = ahead.length - missing.filter((one) => one.leave !== "approved").length;
   return (
@@ -120,6 +126,8 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
           {data.plan.note}
         </Notice>
       )}
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="flex min-w-0 flex-col gap-3">
       <div className={`${CARD} overflow-hidden`}>
         <div className="flex items-center justify-between bg-sky-200/70 px-3 py-2">
           <Button small variant="quiet" aria-label="Month before" onClick={() => onMonth(shiftMonth(data.month, -1))}><ChevronLeft size={16} /></Button>
@@ -130,7 +138,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
           <ul className="divide-y divide-slate-100">
             {data.days.filter((one) => one.plan || one.planned || one.holiday || one.leave).map((one) => (
               <li key={one.day}>
-                <button type="button" onClick={() => setPickedDay(one.day)} className="flex w-full justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50">
+                <button type="button" onClick={() => setPickedDay(one.day)} aria-pressed={one.day === picked?.day} className="flex w-full justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50">
                   <span>
                     <b className="font-medium">{dayWords(one.day)}</b>{" "}
                     {one.plan ? `${WORK_WORDS[one.plan.workType]} · ${one.plan.cities.join(", ")}` : ""}
@@ -152,8 +160,12 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
               <button
                 key={one.day}
                 type="button"
-                onClick={() => setPickedDay(one.day)}
-                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-medium" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
+                onClick={() => {
+                  setPickedDay(one.day);
+                  setFocusId(null);
+                }}
+                aria-pressed={one.day === picked?.day}
+                className={`relative min-h-14 border-t border-l border-slate-100 p-1 text-sm transition-colors duration-150 hover:bg-sky-50 ${one.day === data.today ? "bg-sky-300/60 font-medium" : ""} ${one.day === picked?.day ? "z-10 ring-2 ring-inset ring-sky-600" : ""} ${!one.work ? "text-slate-400" : "text-slate-800"}`}
               >
                 <span className="absolute top-1 left-1 flex gap-0.5">
                   {(one.plan || one.planned > 0) && <Dot tone="bg-emerald-500" />}
@@ -178,6 +190,25 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
         <li className="flex items-center gap-1.5"><Dot tone="bg-indigo-800" /> Holiday</li>
         <li className="flex items-center gap-1.5"><Dot tone="bg-cyan-400" /> Back-dated visit</li>
       </ul>
+      {picked && (
+        <DayStops
+          data={data}
+          day={picked}
+          person={person}
+          focusId={focusId}
+          onFocus={setFocusId}
+          onPlace={() => setPlacing(true)}
+          onAdd={() => setAdding(true)}
+          onPin={setPinning}
+        />
+      )}
+      </div>
+      {picked && (
+        <div className="order-first h-72 overflow-hidden rounded-2xl ring-1 ring-slate-200 lg:sticky lg:top-4 lg:order-none lg:h-[calc(100dvh-7rem)] lg:max-h-[760px]">
+          <DayStopsMap day={picked.day} person={person} focusId={focusId} onPick={setFocusId} />
+        </div>
+      )}
+      </div>
       {mine && data.can.edit && missing.length > 0 && status !== "approved" && (
         <Notice icon={CalendarDays} title={<>Days still empty: {missing.map((one) => Number(one.day.slice(8))).join(", ")}.</>}>
           Tap one to fill it.
@@ -236,8 +267,11 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
       )}
       {data.deviations.length > 0 && <DeviationList rows={data.deviations} />}
 
-      {picked && !adding && (
-        <DaySheet data={data} day={picked} person={person} onAdd={() => setAdding(true)} onClose={() => setPickedDay(null)} />
+      {picked && placing && !adding && (
+        <DaySheet data={data} day={picked} onClose={() => setPlacing(false)} />
+      )}
+      {pinning && (
+        <PinPicker customerId={pinning.id} name={pinning.name} near={null} onClose={() => setPinning(null)} />
       )}
       {picked && adding && (
         <AddVisitsDialog day={picked.day} cities={picked.plan?.cities} approved={status === "approved"} fixedDay onClose={() => setAdding(false)} />
@@ -253,20 +287,8 @@ function Dot({ tone }: { tone: string }) {
 
 /** One day of the tour plan in one sheet (Aryan, 23 Nov): 1 where (the kind of day and the town,
  *  picked from the country's list), 2 whom (the day's visits, Add visits), then the day's page. */
-function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth; day: PlanMonth["days"][number]; person: string | null; onAdd: () => void; onClose: () => void }) {
-  const queries = useQueryClient();
-  const action = useAction();
-  const day = one.day;
-  const known = one.plan;
-  const may = data.can.edit && day >= data.today;
-  const [changing, setChanging] = useState(!known);
-  const [workType, setWorkType] = useState<WorkType | null>(known?.workType ?? null);
-  const [cities, setCities] = useState<string[]>(known?.cities ?? []);
-  const [why, setWhy] = useState("");
-  // Whom one may work with: their team lead, team-mates and those under them (the company tree).
-  const home = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home"), enabled: may });
-  const [withWhom, setWithWhom] = useState<number[]>(known?.workingWith.map((w) => w.id) ?? []);
-  const others = home.data?.partners ?? [];
+/** A day's visits, every kind (the same three lists Day sheet reads, so both stay in step). */
+function useDayVisits(day: string, person: string | null) {
   const visitsOf = (kind: ClientKind) => ({
     queryKey: ["mr", "visits", kind, null, day, person],
     queryFn: () => api<VisitList>(`/api/mr/visits?${new URLSearchParams({ kind, day, ...(person ? { person } : {}) })}`),
@@ -274,109 +296,181 @@ function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth;
   const doctors = useQuery(visitsOf("doctor"));
   const hospitals = useQuery(visitsOf("hospital"));
   const firms = useQuery(visitsOf("firm"));
-  const visits = [doctors, hospitals, firms].flatMap((q) => q.data?.rows ?? []);
-  const ready = workType !== null && (workType === "transit" || cities.length > 0);
+  return {
+    visits: [doctors, hospitals, firms].flatMap((q) => q.data?.rows ?? []),
+    loading: [doctors, hospitals, firms].some((q) => q.isPending),
+  };
+}
+
+function DayStopsMap({ day, person, focusId, onPick }: { day: string; person: string | null; focusId: number | null; onPick: (id: number) => void }) {
+  const { visits } = useDayVisits(day, person);
+  return <DayMap visits={visits} focusId={focusId} onPick={onPick} />;
+}
+
+/** The picked day beside the map (15 Dec, "like Today"): where, then the stops in order; a stop not
+ *  pinned yet says so and is pinned right there on the map. */
+function DayStops({
+  data,
+  day: one,
+  person,
+  focusId,
+  onFocus,
+  onPlace,
+  onAdd,
+  onPin,
+}: {
+  data: PlanMonth;
+  day: PlanMonth["days"][number];
+  person: string | null;
+  focusId: number | null;
+  onFocus: (id: number) => void;
+  onPlace: () => void;
+  onAdd: () => void;
+  onPin: (customer: { id: number; name: string }) => void;
+}) {
+  const { visits, loading } = useDayVisits(one.day, person);
+  const may = data.can.edit && one.day >= data.today;
+  const known = one.plan;
+  const unpinned = visits.filter((v) => !v.client.pin).length;
+  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : null);
+  return (
+    <section className={`${CARD} flex flex-col gap-3 p-4`} aria-label="The day's stops">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[17px] font-semibold text-slate-900">
+            {new Date(`${one.day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
+          </h2>
+          <p className="truncate text-[13px] text-slate-500">
+            {known ? `${known.cities.join(", ") || WORK_WORDS[known.workType]} · ${WORK_HINTS[known.workType]}` : (note ?? "No place set yet")}
+          </p>
+        </div>
+        {may && (
+          <Button small onClick={onPlace}>{known ? "Change" : "Set the place"}</Button>
+        )}
+      </div>
+      <div className="flex items-center justify-between text-[13px]">
+        <span className="font-semibold text-slate-900">Stops {visits.length > 0 ? `(${visits.length})` : ""}</span>
+        {unpinned > 0 && <span className="text-amber-700">{unpinned} not pinned yet</span>}
+      </div>
+      <ol className="flex flex-col">
+        {visits.map((v, at) => {
+          const done = v.status === "done";
+          const skipped = v.status === "skipped" || v.status === "missed";
+          const on = v.id === focusId;
+          return (
+            <li key={v.id} className={`flex items-center gap-3 rounded-xl px-2 py-2 transition-colors duration-150 ${on ? "bg-sky-50" : "hover:bg-slate-50"}`}>
+              <button type="button" onClick={() => onFocus(v.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`Show ${v.client.name} on the map`}>
+                <span
+                  className={`grid size-7 shrink-0 place-items-center rounded-full border-[2.5px] text-[12px] font-semibold ${
+                    done ? "border-emerald-700 bg-emerald-700 text-white" : skipped ? "border-slate-300 text-slate-400" : on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-900 text-slate-900"
+                  }`}
+                >
+                  {done ? <Check size={13} strokeWidth={3} /> : at + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block truncate text-sm font-semibold ${skipped ? "text-slate-400 line-through" : "text-slate-900"}`}>{v.client.name}</span>
+                  <span className="block truncate text-xs text-slate-500">{[v.client.detail ?? v.client.specialty, v.client.city].filter(Boolean).join(" · ")}</span>
+                </span>
+              </button>
+              {v.client.pin ? (
+                <span className="flex shrink-0 items-center gap-1 text-xs text-emerald-700" title="Pinned on the map"><MapPin size={14} /> Pinned</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onPin({ id: v.client.id, name: v.client.name })}
+                  className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-50"
+                >
+                  <MapPinOff size={14} /> Pin it
+                </button>
+              )}
+            </li>
+          );
+        })}
+        {!loading && visits.length === 0 && (
+          <li className="rounded-xl border border-dashed border-slate-300 px-3 py-5 text-center text-[13px] text-slate-500">
+            No stops on this day yet.
+          </li>
+        )}
+      </ol>
+      {may && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-sky-300 bg-sky-50/60 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-50"
+        >
+          <Plus size={16} /> Add a stop
+        </button>
+      )}
+      {visits.length > 0 && (
+        <Link to={`/visits?day=${one.day}${person ? `&person=${person}` : ""}`} className="text-xs font-semibold text-sky-700">
+          Open the day's visits
+        </Link>
+      )}
+    </section>
+  );
+}
+
+/** The day's place (where, which towns, with whom), the shared form; the day's stops are beside the
+ *  map, not here. */
+function DaySheet({ data, day: one, onClose }: { data: PlanMonth; day: PlanMonth["days"][number]; onClose: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const day = one.day;
+  const known = one.plan;
+  const may = data.can.edit && day >= data.today;
+  const home = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home"), enabled: may });
+  const [place, setPlace] = useState<DayPlace>({
+    workType: known?.workType ?? null,
+    note: "",
+    cities: known?.cities ?? [],
+    withWhom: known?.workingWith.map((w) => w.id) ?? [],
+  });
+  const [why, setWhy] = useState("");
+  const approved = data.plan.status === "approved";
+  const ready = dayPlaceReady(place, false) && (!approved || why.trim() !== "");
   const save = () =>
     action.run(async () => {
-      await api("/api/mr/plan/day", { body: { day, workType, cities, workingWith: withWhom, why: why || null } });
+      await api("/api/mr/plan/day", { body: { day, workType: place.workType, cities: place.cities, workingWith: place.withWhom, why: why.trim() || null } });
       await queries.invalidateQueries({ queryKey: ["mr"] });
-      setChanging(false);
+      onClose();
     });
-  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : null);
+  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : undefined);
   return (
     // The day in full words, as "Friday, November 27" (Aryan, 27 Nov).
     <Dialog
       title={new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
-      sub={note ?? undefined}
+      sub={note ?? "Where you work that day"}
       onClose={onClose}
       busy={action.busy}
     >
-      <div className="flex flex-col gap-5">
-        <Ask n={1} text="Where do you work that day?" done={Boolean(known) && !changing}>
-          {known && !changing ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
-              <span>
-                <b>{known.cities.join(", ") || WORK_WORDS[known.workType]}</b>
-                <span className="block text-xs text-slate-500">
-                  {WORK_HINTS[known.workType]}
-                  {known.workingWith.length ? ` · with ${known.workingWith.map((w) => w.name).join(", ")}` : ""}
-                </span>
-              </span>
-              {may && <Button small onClick={() => setChanging(true)}>Change</Button>}
-            </div>
-          ) : may ? (
-            <div className="flex flex-col gap-3">
-              <Choices options={WORK_TYPES.map((key) => ({ key, label: WORK_HINTS[key] }))} value={workType ? [workType] : []} onChange={(next) => setWorkType(next[0] ?? null)} />
-              {workType !== null && workType !== "transit" && (
-                <Label text="Which town or city? *" error={action.at("cities")}>
-                  <TownPicker value={cities} onChange={setCities} suggested={data.cities} />
-                </Label>
-              )}
-              {ready && others.length > 0 && (
-                <Label text="Working with (skip if alone)">
-                  <Choices
-                    options={others.map((w) => ({ key: String(w.id), label: w.hq ? `${w.hq} · ${w.name}` : w.name }))}
-                    value={withWhom.map(String)}
-                    onChange={(next) => setWithWhom(next.map(Number))}
-                    many
-                  />
-                </Label>
-              )}
-              {data.plan.status === "approved" && (
-                <Label text="Why the change? (the plan is approved) *" error={action.at("why")}>
-                  <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} />
-                </Label>
-              )}
-              <Problem message={action.general(["cities", "why"])} />
-              <div className="flex gap-2">
-                <Button variant="primary" className="flex-1" disabled={action.busy || !ready} onClick={save}>{action.busy ? "Saving…" : "Save the day's place"}</Button>
-                {known && <Button onClick={() => setChanging(false)}>Cancel</Button>}
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500">No place was planned for this day.</p>
+      {may ? (
+        <div className="flex flex-col gap-4">
+          <DayPlaceFields
+            value={place}
+            onChange={setPlace}
+            towns={data.cities}
+            partners={home.data?.partners ?? []}
+            errors={{ workType: action.at("workType"), cities: action.at("cities") }}
+          />
+          {approved && (
+            <Label text="Why the change? (the plan is approved)" error={action.at("why")}>
+              <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} />
+            </Label>
           )}
-        </Ask>
-
-        <Ask n={2} text={`Whom will you visit? (${visits.length})`} done={visits.length > 0}>
-          <ul className="flex flex-col gap-2">
-            {visits.map((v) => (
-              <li key={v.id}>
-                <Link to={`/visits/${v.id}`} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm hover:border-sky-300">
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{v.client.name}</span>
-                    <span className="block truncate text-xs text-slate-500">{[v.client.detail ?? v.client.specialty, v.client.city].filter(Boolean).join(", ")}</span>
-                  </span>
-                  <StatePill visit={v} />
-                </Link>
-              </li>
-            ))}
-            {visits.length === 0 && (
-              <li>
-                <EmptyState art={<NoVisitsArt size={150} />} medium title="No visits on this day yet.">
-                  The customers planned for this day show here.
-                </EmptyState>
-              </li>
-            )}
-          </ul>
-          {may && (
-            <Button variant={known && !changing && visits.length === 0 ? "primary" : "plain"} onClick={onAdd}>
-              <Plus size={15} /> Add visits
-            </Button>
-          )}
-          {visits.length > 0 && (
-            <p className="text-xs text-slate-500">
-              Tap a visit to move it to another day or skip it.{" "}
-              <Link to={`/visits?day=${day}${person ? `&person=${person}` : ""}`} className="font-semibold text-sky-700">Open the day's visits</Link>
-            </p>
-          )}
-        </Ask>
-      </div>
+          <Problem message={action.general(["workType", "cities", "why"])} />
+          <Button variant="primary" disabled={action.busy || !ready} onClick={save}>
+            {action.busy ? "Saving…" : "Save the day"}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-slate-600">
+          {known ? `${known.cities.join(", ") || WORK_WORDS[known.workType]} · ${WORK_HINTS[known.workType]}` : "No place was planned for this day."}
+        </p>
+      )}
     </Dialog>
   );
 }
 
-const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospital: "Hospitals", firm: "Drugstores, distributors (KBLs)" };
 
 /** A line of the picker (29 Nov, the design): an Rx CHC's doctor on his list says his visits a
  *  month and this month's done ("2 a month · 0 done", the doctor master: never "Tier") and his
@@ -385,7 +479,7 @@ const KIND_ASK: Record<ClientKind, string> = { doctor: "Doctors (KOLs)", hospita
  *  no longer shown; the search still finds it. */
 export function pickLine(one: Pick<ClientList["rows"][number], "city" | "specialty" | "detail" | "visitsThisMonth" | "assignedTo">, doctor: RxDay["doctors"][number] | null | undefined, myId: number, today: string): string {
   if (doctor !== undefined) {
-    if (!doctor?.tier) return ["Not on my list", one.city].filter(Boolean).join(" · ");
+    if (!doctor?.tier) return [one.specialty ?? one.detail, one.city].filter(Boolean).join(" · ");
     const bought = doctor.refillOn
       ? `refill ${dayLabel(doctor.refillOn, today)}`
       : doctor.lastOrder
@@ -402,6 +496,9 @@ export function pickLine(one: Pick<ClientList["rows"][number], "city" | "special
     .filter(Boolean)
     .join(" · ");
 }
+/** The kinds in plain words (15 Dec 2026: no KOLs or KBLs on screen). */
+const KIND_PLAIN: Record<ClientKind, string> = { doctor: "Doctors", hospital: "Hospitals", firm: "Drugstores and distributors" };
+const PICK_PAGE = 30;
 const WHYS = ["They called me", "I was nearby", "Urgent order", "My team lead asked", "Follow-up due", "A new doctor"];
 
 /** The doctors' list of the picker came up empty: what to do next. A doctor not on file is added
@@ -490,6 +587,13 @@ export function AddVisitsDialog({
   const [cities, setCities] = useState<string[]>(dayCities ?? []);
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<number[]>(preset ?? []);
+  // The picker is the shared search box (15 Dec): its list open at first, so the rep sees whom they
+  // can pick; the names picked stay as tags under the box even when the search changes.
+  const [pickedNames, setPickedNames] = useState<Record<number, string>>({});
+  const toggle = (one: { id: number; name: string }) => {
+    setPicked((all) => (all.includes(one.id) ? all.filter((id) => id !== one.id) : [...all, one.id]));
+    setPickedNames((names) => ({ ...names, [one.id]: one.name }));
+  };
   const [why, setWhy] = useState("");
   // The new doctor's short form in place of the list, started with what was typed (null: the list).
   const [newDoctor, setNewDoctor] = useState<string | null>(null);
@@ -573,6 +677,7 @@ export function AddVisitsDialog({
               onAdded={(doctor) => {
                 // Ticked at once, and shown in the list (any town, his name searched).
                 setPicked((all) => (all.includes(doctor.id) ? all : [...all, doctor.id]));
+                setPickedNames((names) => ({ ...names, [doctor.id]: doctor.name }));
                 setKind("doctor");
                 setCities([]);
                 setQ(doctor.name);
@@ -584,56 +689,68 @@ export function AddVisitsDialog({
         )}
         {!presetOnly && newDoctor === null && (
           <Ask n={n.whom} text="Whom will you visit?" done={picked.length > 0}>
-            <Choices options={(["doctor", "hospital", "firm"] as ClientKind[]).map((key) => ({ key, label: KIND_ASK[key] }))} value={[kind]} onChange={(next) => setKind(next[0] ?? "doctor")} />
-            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name, code or PRC" aria-label="Search by name, code or PRC" />
-            {towns.length > 1 && (
-              <div className="flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
-                <span className="font-semibold text-slate-500">Only in:</span>
-                <button type="button" onClick={() => setCities([])} className={`rounded-full border px-2.5 py-1 font-semibold ${cities.length === 0 ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 text-slate-700"}`}>
-                  Any town
-                </button>
-                {towns.map((one) => (
-                  <button key={one} type="button" onClick={() => setCities((all) => (all.includes(one) ? all.filter((c) => c !== one) : [...all, one]))} className={`rounded-full border px-2.5 py-1 font-semibold ${cities.includes(one) ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 text-slate-700"}`}>
-                    {one}
-                  </button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select className={FIELD} aria-label="Kind" value={kind} onChange={(event) => setKind(event.target.value as ClientKind)}>
+                {(["doctor", "hospital", "firm"] as ClientKind[]).map((key) => (
+                  <option key={key} value={key}>{KIND_PLAIN[key]}</option>
                 ))}
-              </div>
-            )}
-            <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-              {pickRows.map((one) => {
-                const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
-                return (
-                  <li key={one.id}>
-                    <label className="flex items-center gap-3 px-3 py-2.5 text-sm has-[:checked]:bg-sky-50">
-                      <input type="checkbox" className="size-4 shrink-0" checked={picked.includes(one.id)} onChange={(event) => setPicked((all) => (event.target.checked ? [...all, one.id] : all.filter((id) => id !== one.id)))} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{one.name}</span>
-                        <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-              {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
-              {list.data?.length === 0 && !list.isPlaceholderData && (
-                <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
+              </select>
+              {towns.length > 1 && (
+                <select className={FIELD} aria-label="Town" value={cities.length === 1 ? cities[0] : ""} onChange={(event) => setCities(event.target.value ? [event.target.value] : [])}>
+                  <option value="">Any town</option>
+                  {towns.map((one) => (
+                    <option key={one} value={one}>{one}</option>
+                  ))}
+                </select>
               )}
-              {/* A name typed with some found: the doctor meant may still be a new one. */}
-              {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
-                <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
-                  <span>Not on the list?</span>
-                  <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
-                </li>
-              )}
-            </ul>
+            </div>
+            <ComboPick
+              startOpen
+              rows={pickRows.slice(0, PICK_PAGE).map((one) => ({
+                key: String(one.id),
+                label: one.name,
+                title: one.name,
+                sub: pickLine(one, rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined, me?.id ?? 0, today),
+              }))}
+              query={q}
+              onQuery={setQ}
+              picked={picked.map((id) => ({ key: String(id), label: pickedNames[id] ?? pickRows.find((one) => one.id === id)?.name ?? "Picked" }))}
+              onToggle={(row) => toggle({ id: Number(row.key), name: row.label })}
+              label="Search by name, code or PRC"
+              placeholder="Search by name, code or PRC"
+              footer={
+                <>
+                  {pickRows.length > PICK_PAGE && <PickNote>Showing the first {PICK_PAGE}. Type a name to find the rest.</PickNote>}
+                  {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
+                  {list.data?.length === 0 && !list.isPlaceholderData && (
+                    <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
+                  )}
+                  {/* A name typed with some found: the doctor meant may still be a new one. */}
+                  {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
+                    <PickNote>
+                      <span>Not on the list?</span>
+                      <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
+                    </PickNote>
+                  )}
+                </>
+              }
+            />
             <Problem message={action.at("customerIds")} />
           </Ask>
         )}
         {/* While the new doctor's form is open, its own button is the one to press. */}
         {newDoctor === null && needWhy && (
           <Ask n={n.why} text="Why isn't it in the plan?" done={why.trim() !== ""}>
-            <Choices options={WHYS.map((one) => ({ key: one, label: one }))} value={WHYS.includes(why) ? [why] : []} onChange={(next) => setWhy(next[0] ?? "")} />
-            <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} placeholder="Or say it in your words" aria-label="Why isn't it in the plan" />
+            <select className={FIELD} aria-label="Why isn't it in the plan" value={WHYS.includes(why) ? why : why ? "other" : ""} onChange={(event) => setWhy(event.target.value === "other" ? " " : event.target.value)}>
+              <option value="">Pick a reason</option>
+              {WHYS.map((one) => (
+                <option key={one} value={one}>{one}</option>
+              ))}
+              <option value="other">Another reason…</option>
+            </select>
+            {why !== "" && !WHYS.includes(why) && (
+              <input autoFocus className={FIELD} value={why.trimStart()} onChange={(event) => setWhy(event.target.value || " ")} placeholder="Say why" aria-label="The reason" />
+            )}
             <Problem message={action.at("why")} />
           </Ask>
         )}
@@ -645,7 +762,7 @@ export function AddVisitsDialog({
             disabled={action.busy || picked.length === 0}
             onClick={() =>
               action.run(async () => {
-                const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why || null } });
+                const made = await api<{ ids: number[] }>("/api/mr/visits", { body: { day, customerIds: picked, why: why.trim() || null } });
                 await queries.invalidateQueries({ queryKey: ["mr"] });
                 onClose();
                 // From My day: the one just picked opens, so the next question (the call's objective, I'm here) follows.

@@ -29,7 +29,7 @@ function readCursor(before: string | undefined): { at: string; key: string } | n
 
 export async function customerTimeline(db: Database, me: Me, id: number, before?: string): Promise<Timeline> {
   // The access check: refuses a customer this person may not see.
-  await customerDetail(db, me, id);
+  await customerDetail(db, me, id, true);
   const cursor = readCursor(before);
   // Each part only rows older than the cursor, newest first, one page at most: the union then sorts
   // at most a few pages of rows, however long the customer's history.

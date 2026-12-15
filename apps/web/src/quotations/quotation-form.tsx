@@ -17,6 +17,7 @@ import { PRICE_OF } from "../orders/lines-editor";
 import { Crumbs } from "../record";
 import { manilaToday } from "../team/range";
 import { Button, Card, count, dayLabel, Field, INPUT, PageHead, PageState, Problem, peso, useAction } from "../ui";
+import { AddressInput } from "../places/address-input";
 
 type Line = {
   key: number;
@@ -629,11 +630,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                   ))}
                 </datalist>
               </div>
-              <Field label="Deliver to (left empty: the customer's own address)" error={action.at("deliveryAddress")}>
-                {(props) => (
-                  <input {...props} value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} className={`${INPUT} w-full`} />
-                )}
-              </Field>
+              <AddressInput label="Deliver to (left empty: the customer's own address)" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
             </div>
             <Field label="Our note to the customer (printed on the quotation)" error={action.at("note")}>
               {(props) => (

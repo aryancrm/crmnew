@@ -583,13 +583,15 @@ export async function listCustomers(
   };
 }
 
-export async function customerDetail(db: Database, me: Me, id: number): Promise<CustomerDetail> {
+/** One customer, as its page shows it. A switched-off one is read only when `reading` (its page,
+ *  timeline, files, prices: 15 Dec); everything that acts on a customer refuses it as before. */
+export async function customerDetail(db: Database, me: Me, id: number, reading = false): Promise<CustomerDetail> {
   const today = todayManila();
   const [found, doctors, areas, papers] = await Promise.all([
     rows<Omit<CustomerDetail["customer"], "hq" | "letter" | "barangay"> & { licenceExpires: string | null; leadArea: boolean; letterAgency: string | null }>(
       db,
       sql`${team(me)}
-          select c.id::int as id, c.code, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
+          select c.id::int as id, c.code, c.active, c.kind, c.name, c.phone, c.email, c.address, c.city, ${leadArea} as "leadArea",
             c.town_code as "townCode", c.barangay_code as "barangayCode", c.map_seat_id is not null as "byMap",
             c.specialty, c.works_at::int as "worksAtId", h.name as "worksAt",
             c.licence_no as "licenceNo", ${day("c.licence_expires")} as "licenceExpires", c.tin, c.note,
@@ -622,7 +624,7 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
           left join customer h on h.id = c.works_at
           left join person r on r.id = c.reviewed_by
           join person p on p.id = c.added_by
-          where c.id = ${id} and c.active and ${seen(me)}`,
+          where c.id = ${id} and c.merged_into is null and ${reading ? sql`true` : sql`c.active`} and ${seen(me)}`,
     ),
     rows<CustomerDetail["doctors"][number]>(
       db,
@@ -640,7 +642,18 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
     ),
   ]);
   const [row] = found;
-  if (!row) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+  if (!row) {
+    // Merged into another by Clean-up (15 Dec): the screen goes to the one kept (its id rides in
+    // the answer's field). A switched-off one is read above, to read only.
+    const [off] = await rows<{ name: string; keptId: number | null; kept: string | null }>(
+      db,
+      sql`${team(me)} select c.name, k.id::int as "keptId", k.name as kept
+        from customer c join customer k on k.id = c.merged_into
+        where c.id = ${id} and ${seen(me)}`,
+    );
+    if (off?.keptId) throw new Refusal(404, "merged", `${off.name} was merged into ${off.kept}.`, String(off.keptId));
+    throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+  }
   const { leadArea: lead, letterAgency, ...customer } = row;
   const standing = await standingOf(db, id, customer.kind);
   const expires = customer.licenceExpires;

@@ -10,6 +10,7 @@ import { AmountField, asTyped, centavos, todayManila } from "../finance/parts";
 import { PAPER_ACCEPT, uploadPaper } from "../photo";
 import { Button, count, Dialog, Field, INPUT, inPacks, peso, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
+import { AddressInput } from "../places/address-input";
 
 /** Why a courier's parcel has no tracking number yet (the hub's "Not ready yet"). */
 export const TRACKING_WAITS = [
@@ -570,7 +571,7 @@ export function ShipDialog({
               cold={detail.data.items.some((item) => item.cold)}
               hideAddress
             />
-            <Field
+            <AddressInput
               label={
                 startAddress.data?.from === "last_order"
                   ? "Delivery address (from their last order: check it)"
@@ -578,19 +579,10 @@ export function ShipDialog({
                     ? "Delivery address (from their file: check it)"
                     : "Delivery address"
               }
+              value={typedAddress}
+              onChange={setAddress}
               error={work.at("address")}
-            >
-              {(field) => (
-                <textarea
-                  {...field}
-                  rows={2}
-                  className={INPUT}
-                  value={typedAddress}
-                  onChange={(event) => setAddress(event.target.value)}
-                  placeholder="House no., street, barangay, city"
-                />
-              )}
-            </Field>
+            />
             {/* A courier and our rider need the address they take the parcel to (29 Nov); the server
                 refuses it too. */}
             {withoutAddress && (

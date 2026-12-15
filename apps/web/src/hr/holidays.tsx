@@ -14,7 +14,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useTowns } from "../mr/towns";
 import { FIELD } from "../org/dialogs";
-import { Button, CARD, Dialog, PageHead, PageState, Pill, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, PageHead, PageState, Pill, Problem, useAction, Label } from "../ui";
 import { type WorkTown, WorkTownPicker } from "./work-town";
 
 const dayWords = (day: string) =>
@@ -26,17 +26,6 @@ const dayWords = (day: string) =>
   });
 const monthWords = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
-}
 
 const where = (one: HolidayRow) =>
   one.scope === "national" ? "Nationwide" : one.town ? `${one.town}, ${one.province}` : `All of ${one.province}`;

@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { PlacePicker, type PickedPlace } from "../places/place-picker";
+import { AddressInput } from "../places/address-input";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
@@ -518,17 +519,7 @@ export function CustomerDialog(props: {
           Deliver to this address
         </label>
         {!sameDelivery && (
-          <Field label="Deliver to" error={action.at("deliveryAddress")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                placeholder="Where the medicine goes: house, street, building, town"
-                value={deliveryAddress}
-                onChange={(event) => setDeliveryAddress(event.target.value)}
-              />
-            )}
-          </Field>
+          <AddressInput label="Deliver to" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
         )}
         {contactAsked && (
           <div className="grid gap-3 sm:grid-cols-3">
