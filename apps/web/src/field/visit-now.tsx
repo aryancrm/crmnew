@@ -10,7 +10,7 @@
 import type { CloseCallInput, Meeting, Objective, Reaction, VisitPage } from "@2mg/api/mr";
 import { MEETING_WORDS, OBJECTIVE_WORDS, OBJECTIVES } from "@2mg/api/mr";
 import { useQueryClient } from "@tanstack/react-query";
-import { Calendar, Camera, Check, ChevronLeft, CloudUpload, FileText, Plus, ShoppingCart, Upload, X } from "lucide-react";
+import { Calendar, Camera, Check, CheckCircle2, ChevronLeft, CloudUpload, FileText, Loader2, Plus, RotateCw, ShoppingCart, TriangleAlert, Upload, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -95,14 +95,31 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
       await api(`/api/mr/visits/${v.id}/check-in`, { body: { place } });
       await refresh();
     });
-  const addFile = (file: File | undefined) => {
-    if (!file) return;
+  // Each photo or file shows how it is going (15 Dec): sending (with its own spinner), then sent (a green
+  // tick, from the visit itself), or not sent with "Try again". Several can go at once.
+  const [sending, setSending] = useState<{ key: number; file: File; failed: string | null }[]>([]);
+  const [justSent, setJustSent] = useState<number[]>([]);
+  const send = async (key: number, file: File) => {
+    setSending((all) => all.map((one) => (one.key === key ? { ...one, failed: null } : one)));
     const body = new FormData();
     body.set("file", file);
-    void action.run(async () => {
+    try {
+      const before = new Set(v.files.map((one) => one.id));
       await api(`/api/mr/visits/${v.id}/files`, { body });
-      await queries.invalidateQueries({ queryKey: ["mr", "visit", v.id] });
-    });
+      const fresh = await queries.fetchQuery({ queryKey: ["mr", "visit", v.id], queryFn: () => api<VisitPage>(`/api/mr/visits/${v.id}`), staleTime: 0 });
+      const added = fresh?.visit.files.filter((one) => !before.has(one.id)).map((one) => one.id) ?? [];
+      setJustSent((all) => [...all, ...added]);
+      setSending((all) => all.filter((one) => one.key !== key));
+    } catch (error) {
+      const said = error instanceof Error && error.message ? error.message : "It didn't go through.";
+      setSending((all) => all.map((one) => (one.key === key ? { ...one, failed: said } : one)));
+    }
+  };
+  const addFile = (file: File | undefined) => {
+    if (!file) return;
+    const key = Date.now() + Math.random();
+    setSending((all) => [...all, { key, file, failed: null }]);
+    void send(key, file);
   };
   const takeOrder = () =>
     action.run(async () => {
@@ -271,13 +288,57 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
 
   const filesCard = (
     <section className="flex flex-col gap-2">
-      {v.files.length > 0 && (
-        <div className={`${CARD} flex flex-wrap gap-2`}>
-          {v.files.map((one) => (
-            <a key={one.id} href={`/api/mr/visits/${v.id}/files/${one.id}`} target="_blank" rel="noreferrer" className="flex h-9 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-[12.5px] font-medium text-slate-700 hover:bg-slate-200">
-              <FileText size={14} /> {one.name}
-            </a>
-          ))}
+      {(v.files.length > 0 || sending.length > 0) && (
+        <div className={`${CARD} flex flex-col gap-2`}>
+          <div className="flex items-center justify-between text-[13px]">
+            <span className="font-semibold text-slate-900">Photos and files</span>
+            <span className="text-slate-500">
+              {sending.some((one) => !one.failed) ? "Sending…" : `${v.files.length} of 6 · saved to this visit`}
+            </span>
+          </div>
+          <ul className="flex flex-col gap-1.5">
+            {v.files.map((one) => (
+              <li key={one.id}>
+                <a
+                  href={`/api/mr/visits/${v.id}/files/${one.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] hover:bg-slate-50 ${justSent.includes(one.id) ? "tag-in" : ""}`}
+                >
+                  {one.mime.startsWith("image/") ? (
+                    <img src={`/api/mr/visits/${v.id}/files/${one.id}`} alt="" className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" />
+                  ) : (
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500"><FileText size={18} /></span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate font-medium text-slate-800">{one.name}</span>
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 size={15} /> Uploaded
+                  </span>
+                </a>
+              </li>
+            ))}
+            {sending.map((one) => (
+              <li key={one.key} className={`flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] ${one.failed ? "bg-red-50" : ""}`}>
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500">
+                  {one.failed ? <TriangleAlert size={18} className="text-red-600" /> : <Loader2 size={18} className="animate-spin motion-reduce:animate-none" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-slate-800">{one.file.name}</span>
+                  <span className={`block text-xs ${one.failed ? "text-red-700" : "text-slate-500"}`}>{one.failed ?? "Uploading…"}</span>
+                </span>
+                {one.failed && (
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button type="button" className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-sky-700 hover:bg-white" onClick={() => void send(one.key, one.file)}>
+                      <RotateCw size={14} /> Try again
+                    </button>
+                    <button type="button" aria-label={`Drop ${one.file.name}`} className="grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-white" onClick={() => setSending((all) => all.filter((x) => x.key !== one.key))}>
+                      <X size={14} />
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {noting && (
@@ -292,8 +353,8 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
         />
       )}
       <div className="grid grid-cols-3 gap-1.5">
-        <Extra onClick={() => camera.current?.click()} disabled={!here || v.files.length >= 6}><Camera size={16} /> Take photo</Extra>
-        <Extra onClick={() => upload.current?.click()} disabled={!here || v.files.length >= 6}><Upload size={16} /> Upload</Extra>
+        <Extra onClick={() => camera.current?.click()} disabled={!here || v.files.length + sending.length >= 6}><Camera size={16} /> Take photo</Extra>
+        <Extra onClick={() => upload.current?.click()} disabled={!here || v.files.length + sending.length >= 6}><Upload size={16} /> Upload</Extra>
         <Extra onClick={() => setNoting(true)} disabled={noting}><FileText size={16} /> Note</Extra>
       </div>
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => { addFile(event.target.files?.[0]); event.target.value = ""; }} />
