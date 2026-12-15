@@ -17,6 +17,7 @@ import { PROFILE, Section } from "./profile-parts";
 import { ProfileSecurity } from "./profile-security";
 import { APP_HOME } from "../menus";
 import { PhoneInput } from "../phone-input";
+import { AddressInput } from "../places/address-input";
 
 const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 
@@ -304,7 +305,7 @@ function Contact({ saved }: { saved: ProfileContact }) {
           <PhoneField label="Mobile number" {...field("mobile")} />
           <Input label="Personal email" type="email" autoComplete="email" maxLength={200} {...field("personalEmail")} />
           <div className="min-w-0 sm:col-span-2">
-            <Input label="Home address" autoComplete="street-address" maxLength={400} {...field("address")} />
+            <AddressInput label="Home address" value={form.address ?? ""} onChange={(address) => setForm((now) => ({ ...now, address: address || null }))} />
           </div>
         </div>
         <div role="group" aria-labelledby={emergency} className="flex flex-col gap-3 border-t border-slate-100 pt-4">

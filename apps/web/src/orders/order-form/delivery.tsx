@@ -8,6 +8,7 @@ import type { OrderForm } from "./state";
 import { TermPreview } from "./terms";
 import { REFERRAL_SOURCE } from "@2mg/api/divisions";
 import { CalendarClock, Stethoscope, Truck } from "lucide-react";
+import { AddressInput } from "../../places/address-input";
 
 /** Create order, delivery, the receiver and payment. */
 export function DeliverySection({ f }: { f: OrderForm }) {
@@ -19,19 +20,14 @@ export function DeliverySection({ f }: { f: OrderForm }) {
           {(!handsToPap || fulfilment === "deliver") && (
           <>
           <SubHead icon={Truck}>Delivery</SubHead>
-          <label className="flex flex-col gap-1 sm:col-span-2">
+          <div className="flex flex-col gap-1 sm:col-span-2">
             <Label text="Delivery address" needed={asked("deliveryAddress")} />
-            <textarea
-              rows={2}
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              className={`${FIELD} h-auto py-2`}
-              placeholder="Filled from the customer: change it if it goes elsewhere"
-            />
+            {/* Filled from the customer; "Change" asks it with our place library. */}
+            <AddressInput label="" value={address} onChange={setAddress} />
             {townOnlyAddress && (
               <span className="text-[12px] text-amber-800">Only the town: add the house number, street and barangay, so the courier finds them.</span>
             )}
-          </label>
+          </div>
           {shown("receiver") && (
           <label className="flex flex-col gap-1">
             <Label text="Receiver name" needed={asked("receiver")} />

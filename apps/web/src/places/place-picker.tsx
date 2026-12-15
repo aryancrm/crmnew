@@ -6,9 +6,10 @@
 
 import type { PlaceFound } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { MapPin } from "lucide-react";
+import { useState } from "react";
 import { api } from "../api";
+import { ComboPick, type PickRow, PickNote } from "../combo-pick";
 import { Field, INPUT } from "../ui";
 
 export type PickedPlace = { town: string | null; barangay: string | null };
@@ -39,6 +40,16 @@ export function useTownWords(code: string | null): string | null {
   return province && province.code !== town.code ? `${town.name} · ${province.name}` : town.name;
 }
 
+/** A town's barangays (one small file a town, kept once read). */
+export function useBarangays(town: string | null) {
+  return useQuery({
+    queryKey: ["geo", "barangays", town],
+    queryFn: () => fetchJson<Barangay[]>(`/maps/geo/barangays/${town}.json`),
+    enabled: Boolean(town),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 export function PlacePicker({
   value,
   onChange,
@@ -56,13 +67,13 @@ export function PlacePicker({
   label?: string;
 }) {
   const [typed, setTyped] = useState("");
-  const [open, setOpen] = useState(false);
   const words = useTownWords(value.town);
   const search = useQuery({
     queryKey: ["places", "search", typed.trim().toLowerCase()],
     queryFn: () => api<{ rows: PlaceFound[] }>(`/api/places/search?q=${encodeURIComponent(typed.trim())}`),
-    enabled: !value.town && typed.trim().length >= 2,
+    enabled: typed.trim().length >= 2,
     staleTime: 60_000,
+    placeholderData: (previous) => previous,
   });
   const reading = useQuery({
     queryKey: ["places", "read", typedBefore ?? ""],
@@ -70,108 +81,48 @@ export function PlacePicker({
     enabled: !value.town && Boolean(typedBefore?.trim()),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const barangays = useQuery({
-    queryKey: ["geo", "barangays", value.town],
-    queryFn: () => fetchJson<Barangay[]>(`/maps/geo/barangays/${value.town}.json`),
-    enabled: Boolean(value.town),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-  useEffect(() => {
-    if (value.town) setTyped("");
-  }, [value.town]);
-  const pick = (one: PlaceFound) => {
-    onChange({ town: one.code, barangay: null });
-    setOpen(false);
-  };
+  const barangays = useBarangays(value.town);
+  const found = typed.trim().length >= 2 ? (search.data?.rows ?? []) : [];
+  const rows: PickRow[] = found.map((one) => ({ key: one.code, label: `${one.name}, ${one.within}`, title: one.name, sub: one.within }));
+  const pick = (one: PlaceFound) => onChange({ town: one.code, barangay: null });
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label={label} error={townError}>
-        {(field) =>
-          value.town ? (
-            <div className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px]">
-              <MapPin className="size-3.5 shrink-0 text-sky-700" aria-hidden="true" />
-              <span id={field.id} className="min-w-0 flex-1 truncate font-semibold text-slate-900">
-                {words ?? "…"}
-              </span>
-              <button
-                type="button"
-                aria-label="Change the city or town"
-                onClick={() => onChange({ town: null, barangay: null })}
-                className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          ) : (
-            <div className="relative">
-              <input
-                {...field}
-                className={INPUT}
-                value={typed}
-                // The browser's own saved addresses must not cover our list (12 Dec, the developer:
-                // Brave showed "Lasam, Cagayan" over it): a search box that is our own list, named so
-                // no browser or password keeper reads it as an address field.
-                type="search"
-                name="place-search"
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={open && typed.trim().length >= 2}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                data-1p-ignore="true"
-                data-lpignore="true"
-                data-form-type="other"
-                placeholder="Type the city or town, then pick it"
-                onChange={(event) => {
-                  setTyped(event.target.value);
-                  setOpen(true);
-                }}
-                onFocus={() => setOpen(true)}
-                onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-              />
-              {open && typed.trim().length >= 2 && (
-                <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
-                  {(search.data?.rows ?? []).length === 0 ? (
-                    <li className="px-3 py-2 text-[12.5px] text-slate-500">{search.isLoading ? "Looking…" : "No city or town by that name."}</li>
-                  ) : (
-                    search.data?.rows.map((one) => (
-                      <li key={one.code}>
-                        <button
-                          type="button"
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => pick(one)}
-                          className="flex w-full items-start gap-2 px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                        >
-                          <MapPin className="mt-0.5 size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                          <span className="min-w-0">
-                            <b className="font-semibold text-slate-900">{one.name}</b>
-                            <span className="block truncate text-[11.5px] text-slate-500">{one.within}</span>
-                          </span>
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              )}
-              {typedBefore?.trim() && (
-                <p className="mt-1 text-[11.5px] text-slate-500">
-                  Typed before: “{typedBefore}”
-                  {reading.data?.place && (
-                    <>
-                      {" "}
-                      · is it <b className="font-semibold text-slate-700">{reading.data.place.name}</b>, {reading.data.place.within}?{" "}
-                      <button type="button" onClick={() => reading.data?.place && pick(reading.data.place)} className="font-semibold text-sky-700 hover:underline">
-                        Yes, this one
-                      </button>
-                    </>
-                  )}
-                </p>
-              )}
-            </div>
-          )
-        }
-      </Field>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-xs font-semibold text-slate-600">{label}</span>
+        <ComboPick
+          many={false}
+          rows={rows}
+          query={typed}
+          onQuery={setTyped}
+          picked={value.town ? [{ key: value.town, label: words ?? "…" }] : []}
+          onToggle={(row) => (row.key === value.town ? onChange({ town: null, barangay: null }) : onChange({ town: row.key, barangay: null }))}
+          label={label}
+          placeholder={value.town ? "Change the city or town" : "Type the city or town, then pick it"}
+          tagIcon={<MapPin className="size-3.5 shrink-0" aria-hidden="true" />}
+          footer={
+            typed.trim().length >= 2 && found.length === 0 ? (
+              <PickNote>{search.isFetching ? "Looking…" : "No city or town by that name."}</PickNote>
+            ) : typed.trim().length > 0 && typed.trim().length < 2 ? (
+              <PickNote>Type two letters to search.</PickNote>
+            ) : null
+          }
+        />
+        {!value.town && typedBefore?.trim() && (
+          <p className="text-[11.5px] text-slate-500">
+            Typed before: “{typedBefore}”
+            {reading.data?.place && (
+              <>
+                {" "}
+                · is it <b className="font-semibold text-slate-700">{reading.data.place.name}</b>, {reading.data.place.within}?{" "}
+                <button type="button" onClick={() => reading.data?.place && pick(reading.data.place)} className="font-semibold text-sky-700 hover:underline">
+                  Yes, this one
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {townError && <span className="text-[13px] text-bad">{townError}</span>}
+      </div>
       <Field label="Barangay" error={barangayError}>
         {(field) => (
           <select

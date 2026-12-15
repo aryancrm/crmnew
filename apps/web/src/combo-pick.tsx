@@ -73,6 +73,15 @@ export function ComboPick({
           aria-autocomplete="list"
           aria-label={label}
           placeholder={placeholder}
+          // Our own list, never the browser's saved addresses or a password keeper's (12 Dec: Brave
+          // showed "Lasam, Cagayan" over the town list).
+          name="pick-search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-form-type="other"
           value={query}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
