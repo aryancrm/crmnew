@@ -7,16 +7,19 @@ import type { Runner } from "../inventory/service";
 import type { LeaveDay, WorkSchedule } from "../types";
 import { isWorkDay } from "./work-time";
 
+/** The names a query gives person_leave, from this fixed list only: the name goes into the SQL as
+ *  text (a table's name can't be a parameter), so it is never built from a value. */
+const LEAVE_ALIASES = { l: sql.raw("l"), person_leave: sql.raw("person_leave") } as const;
+type LeaveAlias = keyof typeof LEAVE_ALIASES;
+
 /** A leave's days as JSON, for a select over person_leave as `alias`. */
-export const leaveDatesSql = (alias: string) =>
-  sql.raw(
-    `coalesce((select json_agg(json_build_object('day', to_char(ld.day, 'YYYY-MM-DD'), 'half', ld.half, 'unpaid', ld.unpaid)
-      order by ld.day) from person_leave_day ld where ld.leave_id = ${alias}.id), '[]'::json)`,
-  );
+export const leaveDatesSql = (alias: LeaveAlias) =>
+  sql`coalesce((select json_agg(json_build_object('day', to_char(ld.day, 'YYYY-MM-DD'), 'half', ld.half, 'unpaid', ld.unpaid)
+      order by ld.day) from person_leave_day ld where ld.leave_id = ${LEAVE_ALIASES[alias]}.id), '[]'::json)`;
 
 /** Whether a leave (person_leave as `alias`) takes this day (a date in SQL). */
-export const leaveOnSql = (alias: string, day: SQL) =>
-  sql`exists (select 1 from person_leave_day ld where ld.leave_id = ${sql.raw(alias)}.id and ld.day = ${day})`;
+export const leaveOnSql = (alias: LeaveAlias, day: SQL) =>
+  sql`exists (select 1 from person_leave_day ld where ld.leave_id = ${LEAVE_ALIASES[alias]}.id and ld.day = ${day})`;
 
 const addDay = (day: string) => {
   const at = new Date(`${day}T00:00:00Z`);
