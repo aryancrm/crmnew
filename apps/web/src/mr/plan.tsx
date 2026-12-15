@@ -10,8 +10,8 @@ import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatu
 import type { RxDay } from "@2mg/api/types";
 import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Plus, Send, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Notice } from "../notice";
@@ -492,6 +492,25 @@ export function AddVisitsDialog({
   const [cities, setCities] = useState<string[]>(dayCities ?? []);
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<number[]>(preset ?? []);
+  // The picker is one search box with its list dropping under it (15 Dec): open at first, so the rep sees
+  // whom they can pick; the names picked stay as tags under the box even when the search changes.
+  const [open, setOpen] = useState(true);
+  const [active, setActive] = useState(0);
+  const [pickedNames, setPickedNames] = useState<Record<number, string>>({});
+  const pickerBox = useRef<HTMLDivElement>(null);
+  // A tap anywhere outside the box and its list closes the list (a tap on a name keeps it open, to pick more).
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!pickerBox.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const toggle = (one: { id: number; name: string }) => {
+    setPicked((all) => (all.includes(one.id) ? all.filter((id) => id !== one.id) : [...all, one.id]));
+    setPickedNames((names) => ({ ...names, [one.id]: one.name }));
+  };
   const [why, setWhy] = useState("");
   // The new doctor's short form in place of the list, started with what was typed (null: the list).
   const [newDoctor, setNewDoctor] = useState<string | null>(null);
@@ -575,6 +594,7 @@ export function AddVisitsDialog({
               onAdded={(doctor) => {
                 // Ticked at once, and shown in the list (any town, his name searched).
                 setPicked((all) => (all.includes(doctor.id) ? all : [...all, doctor.id]));
+                setPickedNames((names) => ({ ...names, [doctor.id]: doctor.name }));
                 setKind("doctor");
                 setCities([]);
                 setQ(doctor.name);
@@ -601,37 +621,104 @@ export function AddVisitsDialog({
                 </select>
               )}
             </div>
-            <input className={FIELD} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search by name, code or PRC" aria-label="Search by name, code or PRC" />
-            <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-              {pickRows.slice(0, PICK_PAGE).map((one) => {
-                const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
-                return (
-                  <li key={one.id}>
-                    <label className="flex items-center gap-3 px-3 py-2.5 text-sm has-[:checked]:bg-sky-50">
-                      <input type="checkbox" className="size-4 shrink-0" checked={picked.includes(one.id)} onChange={(event) => setPicked((all) => (event.target.checked ? [...all, one.id] : all.filter((id) => id !== one.id)))} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{one.name}</span>
-                        <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-              {pickRows.length > PICK_PAGE && (
-                <li className="px-3 py-2 text-xs text-slate-500">Showing the first {PICK_PAGE}. Type a name to find the rest.</li>
+            <div
+              ref={pickerBox}
+              className="flex flex-col gap-1"
+            >
+              <input
+                className={FIELD}
+                role="combobox"
+                aria-expanded={open}
+                aria-controls="visit-pick-list"
+                aria-autocomplete="list"
+                value={q}
+                onFocus={() => setOpen(true)}
+                onClick={() => setOpen(true)}
+                onChange={(event) => {
+                  setQ(event.target.value);
+                  setActive(0);
+                  setOpen(true);
+                }}
+                onKeyDown={(event) => {
+                  const shown = pickRows.slice(0, PICK_PAGE);
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setOpen(true);
+                    setActive((at) => Math.min(at + 1, shown.length - 1));
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setActive((at) => Math.max(at - 1, 0));
+                  } else if (event.key === "Enter" && open && shown[active]) {
+                    event.preventDefault();
+                    toggle(shown[active]);
+                  } else if (event.key === "Escape" && open) {
+                    event.stopPropagation();
+                    setOpen(false);
+                  }
+                }}
+                placeholder="Search by name, code or PRC"
+                aria-label="Search by name, code or PRC"
+              />
+              {open && (
+                <ul
+                  id="visit-pick-list"
+                  role="listbox"
+                  aria-multiselectable="true"
+                  className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg"
+                >
+                  {pickRows.slice(0, PICK_PAGE).map((one, at) => {
+                    const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
+                    const on = picked.includes(one.id);
+                    return (
+                      <li
+                        key={one.id}
+                        role="option"
+                        aria-selected={on}
+                        tabIndex={-1}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setActive(at)}
+                        onClick={() => toggle(one)}
+                        className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm ${at === active ? "bg-slate-50" : ""} ${on ? "bg-sky-50" : ""}`}
+                      >
+                        <span className={`grid size-5 shrink-0 place-items-center rounded-md border ${on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white"}`}>
+                          {on && <Check className="size-3.5" strokeWidth={3} />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{one.name}</span>
+                          <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                  {pickRows.length > PICK_PAGE && (
+                    <li className="px-3 py-2 text-xs text-slate-500">Showing the first {PICK_PAGE}. Type a name to find the rest.</li>
+                  )}
+                  {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
+                  {list.data?.length === 0 && !list.isPlaceholderData && (
+                    <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
+                  )}
+                  {/* A name typed with some found: the doctor meant may still be a new one. */}
+                  {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
+                    <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
+                      <span>Not on the list?</span>
+                      <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
+                    </li>
+                  )}
+                </ul>
               )}
-              {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
-              {list.data?.length === 0 && !list.isPlaceholderData && (
-                <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
-              )}
-              {/* A name typed with some found: the doctor meant may still be a new one. */}
-              {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
-                <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
-                  <span>Not on the list?</span>
-                  <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
-                </li>
-              )}
-            </ul>
+            </div>
+            {picked.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Picked">
+                {picked.map((id) => (
+                  <span key={id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-900 ring-1 ring-sky-200">
+                    <span className="truncate">{pickedNames[id] ?? pickRows.find((one) => one.id === id)?.name ?? "Picked"}</span>
+                    <button type="button" aria-label={`Remove ${pickedNames[id] ?? ""}`.trim()} className="grid size-6 place-items-center rounded-full text-sky-700 hover:bg-sky-100" onClick={() => setPicked((all) => all.filter((one) => one !== id))}>
+                      <X className="size-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <Problem message={action.at("customerIds")} />
           </Ask>
         )}
