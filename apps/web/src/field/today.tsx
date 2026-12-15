@@ -1,0 +1,583 @@
+// Field's Today (15 Dec 2026, the field rep's day rebuilt from the approved mock, Desktop/field-mock):
+// one job on screen at a time, as a driver's app. Before the day: the route in order on the map, why
+// each stop is there, and one Start my day. While working: a dark bar with the time worked and the
+// progress, the next stop only (what to know, Directions, I'm here), then the rest of the route.
+// I'm here starts the day too when it isn't started, checks in and opens the visit. A stop that
+// can't happen gets a reason (or another day) here, so no stop is left open. End my day opens the
+// day report. Everything comes from /api/mr/home; nothing new is stored.
+
+import type { MrHome, VisitCard } from "@2mg/api/mr";
+import { MISS_WORDS, type MissReason } from "@2mg/api/mr";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Navigation, Plus, X } from "lucide-react";
+import maplibregl, { type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { api } from "../api";
+import { PageState, Problem, useAction } from "../ui";
+import { StartWorkingDialog } from "../mr/home";
+import { clockOf, directions, minutesWords, shiftDay, useMrMe, whereAmI } from "../mr/parts";
+import { AddVisitsDialog } from "../mr/plan";
+import { lngLat } from "./people-map";
+
+const TICK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
+const BASEMAP = "https://tiles.openfreemap.org/styles/liberty";
+const PHILIPPINES: [number, number, number, number] = [116.9, 4.5, 126.7, 21.2];
+
+type StopState = "done" | "skip" | "now" | "next" | "todo";
+
+/** How a stop of the route stands, for its pin and its row. */
+function stopState(visit: VisitCard, nextId: number | null): StopState {
+  if (visit.status === "done") return "done";
+  if (visit.status === "skipped" || visit.status === "missed") return "skip";
+  if (visit.checkedInAt) return "now";
+  return visit.id === nextId ? "next" : "todo";
+}
+
+/** The day's route: the visits in their order, the open one first among those still to go. */
+const routeOf = (data: MrHome) => [...data.visits].sort((a, b) => a.id - b.id);
+
+export function TodayPage() {
+  const mr = useMrMe();
+  if (!mr.data) return <PageState query={mr} what="your day" />;
+  if (!mr.data.access) return <Navigate to="/home" replace />;
+  if (mr.data.access === "viewer") return <Navigate to="/field/team" replace />;
+  return <Today />;
+}
+
+function Today() {
+  const query = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home") });
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const action = useAction();
+  const [starting, setStarting] = useState(false);
+  const [skipping, setSkipping] = useState<VisitCard | null>(null);
+  const [adding, setAdding] = useState(false);
+  // "Visit" pressed on a customer elsewhere (/field?call=<customer>): the visit if it is on today's
+  // route, else the picker with them ticked (kept from My day, 29 Nov).
+  const [params, setParams] = useSearchParams();
+  const callFor = Number(params.get("call")) || null;
+  const data = query.data;
+  const already = callFor && data ? data.visits.find((one) => one.client.id === callFor) : undefined;
+  useEffect(() => {
+    if (already) navigate(`/visits/${already.id}`, { replace: true });
+  }, [already, navigate]);
+  if (!data) return <PageState query={query} what="your day" />;
+
+  const day = data.day;
+  const closed = Boolean(day?.endedAt);
+  const route = routeOf(data);
+  const at = route.find((one) => one.status === "planned" && one.checkedInAt) ?? null;
+  const next = at ?? data.next ?? route.find((one) => one.status === "planned") ?? null;
+  const total = route.length;
+  const done = data.counts.done;
+  const settled = route.filter((one) => one.status !== "planned").length;
+  const picking = data.can.work && (adding || (Boolean(callFor) && !already && !at));
+  const stopAdding = () => {
+    setAdding(false);
+    if (callFor) {
+      const kept = new URLSearchParams(params);
+      kept.delete("call");
+      setParams(kept, { replace: true });
+    }
+  };
+  const refresh = () => queries.invalidateQueries({ queryKey: ["mr"] });
+
+  /** Start my day with the tour plan's work and towns; asked only when the plan names none. */
+  const startDay = async (): Promise<boolean> => {
+    if (day) return true;
+    if (!data.plannedWork || data.plannedCities.length === 0) {
+      setStarting(true);
+      return false;
+    }
+    const { place, accuracy } = await whereAmI();
+    await api("/api/mr/day/start", {
+      body: { workType: data.plannedWork, workNote: null, cities: data.plannedCities, workingWith: [], place, accuracy },
+    });
+    return true;
+  };
+  const begin = () =>
+    action.run(async () => {
+      if (await startDay()) await refresh();
+    });
+  /** I'm here: the day started if it wasn't, the check-in, then the visit. */
+  const arrive = (visit: VisitCard) =>
+    action.run(async () => {
+      if (visit.checkedInAt) {
+        navigate(`/visits/${visit.id}`);
+        return;
+      }
+      if (!(await startDay())) return;
+      const { place } = await whereAmI();
+      await api(`/api/mr/visits/${visit.id}/check-in`, { body: { place } });
+      await refresh();
+      navigate(`/visits/${visit.id}`);
+    });
+
+  const workedMinutes = day ? Math.max(0, Math.round((Date.now() - new Date(day.startedAt).getTime()) / 60000) - day.breakMinutes) : 0;
+  const dateWords = new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const towns = day?.cities.length ? day.cities : data.plannedCities;
+
+  return (
+    <div className="mx-auto -mt-2 flex max-w-6xl flex-col gap-0 pb-10 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-5">
+      {/* The map, with the day's state over it. */}
+      <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl lg:order-2 lg:h-[calc(100vh-140px)] lg:sticky lg:top-4">
+        {day && !closed && (
+          <div className="absolute inset-x-0 top-0 z-10 bg-[#0d2230] px-4 pt-3 pb-3 text-white">
+            <div className="flex items-center justify-between text-sm font-semibold">
+              <span className="flex items-center gap-2">
+                <span className="size-2 rounded-full bg-emerald-400 ring-4 ring-emerald-400/25" />
+                {day.onBreak ? "On a break" : `Working · ${minutesWords(workedMinutes)}`}
+              </span>
+              <span className="text-[13px] font-medium text-slate-300">{done} of {total} done</span>
+            </div>
+            <Progress route={route} nextId={next?.id ?? null} />
+          </div>
+        )}
+        <RouteMap route={route} nextId={next?.id ?? null} topPad={day && !closed ? 70 : 0} className="h-[38vh] min-h-[260px] lg:h-full" />
+      </div>
+
+      <div className="relative z-10 -mt-5 flex flex-col gap-4 rounded-t-3xl bg-white px-4 pt-3 shadow-[0_-8px_30px_rgba(13,34,48,0.12)] sm:mt-4 sm:rounded-2xl sm:px-5 sm:pt-5 sm:shadow-sm sm:ring-1 sm:ring-slate-200 lg:order-1 lg:mt-0">
+        <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-300 sm:hidden" />
+        {!day ? (
+          <BeforeTheDay
+            dateWords={dateWords}
+            towns={towns}
+            route={route}
+            canWork={data.can.work}
+            busy={action.busy}
+            onStart={begin}
+          />
+        ) : closed ? (
+          <DayEnded route={route} done={done} onReport={() => navigate("/field/day-report")} />
+        ) : next ? (
+          <NextStop
+            visit={next}
+            index={route.findIndex((one) => one.id === next.id) + 1}
+            total={total}
+            busy={action.busy}
+            onArrive={() => arrive(next)}
+            onSkip={() => setSkipping(next)}
+          />
+        ) : (
+          <div className="py-4">
+            <div className="text-[19px] font-semibold tracking-tight text-slate-900">Route done</div>
+            <p className="mt-1 text-sm text-slate-600">Every stop today has an answer. Add a visit, or end your day.</p>
+          </div>
+        )}
+        <Problem message={action.problem?.message} />
+
+        {route.length > 0 && day && !closed && (
+          <section>
+            <h2 className="text-[13.5px] font-semibold text-slate-900">Your route</h2>
+            <ol className="mt-1 divide-y divide-slate-200">
+              {route.map((visit, at) => (
+                <RouteRow key={visit.id} visit={visit} n={at + 1} state={stopState(visit, next?.id ?? null)} />
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {data.can.work && !closed && (
+          <div className="flex flex-col gap-2 pb-5">
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="flex h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-slate-300 text-sm font-semibold text-sky-700 hover:bg-sky-50"
+            >
+              <Plus size={16} /> Add a stop
+            </button>
+            {day && (
+              <button
+                type="button"
+                onClick={() => navigate("/field/day-report")}
+                className="h-12 rounded-xl border-[1.5px] border-slate-300 bg-white text-[15px] font-semibold text-slate-900 hover:bg-slate-50"
+              >
+                End my day{settled < total ? ` · ${total - settled} still open` : ""}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {starting && (
+        <StartWorkingDialog
+          onClose={() => {
+            setStarting(false);
+            void refresh();
+          }}
+        />
+      )}
+      {skipping && <SkipSheet visit={skipping} today={data.today} onClose={() => setSkipping(null)} />}
+      {picking && (
+        <AddVisitsDialog
+          day={closed ? shiftDay(data.today, 1) : data.today}
+          {...(closed ? { fixedDay: true } : { today: true, thenOpen: true })}
+          {...(callFor ? { preset: [callFor], kind: "doctor" as const, keepPicker: true } : {})}
+          onClose={stopAdding}
+        />
+      )}
+    </div>
+  );
+}
+
+function Progress({ route, nextId }: { route: VisitCard[]; nextId: number | null }) {
+  return (
+    <div className="mt-2.5 flex gap-1" aria-hidden>
+      {route.map((visit) => {
+        const state = stopState(visit, nextId);
+        const tone = state === "done" ? "bg-emerald-400" : state === "skip" ? "bg-slate-400" : state === "now" || state === "next" ? "bg-sky-500" : "bg-white/20";
+        return <i key={visit.id} className={`h-1 flex-1 rounded-full ${tone}`} />;
+      })}
+    </div>
+  );
+}
+
+/** Why a stop is on the route, from what the visit already says. */
+function reasonOf(visit: VisitCard): { text: string; tone: string } | null {
+  const klass = visit.client.category?.trim();
+  if (visit.unplanned) return { text: "Added today", tone: "bg-sky-50 text-sky-800" };
+  if (visit.priority === 1) return { text: "High priority", tone: "bg-amber-50 text-amber-800" };
+  if (klass && /^[A-D]$/i.test(klass)) return { text: `Class ${klass.toUpperCase()}`, tone: "bg-slate-100 text-slate-700" };
+  return null;
+}
+
+const placeOf = (visit: VisitCard) => [visit.client.specialty ?? visit.client.detail, visit.client.city].filter(Boolean).join(" · ");
+
+function BeforeTheDay({
+  dateWords,
+  towns,
+  route,
+  canWork,
+  busy,
+  onStart,
+}: {
+  dateWords: string;
+  towns: string[];
+  route: VisitCard[];
+  canWork: boolean;
+  busy: boolean;
+  onStart: () => void;
+}) {
+  const shown = route.slice(0, 4);
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-baseline justify-between">
+        <h1 className="text-[19px] font-semibold tracking-tight text-slate-900">Today, {dateWords}</h1>
+        <span className="text-[13px] text-slate-500">{route.length === 1 ? "1 stop" : `${route.length} stops`}</span>
+      </div>
+      <p className="text-[13px] text-slate-500">{towns.length ? `${towns.join(", ")}, from your tour plan` : "No towns planned for today yet"}</p>
+      {route.length > 0 ? (
+        <ol className="mt-3 divide-y divide-slate-200 border-y border-slate-200">
+          {shown.map((visit, at) => {
+            const why = reasonOf(visit);
+            return (
+              <li key={visit.id} className="flex items-center gap-3 py-2.5">
+                <Num n={at + 1} state="todo" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14.5px] font-semibold text-slate-900">{visit.client.name}</div>
+                  <div className="truncate text-[12.5px] text-slate-500">{placeOf(visit)}</div>
+                </div>
+                {why && <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11.5px] font-semibold ${why.tone}`}>{why.text}</span>}
+              </li>
+            );
+          })}
+          {route.length > shown.length && <li className="py-2 text-[13px] text-slate-500">+ {route.length - shown.length} more stops</li>}
+        </ol>
+      ) : (
+        <p className="mt-3 rounded-xl bg-slate-50 px-3 py-3 text-[13px] text-slate-600">No visits planned today. Start your day, then add the stops you make.</p>
+      )}
+      {canWork && (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onStart}
+            className="mt-4 h-[54px] rounded-[14px] bg-[#0d2230] text-base font-semibold text-white hover:bg-[#15354a] disabled:opacity-60"
+          >
+            {busy ? "Starting…" : "Start my day"}
+          </button>
+          <p className="mt-2 text-center text-[12.5px] text-slate-500">Your location is kept once, when you start.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NextStop({
+  visit,
+  index,
+  total,
+  busy,
+  onArrive,
+  onSkip,
+}: {
+  visit: VisitCard;
+  index: number;
+  total: number;
+  busy: boolean;
+  onArrive: () => void;
+  onSkip: () => void;
+}) {
+  const here = Boolean(visit.checkedInAt);
+  const c = visit.client;
+  const klass = c.category?.trim();
+  const best = [c.prefDays.join(", "), c.prefTime].filter(Boolean).join(" · ");
+  const facts = [
+    klass && /^[A-D]$/i.test(klass) ? { label: "Class", value: klass.toUpperCase() } : null,
+    best ? { label: "Best time", value: best } : null,
+    { label: "On the map", value: c.pinned ? "Pinned" : "Pinned at I'm here" },
+  ].filter(Boolean) as { label: string; value: string }[];
+  return (
+    <div>
+      <div className="text-[12.5px] font-semibold text-sky-700">
+        {here ? `In the visit since ${clockOf(visit.checkedInAt)}` : `Next · stop ${index} of ${total}`}
+      </div>
+      <div className="mt-0.5 text-[21px] font-semibold tracking-tight text-slate-900">{c.name}</div>
+      <div className="text-[13.5px] text-slate-600">{placeOf(visit) || "—"}</div>
+      <dl className="my-3.5 grid grid-flow-col divide-x divide-slate-200 rounded-xl border border-slate-200">
+        {facts.map((fact) => (
+          <div key={fact.label} className="min-w-0 px-3 py-2">
+            <dt className="text-[11.5px] text-slate-500">{fact.label}</dt>
+            <dd className="truncate text-[13.5px] font-semibold text-slate-900">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="grid grid-cols-[54px_1fr] gap-2.5">
+        <a
+          href={directions(c)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Directions"
+          className="grid h-[54px] place-items-center rounded-[14px] border-[1.5px] border-slate-300 text-slate-900 hover:bg-slate-50"
+        >
+          <Navigation size={19} />
+        </a>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onArrive}
+          className={`flex h-[54px] items-center justify-center gap-2 rounded-[14px] text-base font-semibold text-white disabled:opacity-60 ${here ? "bg-emerald-700 hover:bg-emerald-800" : "bg-sky-600 hover:bg-sky-700"}`}
+        >
+          {busy ? "One moment…" : here ? "Continue the visit" : "I'm here"}
+        </button>
+      </div>
+      {!here && (
+        <button type="button" onClick={onSkip} className="mt-3 w-full text-center text-sm font-medium text-slate-600 hover:text-slate-900">
+          Can't visit today
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Num({ n, state }: { n: number; state: StopState }) {
+  if (state === "done")
+    return (
+      <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-emerald-700 text-white">
+        <Check size={14} strokeWidth={3} />
+      </span>
+    );
+  const tone =
+    state === "skip"
+      ? "border-slate-300 text-slate-400"
+      : state === "now" || state === "next"
+        ? "border-sky-600 bg-sky-600 text-white"
+        : "border-slate-900 text-slate-900";
+  return <span className={`grid size-[26px] shrink-0 place-items-center rounded-full border-2 text-xs font-semibold ${tone}`}>{n}</span>;
+}
+
+function RouteRow({ visit, n, state }: { visit: VisitCard; n: number; state: StopState }) {
+  const sub =
+    state === "done"
+      ? `Done ${clockOf(visit.doneAt)}`
+      : state === "skip"
+        ? visit.skipReason
+          ? MISS_WORDS[visit.skipReason as MissReason] ?? "Didn't happen"
+          : "Didn't happen"
+        : state === "now"
+          ? `In the visit since ${clockOf(visit.checkedInAt)}`
+          : placeOf(visit);
+  const why = state === "todo" || state === "next" ? reasonOf(visit) : null;
+  return (
+    <li>
+      <Link to={`/visits/${visit.id}`} className={`-mx-4 flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:-mx-5 sm:px-5 ${state === "now" ? "bg-sky-50" : ""}`}>
+        <Num n={n} state={state} />
+        <div className="min-w-0 flex-1">
+          <div className={`truncate text-[14.5px] font-semibold ${state === "skip" ? "text-slate-500" : "text-slate-900"}`}>{visit.client.name}</div>
+          <div className="truncate text-[12.5px] text-slate-500">{sub}</div>
+        </div>
+        {why && <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11.5px] font-semibold ${why.tone}`}>{why.text}</span>}
+      </Link>
+    </li>
+  );
+}
+
+function DayEnded({ route, done, onReport }: { route: VisitCard[]; done: number; onReport: () => void }) {
+  return (
+    <div className="pb-5">
+      <div className="text-[13px] text-slate-500">Your day is closed</div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className="text-[40px] leading-none font-semibold tracking-tight text-slate-900">
+          {done} of {route.length}
+        </span>
+        <span className="text-base font-medium text-slate-600">visits done</span>
+      </div>
+      <button type="button" onClick={onReport} className="mt-4 h-12 w-full rounded-xl bg-[#0d2230] text-[15px] font-semibold text-white">
+        See the day report
+      </button>
+    </div>
+  );
+}
+
+/** Why a stop can't happen: one reason, or another day (the stop moves to that day's route). */
+export function SkipSheet({ visit, today, onClose }: { visit: VisitCard; today: string; onClose: () => void }) {
+  const [reason, setReason] = useState<MissReason | null>(null);
+  const [note, setNote] = useState("");
+  const [moveTo, setMoveTo] = useState(shiftDay(today, 1));
+  const action = useAction();
+  const queries = useQueryClient();
+  const reasons: MissReason[] = ["not_available", "busy", "closed", "out_of_town", "rescheduled", "other"];
+  const words: Record<MissReason, string> = {
+    not_available: "Not in the clinic",
+    busy: "Too busy to see me",
+    closed: "Clinic or office closed",
+    out_of_town: "Out of town",
+    rescheduled: "Moved to another day",
+    other: "Other reason",
+  };
+  const save = () =>
+    action.run(async () => {
+      if (!reason) return;
+      if (reason === "rescheduled") await api(`/api/mr/visits/${visit.id}/move`, { body: { day: moveTo, why: "Moved from today's route" } });
+      else await api(`/api/mr/visits/${visit.id}/skip`, { body: { reason, note: note.trim() || null } });
+      await queries.invalidateQueries({ queryKey: ["mr"] });
+      onClose();
+    });
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0d2230]/50 sm:items-center" role="dialog" aria-modal aria-label={`Why you can't visit ${visit.client.name}`}>
+      <div className="w-full max-w-md rounded-t-3xl bg-white px-5 pt-3 pb-6 sm:rounded-2xl">
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden" />
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[19px] font-semibold tracking-tight text-slate-900">Why can't you visit?</h2>
+            <p className="text-[13px] text-slate-500">{visit.client.name}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+            <X size={20} />
+          </button>
+        </div>
+        <div className="mt-2 divide-y divide-slate-200">
+          {reasons.map((one) => (
+            <div key={one}>
+              <label className="flex h-[52px] cursor-pointer items-center gap-3 text-[15px] font-medium text-slate-900">
+                <input type="radio" name="why" className="size-5 accent-slate-900" checked={reason === one} onChange={() => setReason(one)} />
+                {words[one]}
+              </label>
+              {reason === "rescheduled" && one === "rescheduled" && (
+                <input
+                  type="date"
+                  aria-label="Which day"
+                  className="mb-3 ml-8 h-11 w-[calc(100%-2rem)] rounded-xl border-[1.5px] border-slate-900 px-3 text-sm"
+                  min={shiftDay(today, 1)}
+                  value={moveTo}
+                  onChange={(event) => setMoveTo(event.target.value)}
+                />
+              )}
+              {reason === "other" && one === "other" && (
+                <input
+                  aria-label="Why"
+                  placeholder="Say why"
+                  className="mb-3 ml-8 h-11 w-[calc(100%-2rem)] rounded-xl border-[1.5px] border-slate-300 px-3 text-sm"
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        <Problem message={action.problem?.message} />
+        <button
+          type="button"
+          disabled={!reason || action.busy}
+          onClick={save}
+          className="mt-4 h-[54px] w-full rounded-[14px] bg-[#0d2230] text-base font-semibold text-white disabled:opacity-50"
+        >
+          {reason === "rescheduled" ? "Move it" : "Skip this stop"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The day's route on the street map: numbered pins in order, joined by a dashed line. */
+function RouteMap({ route, nextId, topPad, className }: { route: VisitCard[]; nextId: number | null; topPad: number; className: string }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibre | null>(null);
+  const markers = useRef<maplibregl.Marker[]>([]);
+  const ready = useRef(false);
+  const latest = useRef({ route, nextId, topPad });
+  latest.current = { route, nextId, topPad };
+
+  const draw = (map: MapLibre) => {
+    const { route: stops, nextId: next, topPad: top } = latest.current;
+    for (const one of markers.current) one.remove();
+    markers.current = [];
+    const points: [number, number][] = [];
+    stops.forEach((visit, at) => {
+      const where = lngLat(visit.client.pin);
+      if (!where) return;
+      points.push(where);
+      const state = stopState(visit, next);
+      const el = document.createElement("div");
+      const big = state === "now" || state === "next";
+      el.className = [
+        "grid place-items-center rounded-full font-semibold shadow-md",
+        big ? "size-9 border-2 border-white bg-sky-600 text-[14px] text-white ring-[6px] ring-sky-500/25" : "size-7 border-[2.5px] text-[12px]",
+        state === "done" ? "border-emerald-700 bg-emerald-700 text-white" : "",
+        state === "skip" ? "border-slate-400 bg-white text-slate-400" : "",
+        state === "todo" ? "border-slate-900 bg-white text-slate-900" : "",
+      ].join(" ");
+      if (state === "done") el.innerHTML = TICK;
+      else el.textContent = String(at + 1);
+      el.setAttribute("aria-label", `${at + 1}. ${visit.client.name}`);
+      markers.current.push(new maplibregl.Marker({ element: el }).setLngLat(where).addTo(map));
+    });
+    const line = { type: "Feature" as const, properties: {}, geometry: { type: "LineString" as const, coordinates: points } };
+    const source = map.getSource("route") as maplibregl.GeoJSONSource | undefined;
+    if (source) source.setData(line);
+    else {
+      map.addSource("route", { type: "geojson", data: line });
+      map.addLayer({ id: "route-halo", type: "line", source: "route", paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.9 } });
+      map.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": "#0d2230", "line-width": 3, "line-dasharray": [1.5, 1.2] } });
+    }
+    if (points.length === 0) map.fitBounds(PHILIPPINES as LngLatBoundsLike, { padding: 20, duration: 0 });
+    else {
+      const box: LngLatBoundsLike = [
+        [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1]))],
+        [Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1]))],
+      ];
+      map.fitBounds(box, { padding: { top: 50 + top, bottom: 50, left: 50, right: 50 }, maxZoom: 15, duration: 0 });
+    }
+  };
+
+  useEffect(() => {
+    if (!holder.current || mapRef.current) return;
+    const map = new maplibregl.Map({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    map.on("load", () => {
+      ready.current = true;
+      draw(map);
+    });
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      ready.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (mapRef.current && ready.current) draw(mapRef.current);
+  }, [route, nextId, topPad]);
+  return <div ref={holder} className={`w-full ${className}`} aria-label="Map of today's route" />;
+}

@@ -28,6 +28,7 @@ import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
 import { CrmDashboardPage } from "../crm/dashboard";
 import { FieldDashboardPage } from "../field/dashboard";
+import { TodayPage } from "../field/today";
 
 export function greeting(): string {
   const hour = Number(
@@ -61,7 +62,8 @@ export function Home() {
     (me.workspace === "field" && ["medrep", "team_lead", "manager"].includes(me.role)) ||
     (!me.workspace && me.role === "medrep" && me.field)
   )
-    return <FieldDashboardPage />;
+    // A field MedRep's Home is Today (15 Dec 2026); their KPIs are on My numbers (/field/numbers).
+    return me.role === "medrep" ? <TodayPage /> : <FieldDashboardPage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;

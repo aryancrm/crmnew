@@ -224,8 +224,8 @@ export async function checkIn(db: Database, me: Me, visitId: number, place?: str
     );
     if (!day) throw new Refusal(409, "not_started", "Start working first, then I'm here.");
     if (day.endedAt) throw new Refusal(409, "closed", "Your day is closed: the day report was sent.");
-    const [objectives] = await rows<{ n: number }>(tx, sql`select cardinality(objectives)::int as n from visit where id = ${visit.id}`);
-    if (!objectives?.n) throw new Refusal(400, "invalid", "Select the call objective first.", "objectives");
+    // The visit's purpose is picked inside the visit now (15 Dec, the new visit screen) and is still
+    // needed to finish it (closeCall), so I'm here no longer waits for it.
     const [busy] = await rows<{ name: string }>(
       tx,
       sql`select c.name from visit v join customer c on c.id = v.customer_id where v.person_id = ${me.id}

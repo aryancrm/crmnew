@@ -484,10 +484,13 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
         ...(me.role === "medrep" ? [] : pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/"))),
         ...pagesOf(field),
         ...pagesOf(portalSpace(me)),
+        // A field MedRep's Home is Today (15 Dec 2026), so My day (/field) is the Home itself.
+        ...(me.role === "medrep" ? ["/field"] : []),
       ]);
       for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
       expect(field.label, String(me.title)).toBe("Field");
-      expect(allItems(field.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Dashboard" });
+      expect(allItems(field.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: me.role === "medrep" ? "Today" : "Dashboard" });
+      if (me.role === "medrep") expect(pagesOf(field), String(me.title)).toContain("/field/numbers");
       const hub = pagesOf(spaceFor({ ...me, workspace: "saleshub" } as Me, "/"));
       expect(hub.some((to) => sellerSectionOf(me, to) === "field"), String(me.title)).toBe(false);
       expect(spaceFor({ ...me, workspace: "field" } as Me, "/field/plan").label).toBe("Field");

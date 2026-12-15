@@ -201,7 +201,7 @@ describe("customers on the field's lists", () => {
 });
 
 describe("the MedRep's day", () => {
-  it("plans today's visits, starts working (attendance and the day's allowances with it), and wants an objective before I'm here", async () => {
+  it("plans today's visits, starts working (attendance and the day's allowances with it), and checks in before the purpose is picked", async () => {
     const planned = await ok("ryan", "/api/mr/visits", {
       day: today(),
       customerIds: [customers.hospital, customers.doctor, customers.firm, customers.doctor2],
@@ -233,7 +233,6 @@ describe("the MedRep's day", () => {
     expect(attendance?.n).toBe(1);
     const [lines] = await rows<{ n: number }>(db, sql`select count(*)::int as n from field_expense where person_id = ${ids.ryan} and auto`);
     expect(lines?.n).toBe(2);
-    expect((await send("ryan", `/api/mr/visits/${visits.hospital}/check-in`, { place: "14.5545,120.9960" })).status).toBe(400);
     await ok("ryan", `/api/mr/visits/${visits.hospital}/plan`, { objectives: ["business_call", "payment"] });
     await ok("ryan", `/api/mr/visits/${visits.hospital}/check-in`, { place: "14.5545,120.9960" });
     // One place at a time.
