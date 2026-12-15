@@ -640,7 +640,19 @@ export async function customerDetail(db: Database, me: Me, id: number): Promise<
     ),
   ]);
   const [row] = found;
-  if (!row) throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+  if (!row) {
+    // Switched off, or merged into another by Clean-up (15 Dec): said as such, never "no such
+    // customer"; a merged one sends the screen to the one kept (its id rides in the answer's field).
+    const [off] = await rows<{ name: string; keptId: number | null; kept: string | null }>(
+      db,
+      sql`${team(me)} select c.name, k.id::int as "keptId", k.name as kept
+        from customer c left join customer k on k.id = c.merged_into and k.active
+        where c.id = ${id} and not c.active and ${seen(me)}`,
+    );
+    if (off?.keptId) throw new Refusal(404, "merged", `${off.name} was merged into ${off.kept}.`, String(off.keptId));
+    if (off) throw new Refusal(404, "switched_off", `${off.name} is switched off. Their orders and history are kept.`);
+    throw new Refusal(404, "not_found", "No such customer, or it isn't one of yours.");
+  }
   const { leadArea: lead, letterAgency, ...customer } = row;
   const standing = await standingOf(db, id, customer.kind);
   const expires = customer.licenceExpires;

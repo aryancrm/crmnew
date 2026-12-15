@@ -63,7 +63,7 @@ export async function crmDashboard(db: Database, me: Me): Promise<CrmDashboard> 
       db,
       sql`${team(me)} select f.id::int as id, to_char(f.due_on, 'YYYY-MM-DD') as "dueOn", f.kind, f.what,
           c.id::int as "customerId", c.name as customer, count(*) over ()::int as total
-        from field_follow_up f join customer c on c.id = f.customer_id
+        from field_follow_up f join customer c on c.id = f.customer_id and c.active
         where f.status = 'open' and f.due_on <= ${today}::date and ${owners(me, sql`f.person_id`)}
         order by f.due_on, f.id limit ${SHOWN}`,
     ),
@@ -71,7 +71,7 @@ export async function crmDashboard(db: Database, me: Me): Promise<CrmDashboard> 
       db,
       sql`${team(me)} select f.id::int as id, to_char(f.due_on, 'YYYY-MM-DD') as "dueOn", f.kind, f.what,
           c.id::int as "customerId", c.name as customer, count(*) over ()::int as total
-        from field_follow_up f join customer c on c.id = f.customer_id
+        from field_follow_up f join customer c on c.id = f.customer_id and c.active
         where f.status = 'open' and f.due_on > ${today}::date and f.due_on <= ${ahead}::date and ${owners(me, sql`f.person_id`)}
         order by f.due_on, f.id limit ${SHOWN}`,
     ),

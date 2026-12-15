@@ -44,10 +44,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { CustomerList } from "@2mg/api/types";
 import { medicineLabel } from "../inventory/names";
-import { api } from "../api";
+import { api, ApiFailure } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { Notice } from "../notice";
 import { placesOrders, useMe, lookingOnly } from "../auth";
@@ -177,6 +177,19 @@ export function Customer() {
   const work = useCustomerWork(me ?? undefined, query.data, id);
 
   const data = query.data;
+  // Merged into another by Clean-up: straight to the one kept. Switched off: said as such.
+  const off = query.error instanceof ApiFailure ? query.error : null;
+  if (!data && off?.code === "merged" && off.field) return <Navigate to={`/customers/${off.field}`} replace />;
+  if (!data && off?.code === "switched_off")
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-2xl bg-white p-6 text-center ring-1 ring-slate-200">
+        <div className="font-semibold text-slate-900">This customer is switched off</div>
+        <div className="text-sm text-slate-600">{off.message}</div>
+        <button type="button" onClick={() => window.history.back()} className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-sky-700">
+          Go back
+        </button>
+      </div>
+    );
   if (!data) return <PageState query={query} what="this customer" />;
   const { customer, can, totals } = data;
   const kind = data.kinds.find((entry) => entry.key === customer.kind);

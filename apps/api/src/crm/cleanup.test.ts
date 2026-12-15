@@ -5,6 +5,7 @@ import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
 import type { Me } from "../types";
 import { cleanUp, handCustomers, mergeCustomers } from "./cleanup";
+import { customerDetail } from "../customers/service";
 
 let db: Database;
 let boss: Me;
@@ -52,6 +53,8 @@ describe("the CRM's clean-up (PLAN 49)", () => {
     const [calls] = await rows<{ n: number }>(db, sql`select count(*)::int as n from account_call where customer_id = ${keep}`);
     expect(calls?.n).toBe(1);
     expect((await cleanUp(db, boss)).groups.some((one) => one.customers.some((c) => c.id === dup))).toBe(false);
+    // Opening the merged one says so and names the one kept (the screen goes there), never "no such customer".
+    await expect(customerDetail(db, boss, dup)).rejects.toMatchObject({ code: "merged", field: String(keep) });
     // Merging it again is refused: it's already merged.
     await expect(mergeCustomers(db, boss, keep, [dup])).rejects.toThrow();
 
