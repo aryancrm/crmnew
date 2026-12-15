@@ -96,8 +96,9 @@ describe("the interim cards (PLAN 23)", () => {
   });
 
   it("score on their bands and say they are interim", () => {
-    expect(scoreOf(FIELD, { calls: 9, coverage: 92, frequency: 80, tour: 100, reports: 100 })).toMatchObject({ total: 30 + 25 + 16 + 15 + 10, max: 100 });
-    expect(scoreOf(FIELD, { calls: 3, coverage: null, frequency: null, tour: null, reports: 50 }).max).toBe(40);
+    // PLAN 50: Sales from their area weighed 25; Day reports sent shown, weighed 0.
+    expect(scoreOf(FIELD, { calls: 9, coverage: 92, frequency: 80, tour: 100, area: 95, reports: 100 })).toMatchObject({ total: 25 + 20 + 12 + 15 + 25 + 0, max: 100 });
+    expect(scoreOf(FIELD, { calls: 3, coverage: null, frequency: null, tour: null, reports: 50 }).max).toBe(25);
     expect(scoreOf(NBD, { ist: 95, accounts: 2, nzsd: 92, ocr: 0 })).toMatchObject({ total: 40 + 18 + 15 + 15 });
     expect(scoreOf(BIDDING, { ist: null, win: 50, dso: 60, nzsd: null })).toMatchObject({ total: 45, max: 45 });
     expect(scoreOf(LEAD, { team: 80, teamist: 92, seen: 100, joint: 4 })).toMatchObject({ total: 32 + 30 + 15 + 15 });

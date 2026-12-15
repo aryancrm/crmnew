@@ -76,6 +76,8 @@ export type PortalDepartment = {
 };
 
 export type Me = {
+  /** The company's extras, switched in our control panel ("pap"); sent with /api/me. Missing: all. */
+  features?: string[];
   id: number;
   name: string;
   email: string | null;
@@ -110,6 +112,8 @@ export type Me = {
   /** A MedRep's seat works from the office (by phone) or in the field (visits), never both
    *  (docs/PLAN.md 29). Null for anyone who isn't a MedRep. */
   works?: SeatWorks | null;
+  /** They open Field (PLAN 50): a field MedRep, or a lead or head with field people under them. */
+  field?: boolean;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
   /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):
@@ -133,7 +137,9 @@ export type Me = {
 
 // ---- Inventory. Money is whole centavos; days are "YYYY-MM-DD" (Manila); times are ISO. ----
 
-export type BuyerType = "patient" | "hospital" | "doctor" | "distributor" | "drugstore" | "bidding";
+/** A price list a medicine keeps: one for each kind of buyer, and "website": what the company's
+ *  websites sell it for (Aryan, 13 Dec: "every price from the CRM; a separate Website list"). */
+export type BuyerType = "patient" | "hospital" | "doctor" | "distributor" | "drugstore" | "bidding" | "website";
 export type Vat = "exempt" | "vat12" | "zero";
 export type StockStatus = "ok" | "low" | "out";
 export type NewsKind = "out" | "low" | "back" | "note";
@@ -162,6 +168,9 @@ export type StockNews = {
 export type MedicineRow = {
   id: number;
   code: string;
+  /** The code the company knows it by (GM-…); every page shows this one, the system code only
+   *  when there is none (14 Dec: one medicine read GM-4524 on one page, MED-00006 on the next). */
+  sku: string | null;
   name: string;
   strength: string | null;
   pack: string | null;
@@ -208,6 +217,9 @@ export type CatalogueRow = MedicineInput & {
   prices: Partial<Record<BuyerType, number>>;
   /** The price of a whole pack where one was set; otherwise a pack is its pieces added up. */
   packPrices: Partial<Record<BuyerType, number>>;
+  /** The SRP (suggested retail price), one piece and a pack: the same for every Division. */
+  srp: number | null;
+  srpPack: number | null;
   /** The promo running today, if any. */
   promo: { name: string; amount: number; endsOn: string } | null;
   /** The offers running today (Buy X Take Y, a special price), each for a kind of buyer or all. */
@@ -225,8 +237,8 @@ export type CatalogueRow = MedicineInput & {
 /** An offer on a medicine (the hub's Buy 1 Take 1, the Christmas offers file). */
 export type CatalogueOffer = {
   id: number;
-  /** The customer kind it is for; null: every buyer. */
-  buyerKind: CustomerKind | null;
+  /** The customer kind it is for; null: every buyer; "website": orders from a website, only. */
+  buyerKind: CustomerKind | "website" | null;
   buy: number;
   take: number;
   /** Centavos per piece bought while it runs; null: the buyer's own price. */
@@ -234,6 +246,34 @@ export type CatalogueOffer = {
   name: string;
   /** None: it runs until someone ends it. */
   endsOn: string | null;
+  /** Finance's promo kinds (12 Dec): Buy X Take Y, a special price, % off, ₱ off each piece. */
+  kind: "free_goods" | "special_price" | "percent" | "amount_off";
+  /** Hundredths of a percent off (1000 = 10%), for "percent". */
+  percentBp: number | null;
+  /** Centavos off each piece, for "amount_off". */
+  amountOff: number | null;
+  /** The Divisions it is for; none: every Division. */
+  divisions: string[];
+};
+
+/** Medicines sold together at one price for the set (Finance's bundles, 12 Dec), for its Divisions. */
+export type CatalogueBundle = {
+  id: number;
+  name: string;
+  /** Centavos for one set. */
+  price: number;
+  divisions: string[];
+  endsOn: string | null;
+  items: { medicineId: number; qty: number }[];
+};
+
+/** Finance's Promos & bundles page: every promo and bundle running, coming, or ended in 90 days. */
+export type PromoBoard = {
+  can: { edit: boolean };
+  today: string;
+  divisions: string[];
+  promos: (MedicineOffer & { medicineId: number; medicine: string })[];
+  bundles: (Omit<CatalogueBundle, "items"> & { startsOn: string; note: string | null; state: "now" | "later" | "ended"; by: string; items: { medicineId: number; qty: number; medicine: string }[] })[];
 };
 
 export type MedicineOffer = CatalogueOffer & {
@@ -245,7 +285,11 @@ export type MedicineOffer = CatalogueOffer & {
 };
 
 export type OfferInput = {
-  buyerKind: CustomerKind | null;
+  kind?: "free_goods" | "special_price" | "percent" | "amount_off";
+  percentBp?: number | null;
+  amountOff?: number | null;
+  divisions?: string[];
+  buyerKind: CustomerKind | "website" | null;
   buy: number;
   take: number;
   price: number | null;
@@ -261,6 +305,8 @@ export type Catalogue = {
   buyerTypes: { key: BuyerType; label: string }[];
   categories: string[];
   rows: CatalogueRow[];
+  /** The bundles running today (each for its Divisions). */
+  bundles: CatalogueBundle[];
 };
 
 export type MedicineInput = {
@@ -703,6 +749,52 @@ export type CustomerInput = {
   paymentTerms?: PaymentTerms;
   paymentDays?: number | null;
   creditLimit?: number | null;
+  /** A person's title (Dr., Ms.), first and last name (getmeds-system's form, 12 Dec): `name` is
+   *  made of them on the form. */
+  title?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  /** Where the medicine goes when it isn't the address; none: the address. */
+  deliveryAddress?: string | null;
+  /** A business's person to call: name, position, phone. */
+  contactName?: string | null;
+  contactRole?: string | null;
+  contactPhone?: string | null;
+  /** The answers to the Customer Type's own questions (customer_question), by key. */
+  profile?: Record<string, ProfileValue>;
+};
+
+export type ProfileValue = string | number | string[] | null;
+
+/** One question of the customer form (Admin panel → Customer form, 12 Dec). */
+export type CustomerField = {
+  id: number;
+  key: string;
+  label: string;
+  type: "text" | "long_text" | "number" | "money" | "date" | "phone" | "choice" | "multi_choice";
+  section: string;
+  options: string[];
+  /** The Customer Types it is asked of; none: every type. */
+  kinds: string[];
+  /** The Divisions whose people are asked it; none: every Division. */
+  divisions: string[];
+  required: boolean;
+  hidden: boolean;
+  help: string | null;
+  sort: number;
+  standard: boolean;
+};
+export type CustomerFieldList = { can: { edit: boolean }; fields: CustomerField[] };
+export type CustomerFieldInput = {
+  label: string;
+  type: CustomerField["type"];
+  section?: string | null;
+  options?: string[];
+  kinds?: string[];
+  divisions?: string[];
+  required?: boolean;
+  hidden?: boolean;
+  help?: string | null;
 };
 
 /** A business customer's paper (the hub asked a hospital for all three). */
@@ -1203,6 +1295,8 @@ export type OrderRow = {
   flagReason: string | null;
   /** An order for one patient through a hospital or a doctor, and whose. */
   patientOrder: boolean;
+  /** It came from a website: its prices are the Website list's and it takes the website's offers. */
+  website: boolean;
   patientName: string | null;
   /** Filled on the approval queue: the medicines in one line and what the system found. */
   lines?: string;
@@ -1244,6 +1338,8 @@ export type OrderDashboard = {
     sentBack: number;
     /** Quotations waiting on our side (the Quotations page's "To do" tab). */
     quotations?: number;
+    /** Marketing activities waiting on this person. */
+    marketing?: number;
     /** Open "medicine not available" requests (Inventory's; 0 for others). */
     requests: number;
     /** Approved sample and gift requests waiting to be sent (the stock desk's; 0 for others). */
@@ -1294,6 +1390,8 @@ export type OrderItemInput = {
   reason?: string | null;
   /** A free line: the same medicine again at no charge (a Buy 1 Take 1, a sample). */
   free?: boolean;
+  /** Sold as part of a bundle (priceKind "bundle"): its share of the set's price, worked out by the server. */
+  bundleId?: number | null;
 };
 
 export type OrderInput = {
@@ -1425,6 +1523,12 @@ export type OrderUsual = {
     type: OrderType | null;
     /** The doctor named on it (who sent the patient, on a referral). */
     doctor: { id: number; name: string } | null;
+    /** Its paid medicines (no free or bundle lines), for "Repeat their last order" (12 Dec). */
+    items: { medicineId: number; qty: number; priceKind: string; name: string }[];
+    deliveryAddress: string | null;
+    receiver: string | null;
+    receiverPhone: string | null;
+    note: string | null;
   } | null;
   myTerms: string[];
   /** A guarantee-letter patient whose file carries his letter's terms: his way ("Guarantee letter ·
@@ -1654,6 +1758,8 @@ export type OrderDetail = {
     rx: boolean;
     /** Priced by an offer, or the free pieces an offer added (worked out by the system). */
     offerId: number | null;
+    /** Sold as part of a bundle (Finance's, 12 Dec): its share of the set's price. */
+    bundleId: number | null;
     /** Kept cold from the shelf to the customer (Inventory's cold-chain mark): packed cold. */
     cold: boolean;
     /** A cold-chain box (styro): its price is what Management typed on this order. */
@@ -2694,6 +2800,10 @@ export type LeadCase = {
     glLetterNo: string | null;
     glAmount: number | null;
     glLetterOn: string | null;
+    /** What the seller said on handing over (12 Dec): cash the patient adds over the letter, and
+     *  whether they pick it up or have it delivered. */
+    cashAdded: number | null;
+    fulfilment: "pickup" | "deliver" | null;
     glExpiresOn: string | null;
     glVerifiedAt: string | null;
     /** The claim after delivery (guarantee letter). */
@@ -5424,7 +5534,7 @@ export type FieldForm = {
   medicines: { id: number; name: string; strength: string | null }[];
 };
 
-export type VisitPlanInput = { customerId: number; day: string; objective?: string | null };
+export type VisitPlanInput = { customerId: number; day: string; objective?: string | null; personId?: number | null };
 export type VisitReportInput = {
   objective?: string | null;
   detailed: { medicineId: number; reaction: VisitReaction }[];
@@ -8406,7 +8516,18 @@ export type BookDoc = BookRow & {
   entries?: { account: string; accountId: number | null; debit: number; credit: number }[];
 };
 
-export type VendorRow = { id: number; name: string; company: string | null; email: string | null; phone: string | null; payables: number; credits: number; active: boolean };
+export type VendorRow = {
+  id: number;
+  name: string;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  payables: number;
+  /** The part of `payables` owed from before, with no bill here (the opening balance from Zoho). */
+  fromBefore: number;
+  credits: number;
+  active: boolean;
+};
 export type VendorList = { views: { key: string; count: number }[]; view: string; page: number; perPage: number; total: number; rows: VendorRow[] };
 export type VendorDetail = VendorRow & {
   mobile: string | null;
@@ -8431,6 +8552,9 @@ export type PurchaseBoard = {
   toReceive: { orders: number; pieces: number; late: number; value: number; old: number };
   toBill: { orders: number; value: number };
   bills: { open: number; owed: number; overdue: number; overdueAmount: number; dueThisWeek: number };
+  /** Owed to vendors from before, with no bill here (their opening balances from Zoho): the Vendors
+   *  list's "We owe" counts it, so this page says it too (14 Dec). */
+  fromBefore: { amount: number; vendors: number };
   /** Vendor credits and payments not put on a bill yet. */
   unusedCredits: number;
   /** The part of it that is advances: payments made with money not put on a bill yet. */
@@ -9842,3 +9966,107 @@ export type AppAccess = {
   apps: { key: string; label: string; roles: string[]; team: boolean }[];
   can: { change: boolean };
 };
+
+/** One timeline per customer (PLAN 49): everything with them, newest first. */
+export type TimelineKind = "order" | "payment" | "quotation" | "call" | "visit" | "sample" | "follow_up" | "paper";
+
+export type TimelineItem = {
+  /** One item's own key ("visit:12"), also the cursor's tie-break. */
+  key: string;
+  kind: TimelineKind;
+  at: string;
+  /** What happened, in words ("2MG-500001 Approved by Management"). */
+  text: string;
+  /** A short second line (the call's note, the visit's notes). */
+  note: string | null;
+  by: string | null;
+  /** Where it opens, when it has a page of its own. */
+  to: string | null;
+  /** A peso amount, in centavos, when it has one (a payment). */
+  amount: number | null;
+};
+
+export type Timeline = { items: TimelineItem[]; next: string | null };
+
+/** The CRM's Today (PLAN 49): who needs this seller today, beside the customers who stopped ordering. */
+export type CrmToday = {
+  today: string;
+  followUps: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+  callsBack: { count: number; rows: { id: number; dueOn: string; note: string | null; customerId: number; customer: string; phone: string | null }[] };
+  quotations: { count: number; rows: { id: number; code: string | null; sentOn: string; customerId: number; customer: string }[] };
+};
+
+/** The CRM's clean-up (PLAN 49): customers that look like one, side by side. */
+export type CleanUp = {
+  canMerge: boolean;
+  canHand: boolean;
+  groups: {
+    key: string;
+    /** Why they look like one: the same phone, or the same name, Customer Type and town. */
+    why: "phone" | "name";
+    customers: { id: number; name: string; kind: string; city: string | null; phone: string | null; addedOn: string; orders: number }[];
+  }[];
+};
+
+/** The CRM's deals (PLAN 49): big sales through their stages to won or lost. Money in centavos. */
+export type DealStatus = "open" | "won" | "lost";
+export type Deal = {
+  id: number;
+  title: string;
+  customerId: number;
+  customer: string;
+  ownerId: number;
+  owner: string;
+  amount: number;
+  expectedOn: string | null;
+  stageId: number;
+  status: DealStatus;
+  lostReason: string | null;
+  orderId: number | null;
+  orderCode: string | null;
+  note: string | null;
+  closedOn: string | null;
+  updatedOn: string;
+  /** Its expected day has passed and it is still open. */
+  late: boolean;
+};
+export type DealBoard = {
+  canSetTargets: boolean;
+  stages: { id: number; name: string; chance: number; count: number; amount: number; deals: Deal[] }[];
+  /** Won and lost this month, newest first (a few). */
+  closed: Deal[];
+  totals: { open: number; weighted: number; wonThisMonth: number; target: number | null; month: string };
+  /** The sellers whose deals are shown, for the owner box and the targets. */
+  people: { id: number; name: string; target: number | null; won: number }[];
+};
+
+/** The CRM's dashboard (PLAN 49): twelve months of orders, quotations and follow-ups. Centavos. */
+export type CrmDashboard = {
+  today: string;
+  months: { month: string; amount: number; orders: number }[];
+  quotedThisMonth: { month: string; amount: number; count: number };
+  quotedLastMonth: { month: string; amount: number; count: number };
+  quotes: { id: number; code: string | null; status: string; customer: string; total: number; updatedOn: string }[];
+  due: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+  coming: { count: number; rows: { id: number; dueOn: string; kind: string; what: string; customerId: number; customer: string }[] };
+};
+
+/** Field's Dashboard (PLAN 50, 14 Dec 2026): one person's field KPIs this month, as the Field work
+ *  card reads them, the day's route, who on their list isn't seen yet, the samples in hand; for a
+ *  lead or head, each field person's four KPIs side by side. */
+export type FieldKpi = { key: string; label: string; value: number | null; unit: "count" | "%"; weight: number; points: number | null; note: string };
+export type FieldDashboard = {
+  month: string;
+  /** Their own card: absent for a lead with no field days of their own. */
+  mine: { kpis: FieldKpi[]; total: number; max: number } | null;
+  today: { day: string; planned: number; done: number; skipped: number; stops: { id: number; customerId: number; customer: string; status: "planned" | "done" | "skipped" }[] };
+  notSeen: { count: number; customers: { id: number; name: string; asks: number; pin: string | null }[] };
+  /** The places to visit (PLAN 50, 14 Dec): the planned visits from today, two weeks ahead, theirs
+   *  (a lead's: their field people's too), at the customers' pins; who planned it when not them. */
+  toVisit: { id: number; day: string; customerId: number; customer: string; city: string | null; pin: string | null; personId: number; person: string; plannedBy: string | null }[];
+  samples: { pieces: number; medicines: number };
+  /** A lead's or head's field people (capped), each with the four KPIs. */
+  team: { id: number; name: string; total: number; max: number; calls: number | null; coverage: number | null; frequency: number | null; tour: number | null; area: number | null }[] | null;
+  teamMore: number;
+};
+export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";

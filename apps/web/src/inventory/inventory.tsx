@@ -3,12 +3,13 @@
 
 import type { InventoryList, MedicineRow } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
-import { Megaphone, PackagePlus, Plus, Search, ShoppingCart } from "lucide-react";
+import { Megaphone, PackagePlus, Search, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { MedicineDialog, NewsDialog, ReceiveDialog } from "./dialogs";
 import { NewsList } from "./news";
+import { StockViews } from "./views";
 import {
   Button,
   Card,
@@ -76,7 +77,7 @@ export function Inventory() {
       if (show === "expiring" && !row.expiringSoon) return false;
       if (show === "expired" && row.expired === 0) return false;
       if (place && !(row.stock[place] ?? 0) && !(row.expiredAt?.[place] ?? 0)) return false;
-      const text = `${row.name} ${row.strength ?? ""} ${row.code}`.toLowerCase();
+      const text = `${row.name} ${row.strength ?? ""} ${row.sku ?? ""} ${row.code}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [data, search, show, place]);
@@ -119,7 +120,7 @@ export function Inventory() {
   return (
     <div className="mx-auto flex max-w-[88rem] flex-col gap-4">
       <PageHead
-        title="Stock by warehouse"
+        title="Medicines & stock"
         sub="What is on the shelf in each warehouse, what is coming, and what expires first"
         actions={
           <>
@@ -133,11 +134,6 @@ export function Inventory() {
                 <PackagePlus size={16} aria-hidden="true" /> Add stock (not bought)
               </Button>
             )}
-            {can.catalogue && (
-              <Button onClick={() => setDialog("medicine")}>
-                <Plus size={16} aria-hidden="true" /> Add medicine
-              </Button>
-            )}
             {can.stock && (
               <Button onClick={() => setDialog("news")}>
                 <Megaphone size={16} aria-hidden="true" /> Post stock news
@@ -145,13 +141,14 @@ export function Inventory() {
             )}
           </>
         }
-      >
-        <Tabs
-          value={show}
-          onChange={(key) => set("show", key === "all" ? "" : key)}
-          tabs={tiles.map((tile) => ({ key: tile.key, label: tile.label, count: tile.value }))}
-        />
-      </PageHead>
+      />
+      <StockViews />
+      <Tabs
+        value={show}
+        onChange={(key) => set("show", key === "all" ? "" : key)}
+        tabs={tiles.map((tile) => ({ key: tile.key, label: tile.label, count: tile.value }))}
+      />
+
 
       {data.news.length > 0 && (
         <Panel title="Stock news" count={data.news.length}>
@@ -235,7 +232,7 @@ export function Inventory() {
                     {medicineLabel(row.name, row.strength)}
                   </Link>
                   <div className="text-xs text-ink-2">
-                    {row.code}
+                    {row.sku ?? row.code}
                     {row.pack ? ` · ${row.pack}` : ""}
                   </div>
                 </td>

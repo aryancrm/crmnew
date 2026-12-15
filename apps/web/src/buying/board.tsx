@@ -11,7 +11,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { useMay } from "../books/forms";
 import { Button, count, PageHead, PageState, Tile } from "../ui";
-import { Box, docPath, docState, KIND_WORD, money, orderStage, shortMoney, StatePill, TD, TH, TABLE, when, ZohoLink } from "./shared";
+import { Box, docPath, docState, KIND_WORD, money, orderStage, shortMoney, StatePill, TD, TH, TABLE, when } from "./shared";
 
 export function PurchasesBoard() {
   const may = useMay();
@@ -25,7 +25,6 @@ export function PurchasesBoard() {
         sub="What is coming in, what to bill and pay, and what to buy again before it runs out"
         actions={
           <>
-            <ZohoLink to="/books/purchaseorders" />
             <Button onClick={() => navigate("/purchases/vendors")}>
               <Factory size={16} aria-hidden="true" /> Vendors
             </Button>
@@ -66,7 +65,12 @@ export function PurchasesBoard() {
               icon={ReceiptText}
               label="Bills to pay"
               value={shortMoney(data.bills.owed)}
-              sub={`${count(data.bills.open)} ${data.bills.open === 1 ? "bill" : "bills"} · ${data.bills.overdue ? `${shortMoney(data.bills.overdueAmount)} overdue` : "none overdue"} · ${shortMoney(data.bills.dueThisWeek)} due this week`}
+              sub={`${count(data.bills.open)} ${data.bills.open === 1 ? "bill" : "bills"} · ${data.bills.overdue ? `${shortMoney(data.bills.overdueAmount)} overdue` : "none overdue"} · ${shortMoney(data.bills.dueThisWeek)} due this week${
+                // Old balances from Zoho with no bill here: the Vendors list's "We owe" counts them (14 Dec).
+                data.fromBefore.amount > 0
+                  ? ` · and ${shortMoney(data.fromBefore.amount)} owed from before (${count(data.fromBefore.vendors)} ${data.fromBefore.vendors === 1 ? "vendor" : "vendors"}, no bill here)`
+                  : ""
+              }`}
               tone={data.bills.overdue ? "bad" : "plain"}
             />
             <Tile

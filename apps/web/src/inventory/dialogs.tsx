@@ -13,7 +13,7 @@ import { medicineLabel } from "./names";
 type MedicineChoice = { id: number; name: string; strength: string | null };
 
 /** Saves, refreshes inventory everywhere, closes. */
-function useSave(onClose: () => void) {
+export function useSave(onClose: () => void) {
   const queries = useQueryClient();
   const action = useAction();
   const save = (work: () => Promise<unknown>) => async (event: FormEvent) => {
@@ -28,7 +28,7 @@ function useSave(onClose: () => void) {
   return { ...action, save };
 }
 
-function Form({
+export function Form({
   title,
   action,
   fields,
@@ -915,6 +915,7 @@ export function OfferDialog({
               <option value="distributor">Distributors</option>
               <option value="patient">Patients</option>
               <option value="government">Government buyers</option>
+              <option value="website">Website orders (shown on the website)</option>
             </select>
           )}
         </Field>

@@ -10,6 +10,8 @@
 // with the CRM's own form. A customer's field page holds the field's profile and its history; the
 // customer itself (name, address, licence) stays the CRM's, edited on its own page.
 
+import { useMe } from "../auth";
+import { hasPap } from "../menus";
 import type { ClientKind, ClientList, ClientPage, ClientTab, FieldProfile, FirmType, VisitPage } from "@2mg/api/mr";
 import {
   CATEGORIES,
@@ -85,6 +87,8 @@ export function MrClientsPage() {
   const navigate = useNavigate();
   const here = useLocation();
   const mr = useMrMe();
+  // Read before any early return below: React needs the same hooks in the same order every time.
+  const me = useMe().data;
   const unit = useTeamUnit();
   // Whose customer, after their HQ (Aryan's phase 5, PLAN 269).
   const { named } = useHqNames();
@@ -261,7 +265,7 @@ export function MrClientsPage() {
                     : "no order yet"}
                 </span>
                 {/* A patient goes to PAP for a guarantee letter from here (29 Nov, C2), unless PAP has them already. */}
-                {one.patient && member && (
+                {one.patient && member && hasPap(me) && (
                   one.papOpen ? (
                     <span className="mt-1.5 inline-flex w-fit items-center gap-1 text-[12px] font-semibold text-teal-700">With PAP</span>
                   ) : (
@@ -327,7 +331,7 @@ export function MrClientsPage() {
             { label: "Get directions", hidden: picked.patient, onPick: () => window.open(directions(picked), "_blank") },
             { label: "Add visit", hidden: !member || picked.patient, onPick: () => setVisiting({ id: picked.id, kind: picked.kind }) },
             { label: "Add order", hidden: !member, onPick: () => navigate(`/orders/new?customer=${picked.id}`) },
-            { label: "Hand to PAP", hint: "a guarantee letter", hidden: !member || !picked.patient || picked.papOpen, onPick: () => navigate(`/orders/new?customer=${picked.id}&pap=1`) },
+            { label: "Hand to PAP", hint: "a guarantee letter", hidden: !member || !hasPap(me) || !picked.patient || picked.papOpen, onPick: () => navigate(`/orders/new?customer=${picked.id}&pap=1`) },
             { label: "View last five visits", hidden: picked.patient, onPick: () => setLastFive(picked.id) },
             { label: "Visits and phone calls", hidden: picked.patient, onPick: () => navigate(`/field/clients/${picked.id}?view=calls`) },
             {

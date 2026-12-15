@@ -49,8 +49,19 @@ export async function givenApps(db: Database, personId: number, seatRole: Role):
 
 /** May this person sign in at this department: their role's own (Bidding: its team too), or given. */
 export async function opensApp(db: Database, key: WorkspaceKey, personId: number, role: Role): Promise<boolean> {
-  if (workspaceAllows(key, role) && (workspaceByKey(key)?.team !== "bidding" || (await inBiddingTeam(db, personId)))) return true;
+  const team = workspaceByKey(key)?.team;
+  if (
+    workspaceAllows(key, role) &&
+    (team === "bidding" ? await inBiddingTeam(db, personId) : team === "field" ? await inFieldTeam(db, personId) : true)
+  )
+    return true;
   return (await givenApps(db, personId, role)).includes(key);
+}
+
+/** Whether a person opens Field (PLAN 50): a field MedRep, or a lead or head with field people. */
+export async function inFieldTeam(db: Database, personId: number): Promise<boolean> {
+  const [found] = await rows<{ ok: boolean }>(db, sql`select coalesce(in_field_team(${personId}), false) as ok`);
+  return found?.ok === true;
 }
 
 export async function readAppAccess(db: Database, me: Me): Promise<AppAccess> {
@@ -97,7 +108,7 @@ export async function readAppAccess(db: Database, me: Me): Promise<AppAccess> {
     })),
     apps: GIVABLE_APPS.map((key) => {
       const app = workspaceByKey(key);
-      return { key, label: app?.label ?? key, roles: [...(app?.roles ?? [])], team: app?.team === "bidding" };
+      return { key, label: app?.label ?? key, roles: [...(app?.roles ?? [])], team: Boolean(app?.team) };
     }),
     can: { change },
   };

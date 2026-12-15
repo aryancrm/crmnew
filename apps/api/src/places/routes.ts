@@ -54,8 +54,14 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
   // The place picker (phase B): cities and towns by what is typed, and what an old typed town reads
   // as (the CRM's one reading rule; a person confirms it).
   app.get("/api/places/search", (c) => {
-    const found = searchPlaces(c.req.query("q") ?? "", 12);
-    return c.json({ rows: found.map(placeFound) });
+    // "Lasam, Cagayan": the town before the comma, the province after it puts the right one first.
+    const [town = "", ...rest] = (c.req.query("q") ?? "").split(",");
+    const within = rest.join(" ").trim().toLowerCase();
+    const found = searchPlaces(town, within ? 60 : 12).map(placeFound);
+    const rows = within
+      ? [...found.filter((one) => one.within.toLowerCase().includes(within)), ...found.filter((one) => !one.within.toLowerCase().includes(within))].slice(0, 12)
+      : found;
+    return c.json({ rows });
   });
   app.get("/api/places/read", (c) => {
     const place = placeFromText(c.req.query("text") ?? "", null);

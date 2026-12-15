@@ -8,6 +8,7 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, useSearchParams } fro
 import { useMe } from "../auth";
 import { SignedOut } from "../account/signed-out";
 import { kindByPath, LEDGER_ROLES } from "./kinds";
+import { APP_HOME } from "../menus";
 
 const BOOK_ROLES = ["inventory", "management", "finance", "ceo", "admin"];
 
@@ -17,7 +18,7 @@ export function BooksShell() {
   const segment = location.pathname.split("/")[2] ?? "";
   if (me.isPending) return null;
   if (!me.data) return <SignedOut />;
-  if (!BOOK_ROLES.includes(me.data.role)) return <Navigate to="/" replace />;
+  if (!BOOK_ROLES.includes(me.data.role)) return <Navigate to={APP_HOME} replace />;
   const ledger = LEDGER_ROLES.includes(me.data.role);
   const listName =
     segment === "home"
@@ -213,6 +214,6 @@ export function BooksIndex() {
 /** Kept as a pass-through in case anything wraps a CRM page inside Books. */
 export function InBooks({ children }: { children: ReactNode }) {
   const me = useMe();
-  if (me.data && !LEDGER_ROLES.includes(me.data.role)) return <Navigate to="/" replace />;
+  if (me.data && !LEDGER_ROLES.includes(me.data.role)) return <Navigate to={APP_HOME} replace />;
   return <div className="h-full overflow-y-auto bg-white p-4 sm:p-6">{children}</div>;
 }

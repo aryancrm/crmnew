@@ -2,12 +2,14 @@
 
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { addBundle, addPromos, endBundle, PROMO_ROLES, promoBoard } from "./bundles";
 import { addOffer, endOffer } from "./offers";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
 import { afterStockIn } from "../orders/stock-wait";
+import { websiteBoard } from "../online/catalog";
 import { answerRequest, askForMedicine, medicineRequests, REQUEST_ANSWER_ROLES } from "./requests";
-import { BUYER_TYPES, CATALOGUE_ROLES, COST_ROLES, NO_STOCK_ROLES, PRICE_ROLES, STOCK_ROLES } from "./rules";
+import { CATALOGUE_ROLES, COST_ROLES, NO_STOCK_ROLES, PRICE_LISTS, PRICE_ROLES, STOCK_ROLES } from "./rules";
 import { askedOf, stockReport, stockReportWorkbook } from "./stock-report";
 import {
   addPromo,
@@ -17,6 +19,8 @@ import {
   endPromo,
   listInventory,
   medicineDetail,
+  moveMany,
+  countMany,
   moveStock,
   openNews,
   postNews,
@@ -78,6 +82,8 @@ export function inventoryRoutes(
   // "/path/*" also covers "/path" itself.
   app.use("/api/inventory/*", signedIn);
   app.use("/api/stock-news/*", signedIn);
+  app.use("/api/promos/*", signedIn);
+  app.use("/api/bundles/*", signedIn);
   // HR has no business in the stock (26 Nov): not the medicines, the prices, nor a request for one.
   app.use("/api/inventory/*", async (c, next) => {
     if (NO_STOCK_ROLES.includes(c.get("me").role))
@@ -88,6 +94,8 @@ export function inventoryRoutes(
   app.get("/api/inventory", async (c) => c.json(await listInventory(db, c.get("me"))));
 
   app.get("/api/inventory/medicines", async (c) => c.json(await catalogue(db, c.get("me"))));
+  // What the company's website has of each medicine, and whether it has it as it is now.
+  app.get("/api/inventory/website", async (c) => c.json(await websiteBoard(db, c.get("me"))));
 
   // The stock report, batch by batch, on the screen and as an Excel file with the same rows.
   // Everyone signed in reads the stock; what it cost goes only to COST_ROLES (stockReport checks).
@@ -150,7 +158,7 @@ export function inventoryRoutes(
   app.post("/api/inventory/medicines/:id/prices", async (c) => {
     allow(c.get("me"), PRICE_ROLES, "change prices");
     const shape = Object.fromEntries(
-      BUYER_TYPES.map(({ key }) => [key, centavos.nullable().optional()]),
+      PRICE_LISTS.map(({ key }) => [key, centavos.nullable().optional()]),
     );
     const input = await readBody(
       c,
@@ -194,7 +202,7 @@ export function inventoryRoutes(
       c,
       z.object({
         buyerKind: z
-          .enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government"])
+          .enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government", "website"])
           .nullable(),
         buy: z.number({ error: "Say how many are bought." }).int().min(1, "At least one is bought.").max(1000),
         take: z.number({ error: "Say how many are free." }).int().min(0).max(1000),
@@ -211,6 +219,61 @@ export function inventoryRoutes(
   app.post("/api/inventory/offers/:id/end", async (c) => {
     allow(c.get("me"), PRICE_ROLES, "end an offer");
     await endOffer(db, c.get("me"), idParam(c));
+    return c.json({ ok: true });
+  });
+
+  // Finance's promos and bundles, each for its Divisions (12 Dec 2026, as ovio has them).
+  app.get("/api/promos", async (c) => c.json(await promoBoard(db, c.get("me"))));
+  app.post("/api/promos", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "set promos and bundles");
+    const input = await readBody(
+      c,
+      z.object({
+        medicineIds: z.array(z.number().int().positive()).min(1, "Pick at least one medicine.").max(300),
+        kind: z.enum(["free_goods", "special_price", "percent", "amount_off"], { error: "Pick the kind of promo." }),
+        buyerKind: z.enum(["hospital", "doctor", "patient", "drugstore", "distributor", "government", "website"]).nullable(),
+        buy: z.number().int().min(1).max(1000).default(1),
+        take: z.number().int().min(0).max(1000).default(0),
+        price: centavos.nullable().default(null),
+        percentBp: z.number().int().min(1, "Type the percent off.").max(10000, "Up to 100%.").nullable().default(null),
+        amountOff: centavos.nullable().default(null),
+        divisions: z.array(z.string().trim().max(40)).max(20).default([]),
+        name: text(80).nullish(),
+        note: text(300).nullish(),
+        startsOn: date,
+        endsOn: date.nullish(),
+      }),
+    );
+    const { medicineIds, ...terms } = input;
+    return c.json({ ids: await addPromos(db, c.get("me"), medicineIds, terms) });
+  });
+  app.post("/api/promos/:id/end", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "end promos and bundles");
+    await endOffer(db, c.get("me"), idParam(c));
+    return c.json({ ok: true });
+  });
+  app.post("/api/bundles", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "set promos and bundles");
+    const input = await readBody(
+      c,
+      z.object({
+        name: text(80).min(1, "Name the bundle."),
+        price: centavos,
+        divisions: z.array(z.string().trim().max(40)).max(20).default([]),
+        note: text(300).nullish(),
+        startsOn: date,
+        endsOn: date.nullish(),
+        items: z
+          .array(z.object({ medicineId: z.number().int().positive(), qty: z.number().int().min(1, "At least one.").max(100000) }))
+          .min(2, "A bundle has at least two medicines.")
+          .max(30),
+      }),
+    );
+    return c.json({ id: await addBundle(db, c.get("me"), input) });
+  });
+  app.post("/api/bundles/:id/end", async (c) => {
+    allow(c.get("me"), PROMO_ROLES, "end promos and bundles");
+    await endBundle(db, c.get("me"), idParam(c));
     return c.json({ ok: true });
   });
 
@@ -279,6 +342,44 @@ export function inventoryRoutes(
     const counted = await countStock(db, c.get("me"), input);
     if (counted.difference > 0) await afterStockIn(db);
     return c.json(counted);
+  });
+
+  // A transfer or an adjustment of several lines at once, all or none (14 Dec).
+  app.post("/api/inventory/move-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "move stock");
+    const input = await readBody(
+      c,
+      z.object({
+        fromWarehouseId: id("Pick the warehouse it is in."),
+        toWarehouseId: id("Pick the warehouse it goes to."),
+        note: optional(300),
+        lines: z.array(z.object({ batchId: id("Pick a batch."), qty: pieces })).min(1, "Add a medicine to move.").max(200),
+      }),
+    );
+    return c.json(await moveMany(db, c.get("me"), input));
+  });
+
+  app.post("/api/inventory/count-many", async (c) => {
+    allow(c.get("me"), STOCK_ROLES, "count stock");
+    const input = await readBody(
+      c,
+      z.object({
+        warehouseId: id("Pick a warehouse."),
+        reason: optional(300),
+        lines: z
+          .array(
+            z.object({
+              batchId: id("Pick a batch."),
+              counted: z.number({ error: "Type what you counted." }).int("Use a whole number.").min(0, "Use zero or more.").max(1_000_000),
+            }),
+          )
+          .min(1, "Add a medicine you counted.")
+          .max(200),
+      }),
+    );
+    const done = await countMany(db, c.get("me"), input);
+    if (done.added) await afterStockIn(db);
+    return c.json(done);
   });
 
   app.get("/api/stock-news", async (c) => c.json({ news: await openNews(db) }));

@@ -28,6 +28,7 @@ import { type Database, rows } from "../db/index";
 import { readBody, Refusal } from "../http";
 import { freshPassword } from "../org/service";
 import type { CompanyList } from "./registry";
+import { FEATURE_KEYS, FEATURES, type FeatureKey } from "./context";
 
 export const CONTROL_COOKIE = "bo_control";
 const SESSION_HOURS = 12;
@@ -254,6 +255,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         createdAt: row.createdAt,
         running: !!one,
         problem: list.brokenWhy(row.orgId),
+        features: row.features ?? [],
         people,
         loginId,
       });
@@ -306,6 +308,14 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
   app.post("/api/control/companies/:orgId/resume", signedIn, superAdmin, async (c) => {
     await list.resume((c.req.param("orgId") ?? ""), c.get("controlId"));
     return c.json({ ok: true });
+  });
+
+  // An extra switched on or off for a company (context.ts FEATURES): PAP is ours, not every company's.
+  app.get("/api/control/features", signedIn, (c) => c.json({ features: FEATURES }));
+  app.post("/api/control/companies/:orgId/features", signedIn, superAdmin, async (c) => {
+    const input = await readBody(c, z.object({ key: z.enum(FEATURE_KEYS as [FeatureKey, ...FeatureKey[]]), on: z.boolean() }));
+    const one = await list.setFeature(c.req.param("orgId") ?? "", input.key, input.on, c.get("controlId"));
+    return c.json({ orgId: one.ref.orgId, features: one.ref.features ?? [] });
   });
 
   app.post("/api/control/companies/:orgId/admin-password", signedIn, async (c) => {

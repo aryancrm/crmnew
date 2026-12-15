@@ -1,7 +1,8 @@
 // Development only: the accounts of this computer's database, picked to open one (1 Dec: every
 // account, the ones the Admin added too, read from the API's local route, auth/local-open.ts, which
 // only a developer's own computer has; a pick opens it with no password, as that route does). Where
-// that route isn't on, the demo company's people (SEED_DEMO=1) fill in the sign-in with the demo
+// that route isn't on, the demo company's people (SEED_DEMO=1) fill in the sign-in. The password filled in is
+// apps/api/.env's SAMPLE_PASSWORD or SEED_PASSWORD (vite.config.ts, 10 Dec 2026), else the demo
 // password from apps/web/.env.development.local (VITE_DEV_LOGIN=<the demo password>, git ignores
 // it). It shows only under Vite's dev server on this computer (login.tsx renders it behind
 // import.meta.hot, which no build has).

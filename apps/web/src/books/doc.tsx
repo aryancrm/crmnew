@@ -631,7 +631,7 @@ function Actions({ doc, may, onBox, go }: { doc: BookDoc; may: ReturnType<typeof
   if (doc.kind === "invoice" && doc.balance > 0 && doc.status !== "void" && may.pay)
     buttons.push(
       doc.crm ? (
-        <button key="pay" type="button" className={TOOL} onClick={() => go(doc.crm?.href ?? "/")}>
+        <button key="pay" type="button" className={TOOL} onClick={() => go(doc.crm?.href ?? "/home")}>
           Record Payment ↗
         </button>
       ) : (

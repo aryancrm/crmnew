@@ -85,7 +85,6 @@ export function PurchaseOrdersPage() {
         sub="Every order to a vendor, the old system's and those made here, by where it stands"
         actions={
           <>
-            <ZohoLink to="/books/purchaseorders" />
             {may.order && (
               <Button variant="primary" onClick={() => navigate("/purchases/orders/new")}>
                 <Plus size={16} aria-hidden="true" /> New purchase order
@@ -246,7 +245,8 @@ export function PurchaseOrderPage() {
         }
         actions={
           <>
-            <ZohoLink to={`/books/purchaseorders/${id}`} />
+            {/* Only an old system's order keeps its way into the books: its receives are there (14 Dec). */}
+            {order.fromZoho && <ZohoLink to={`/books/purchaseorders/${id}`} />}
             <Button onClick={() => window.print()} title="Print it, or save it as a PDF to send the vendor">
               <Printer size={16} aria-hidden="true" /> Print / PDF
             </Button>
@@ -1061,7 +1061,6 @@ export function NewPurchaseOrder() {
       <PageHead
         title={draft.data ? `Change ${draft.data.number}` : "New purchase order"}
         sub={draft.data ? "A draft, not sent to the vendor yet: change it, then save or send" : `Number ${choices.next.purchaseOrder} · what we buy, from whom, delivered where`}
-        actions={<ZohoLink to="/books/purchaseorders/new" />}
       />
       <section className={card}>
         {head(1, "Vendor and delivery", "Who sells it, where it comes, when and how we pay")}
@@ -1153,8 +1152,10 @@ export function NewPurchaseOrder() {
             const wrong = action.at(`lines.${n}.medicineId`) ?? action.at(`lines.${n}.qty`) ?? action.at(`lines.${n}.rate`);
             return (
               <div key={row.key} className="flex flex-col gap-2 px-5 py-4">
-                <div className="grid items-end gap-3 md:grid-cols-[1fr_7rem_8rem_5rem_8rem_2.5rem]">
-                  <label className="flex flex-col gap-1">
+                {/* The medicine has a row of its own until the screen is wide (14 Dec: beside the
+                    sidebar the box was "Type a m"). */}
+                <div className="grid items-end gap-3 md:grid-cols-[7rem_8rem_5rem_1fr_2.5rem] xl:grid-cols-[minmax(20rem,1fr)_7rem_8rem_5rem_8rem_2.5rem]">
+                  <label className="flex flex-col gap-1 md:col-span-5 xl:col-span-1">
                     <span className={LABEL}>Medicine or item</span>
                     <input
                       className={FIELD}
@@ -1162,7 +1163,9 @@ export function NewPurchaseOrder() {
                       placeholder="Type a medicine (or any item: packaging, styro box…)"
                       value={row.medicineId ? nameOf(row.medicineId) : row.text}
                       onChange={(event) => {
-                        const found = choices.medicines.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase());
+                        // Its name, or its SKU (GM-…) typed alone.
+                        const typed = event.target.value.trim().toLowerCase();
+                        const found = choices.medicines.find((one) => one.name.toLowerCase() === typed || (one.sku ?? "").toLowerCase() === typed);
                         const price = found ? (rates.data?.[found.id] ?? anyRates.data?.[found.id]) : undefined;
                         set(row.key, {
                           medicineId: found?.id ?? null,

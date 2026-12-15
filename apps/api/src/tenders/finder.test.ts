@@ -419,9 +419,8 @@ describe("the tender finder: the team's pages", () => {
       ["Imatinib 400 mg", 3000, 9500],
       ["Capecitabine 500 mg", 6000, 4200],
     ]);
-    // Our price starts from the price book's Bidding price, where there is one.
-    expect(detail.lines[0]?.candidates[0]?.price).toBe(920000);
-    expect(detail.lines[1]?.candidates[0]?.price).toBeNull();
+    // Our price starts from the Hospital price, where there is one (12 Dec: no Bidding list price).
+    expect(detail.lines[0]?.candidates[0]?.price).toBe(980000);
     expect(detail.found.details.supplements.length).toBe(1);
     // Read in the papers, on the other portal.
     const papers = await one("hazel", await idOf("109877"));
@@ -447,7 +446,7 @@ describe("the tender finder: the team's pages", () => {
   it("the join: a notice becomes a tender with its agency, budget, dates and lines, then goes the tender's own road to the award", async () => {
     const id = await idOf("12451001");
     const detail = await one("hazel", id);
-    const lines = detail.lines.map((line) => ({ lineId: line.id, medicineId: line.medicineId as number, qty: line.qty as number, unitPrice: line.candidates[0]?.price ?? (line.abcUnit as number) - 100 }));
+    const lines = detail.lines.map((line) => ({ lineId: line.id, medicineId: line.medicineId as number, qty: line.qty as number, unitPrice: Math.min(line.candidates[0]?.price ?? Number.POSITIVE_INFINITY, (line.abcUnit as number) - 100) }));
     // A line that is another notice's, a medicine we do not keep, pieces that are not whole: refused.
     const body = { agencyId: detail.found.agencyId, mode: detail.mode, lines };
     expect((await post("hazel", `/api/tenders/found/${id}/tender`, { ...body, lines: [{ ...lines[0], lineId: 999999 }] })).status).toBe(400);
@@ -475,14 +474,14 @@ describe("the tender finder: the team's pages", () => {
       postedOn: detail.found.publishedOn,
       prebidOn: detail.prebidOn,
       openingOn: detail.openingOn,
-      // 200 × ₱9,200 (the price book's Bidding price) + 3,000 × ₱94 + 6,000 × ₱41.
-      ourBid: 200 * 920000 + 3000 * 9400 + 6000 * 4100,
+      // Each line's quantity × the price it was made with (the Hospital price as the start, or under the budget).
+      ourBid: lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0),
     });
     expect(new Date(tender.tender.deadlineAt as string).getTime()).toBe(new Date(detail.found.closingAt as string).getTime());
     expect(tender.lines.map((line) => [line.medicine, line.qty, line.unitPrice])).toEqual([
-      ["Bortezomib 3.5 mg", 200, 920000],
-      ["Imatinib 400 mg", 3000, 9400],
-      ["Capecitabine 500 mg", 6000, 4100],
+      ["Bortezomib 3.5 mg", 200, lines[0]?.unitPrice],
+      ["Imatinib 400 mg", 3000, lines[1]?.unitPrice],
+      ["Capecitabine 500 mg", 6000, lines[2]?.unitPrice],
     ]);
     expect(tender.events).toMatchObject([{ step: "found", note: "From the tender finder: PhilGEPS 12451001" }]);
     expect(tender.found?.asked.map((line) => line.abcUnit)).toEqual([950000, 9500, 4200]);

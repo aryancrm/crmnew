@@ -11,7 +11,10 @@ import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 import { securityPolicy } from "../security/rules";
-import { appsFrom, workspaceByKey } from "./workspaces";
+import { appsFrom, doorKey, SELLER_APPS, workspaceByKey } from "./workspaces";
+
+/** The seller roles, lowest first. */
+const SELLER_RANKS = ["medrep", "team_lead", "manager"];
 
 export const SESSION_COOKIE = "sid";
 /** Holds the CEO's (or Admin's) own session while they look as someone else. */
@@ -164,6 +167,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
         order by (h.kind = 'holder') desc, s.lead desc, h.starts_on, h.id limit 1)`,
       // Office or field (docs/PLAN.md 29): their main seat's, else their channel's.
       works: sql<SeatWorks | null>`person_works(${person.id})`,
+      field: sql<boolean>`coalesce(in_field_team(${person.id}), false)`,
       // The Divisions their orders carry: their seats' own (migration 0114), the main seat's first.
       seatDivisions: sql<string[] | null>`(select array_agg(seat_division(h.seat_id) order by (h.kind = 'holder') desc, s.lead desc, h.starts_on, h.id)
         from seat_holder h join seat s on s.id = h.seat_id and s.active
@@ -194,8 +198,16 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
   // roles their seat doesn't hold, but a role given on top does (Heads for a MedRep given Head),
   // works in that role there; every check then reads it. Their own app: their seat's role again.
   const desk = row.workspace ? workspaceByKey(row.workspace) : undefined;
+  // In the seller apps (Sales Hub, CRM, PAP: PLAN 47) one person works in the highest seller role
+  // they hold, at their seat or on top: a MedRep given Head is a Head there, with My team.
+  const sellerRank = (one: string) => SELLER_RANKS.indexOf(one);
+  const seller =
+    desk && SELLER_APPS.includes(desk.key) && sellerRank(row.role) >= 0
+      ? [row.role, ...(row.heldOnTop ?? [])].filter((one) => sellerRank(one) >= 0).sort((a, b) => sellerRank(b) - sellerRank(a))[0]
+      : undefined;
   const inRole =
-    desk && !desk.team && !desk.roles.includes(row.role) ? desk.roles.find((one) => (row.heldOnTop ?? []).includes(one)) : undefined;
+    seller ??
+    (desk && !desk.team && !desk.roles.includes(row.role) ? desk.roles.find((one) => (row.heldOnTop ?? []).includes(one)) : undefined);
   const role = inRole && isRole(inRole) ? inRole : row.role;
 
   // Keep a session in use alive, its end moved at most once a day.
@@ -227,8 +239,10 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     ...appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? []),
     business: row.businessCode ?? null,
     works: row.works ?? null,
+    field: row.field === true,
     divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),
-    workspace: row.workspace ?? null,
+    // An old seller door's session reads as Sales Hub (PLAN 47).
+    workspace: row.workspace ? doorKey(row.workspace) : null,
     photo: row.photo ?? null,
     twoStep: row.viewerId ? undefined : row.twoStep,
     // The policy asks their role to use two-step and it isn't on: nothing else opens until it is.

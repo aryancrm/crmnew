@@ -9,7 +9,8 @@ import { seedFixture } from "../inventory/fixture";
 import { seedPapRep } from "../orders/seed-team";
 import { seedDemo } from "../seed";
 import type { ChannelsData, LeadCase, LeadDesk, OrderDetail } from "../types";
-import { pushCatalog } from "./catalog";
+import { todayManila } from "../inventory/rules";
+import { catalogProducts, pushCatalog, watchCatalog, type WebsiteBoard } from "./catalog";
 import { pushWebsites, useWebHttp } from "./websites";
 
 const PASSWORD = "test-password-1";
@@ -191,7 +192,9 @@ describe("a website order", () => {
     ]);
     // An item the catalogue doesn't have keeps the quotation for the agent to check and save.
     expect(lead.quote.stale).toBe(true);
-    expect(lead.unsorted).toHaveLength(1);
+    // The website names each file, so it is filed as that paper: nothing is left to sort.
+    expect(lead.unsorted).toHaveLength(0);
+    expect((await rows<{ kind: string }>(db, sql`select kind from lead_file where lead_id = ${id} and active order by id`)).map((file) => file.kind)).toEqual(["rx"]);
     expect(lead.web).toMatchObject({
       ref: "2MG-100040",
       site: "2MG website",
@@ -210,7 +213,9 @@ describe("a website order", () => {
     });
     expect(again.status).toBe(200);
     lead = await read<LeadCase>("jane", `/api/leads/${id}`);
-    expect(lead.unsorted).toHaveLength(2);
+    expect(lead.unsorted).toHaveLength(0);
+    // The ID of a senior citizen's order is the senior citizen's ID.
+    expect((await rows<{ kind: string }>(db, sql`select kind from lead_file where lead_id = ${id} and active order by id`)).map((file) => file.kind)).toEqual(["rx", "osca_id"]);
     expect(await rows(db, sql`select id from lead where case_type = 'website_order'`)).toHaveLength(
       1,
     );
@@ -235,9 +240,8 @@ describe("a website order", () => {
     const id = (await caseOfRef("2MG-100041")) as number;
     const lead = await read<LeadCase>("jane", `/api/leads/${id}`);
     expect(lead.quote.stale).toBe(false);
-    expect(
-      (await post("jane", `/api/lead-files/${lead.unsorted[0]?.id}/kind`, { kind: "rx" })).status,
-    ).toBe(200);
+    // The prescription came filed: the agent has nothing to sort before placing the order.
+    expect(lead.unsorted).toHaveLength(0);
     expect((await read<LeadCase>("jane", `/api/leads/${id}`)).step.value).toBe("ready");
 
     const placed = await post("jane", `/api/leads/${id}/order`);
@@ -427,6 +431,119 @@ describe("a website order", () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ found: false });
   });
+  it("asks for no prescription when the website order holds only over-the-counter medicines", async () => {
+    // The website sells a prescription medicine only with its prescription, so an order of
+    // over-the-counter medicines alone is ready to place as it arrives (Aryan, 13 Dec).
+    await db.execute(sql`update medicine set rx = false where name = 'Letrozole'`);
+    try {
+      expect((await call("order.created", order("2MG-100060"))).status).toBe(200);
+      const id = (await caseOfRef("2MG-100060")) as number;
+      const lead = await read<LeadCase>("jane", `/api/leads/${id}`);
+      expect(lead.quote.stale).toBe(false);
+      expect(lead.step.value).toBe("ready");
+    } finally {
+      await db.execute(sql`update medicine set rx = true where name = 'Letrozole'`);
+    }
+    // The same order of a prescription medicine waits for its prescription.
+    expect((await call("order.created", order("2MG-100061"))).status).toBe(200);
+    const withRx = (await caseOfRef("2MG-100061")) as number;
+    expect((await read<LeadCase>("jane", `/api/leads/${withRx}`)).step.value).toBe("rx_wait");
+  });
+  it("prices a website order from the Website list, gives it only the website's offers and asks for no ID", async () => {
+    const [medicine] = await rows<{ id: number; webId: string | null }>(
+      db,
+      sql`select id::int as id, web_id::text as "webId" from medicine where name = 'Letrozole'`,
+    );
+    const medicineId = medicine?.id as number;
+    // The Website list: ₱1,500 a piece (the patient's is ₱1,400). Set with the other prices.
+    expect(
+      (await post("sarla", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: 150000 } })).status,
+    ).toBe(200);
+    // A Buy 1 Take 1 for patients runs: a website's order doesn't take it.
+    const patients = await post("sarla", `/api/inventory/medicines/${medicineId}/offers`, {
+      buyerKind: "patient",
+      buy: 1,
+      take: 1,
+      price: null,
+      name: "Patients' Buy 1 Take 1",
+      startsOn: todayManila(),
+    });
+    expect(patients.status).toBe(200);
+    const patientsOffer = ((await patients.json()) as { id: number }).id;
+    const data = (ref: string) =>
+      order(ref, {
+        items: [{ name: "Letrozole 2.5 mg", quantity: 2, unitPrice: 1500, lineTotal: 3000 }],
+        subtotal: 3000,
+        total: 3150,
+        documents: [{ id: `rx-${ref}`, kind: "prescription", url: "https://files.test/rx.png" }],
+      });
+    try {
+      expect((await call("order.created", data("2MG-100070"))).status).toBe(200);
+      const id = (await caseOfRef("2MG-100070")) as number;
+      const lead = await read<LeadCase>("jane", `/api/leads/${id}`);
+      // The website's price is the list's: no reason to give, nothing "above the list".
+      expect(lead.quote.lines).toEqual([
+        expect.objectContaining({ qty: 2, unitPrice: 150000, listPrice: 150000, reason: null }),
+      ]);
+      expect(lead.step.value).toBe("ready");
+      const placed = await post("jane", `/api/leads/${id}/order`);
+      expect(placed.status).toBe(200);
+      const orderId = ((await placed.json()) as { id: number }).id;
+      const detail = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);
+      // One line, at the Website price; no free pieces from the patients' offer.
+      expect(detail.items).toEqual([
+        expect.objectContaining({ priceKind: "website", unitPrice: 150000, listPrice: 150000, free: false }),
+      ]);
+      expect(detail.findings.filter((one) => one.kind === "price")).toEqual([]);
+      // No ID is asked for on a plain website order: not by Management, not by Finance's list.
+      expect(detail.findings.map((one) => one.short)).not.toContain("No patient ID");
+      expect(detail.paperList.find((paper) => paper.kind === "valid_id")?.needed).toBe(false);
+
+      // An offer made for website orders: the next website order takes it, and the website is told.
+      const forWebsite = await post("sarla", `/api/inventory/medicines/${medicineId}/offers`, {
+        buyerKind: "website",
+        buy: 1,
+        take: 1,
+        price: null,
+        name: "Website Christmas offer",
+        startsOn: todayManila(),
+      });
+      expect(forWebsite.status).toBe(200);
+      const websiteOffer = ((await forWebsite.json()) as { id: number }).id;
+      expect((await call("order.created", data("2MG-100071"))).status).toBe(200);
+      const second = (await caseOfRef("2MG-100071")) as number;
+      const placedSecond = await post("jane", `/api/leads/${second}/order`);
+      expect(placedSecond.status).toBe(200);
+      const withOffer = await read<OrderDetail>(
+        "sarla",
+        `/api/orders/${((await placedSecond.json()) as { id: number }).id}`,
+      );
+      expect(withOffer.items).toEqual([
+        expect.objectContaining({ free: false, unitPrice: 150000 }),
+        expect.objectContaining({ free: true, qty: 2, reason: "Website Christmas offer" }),
+      ]);
+      // The stock link sends the Website price and the offer.
+      const products = (await catalogProducts(db)).map((one) => one.product);
+      expect(products.find((one) => one.id === medicine?.webId) ?? products.find((one) => one.name === "Letrozole")).toMatchObject({
+        price: 1500,
+        patientPrice: null,
+        offer: { name: "Website Christmas offer", buy: 1, take: 1 },
+      });
+      expect((await post("sarla", `/api/inventory/offers/${websiteOffer}/end`)).status).toBe(200);
+
+      // A senior citizen's website order keeps to the patient's price (the law's discount is
+      // worked out from it) and still needs the ID; only a plain order reads the Website list.
+      expect(
+        (await call("order.created", { ...data("2MG-100072"), benefit: { type: "senior", status: "pending" } })).status,
+      ).toBe(200);
+      const senior = await read<LeadCase>("jane", `/api/leads/${(await caseOfRef("2MG-100072")) as number}`);
+      expect(senior.quote.lines).toEqual([expect.objectContaining({ listPrice: 140000 })]);
+      expect(senior.step.value).toBe("papers");
+    } finally {
+      await post("sarla", `/api/inventory/offers/${patientsOffer}/end`);
+      await post("sarla", `/api/inventory/medicines/${medicineId}/prices`, { prices: { website: null } });
+    }
+  });
 });
 
 describe("a prescription or enquiry from a website", () => {
@@ -518,7 +635,36 @@ describe("the stock link (the old CRM's catalogue push)", () => {
     expect(refused.failed).toBeTruthy();
     answer = { status: 200, json: { ok: true } };
     expect((await pushCatalog(db, id)).sent).toBe(1);
-  });
+
+    // Real time (14 Dec, "keep it real time sync"): a price saved on the screen reaches the
+    // website by itself within seconds, with no one pressing anything.
+    const board = async () => {
+      const res = await app.request("/api/inventory/website", { headers: { cookie: cookies.sarla as string } });
+      expect(res.status).toBe(200);
+      return (await res.json()) as WebsiteBoard;
+    };
+    const inSync = await board();
+    expect(inSync.site).toMatchObject({ id, linkOn: true, error: null });
+    expect(inSync.rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({ sync: "sent" });
+    watchCatalog(db);
+    const before = posted.length;
+    const priced = await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: 123400 } });
+    expect(priced.status).toBe(200);
+    expect((await board()).rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({
+      sync: "waiting",
+      priceFrom: "website",
+      price: 1234,
+    });
+    await new Promise((done) => setTimeout(done, 4500));
+    expect(posted.length).toBe(before + 1);
+    const pushed = JSON.parse(posted.at(-1)?.body ?? "{}") as { products: { id: string; price: number }[] };
+    expect(pushed.products).toEqual([expect.objectContaining({ id: medicine?.webId, price: 1234 })]);
+    expect((await board()).rows.find((row) => row.medicineId === medicine?.id)).toMatchObject({ sync: "sent" });
+    // Only those who look after the stock, the prices or the websites read it.
+    const seller = await app.request("/api/inventory/website", { headers: { cookie: cookies.jane as string } });
+    expect(seller.status).toBe(403);
+    await post("sarla", `/api/inventory/medicines/${medicine?.id}/prices`, { prices: { website: null } });
+  }, 20000);
 });
 
 

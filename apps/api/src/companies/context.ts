@@ -18,7 +18,21 @@ export type CompanyRef = {
   loginDomain: string;
   /** The first company, in the server's own database: webhooks and the robots work for it. */
   home: boolean;
+  /** The extras it has, switched in our control panel (FEATURES); a ref without them has none. */
+  features?: readonly FeatureKey[];
 };
+
+/** Extras a company has or not, switched in our control panel (11 Dec 2026, the developer: "PAP is an
+ *  exclusive feature for our company; not all companies will have PAP"). */
+export const FEATURES = [
+  {
+    key: "pap",
+    label: "PAP (Patient Assistance Program)",
+    about: "Guarantee letters worked by a PAP person, the PAP section in the Sales Hub, handing a patient to PAP.",
+  },
+] as const;
+export type FeatureKey = (typeof FEATURES)[number]["key"];
+export const FEATURE_KEYS = FEATURES.map((one) => one.key) as FeatureKey[];
 
 const current = new AsyncLocalStorage<CompanyRef>();
 
@@ -37,6 +51,14 @@ export const setOtherCompanies = (hook: OtherCompanies | null): void => {
   others = hook;
 };
 export const otherCompanies = (): OtherCompanies | null => others;
+
+/** Whether this company has an extra. With one company (COMPANIES not on) it has them all, as before. */
+export const hasFeature = (key: FeatureKey): boolean => {
+  const company = companyNow();
+  return company ? (company.features ?? []).includes(key) : true;
+};
+/** The extras this company has (all of them with one company). */
+export const companyFeatures = (): FeatureKey[] => FEATURE_KEYS.filter((key) => hasFeature(key));
 
 /** Runs work (a request, a timed job) as one company's. */
 export const asCompany = <T>(company: CompanyRef, work: () => T): T => current.run(company, work);

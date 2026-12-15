@@ -10,11 +10,23 @@ export const BUYER_TYPES: { key: BuyerType; label: string }[] = [
   { key: "doctor", label: "Doctor" },
   { key: "distributor", label: "Distributor" },
   { key: "drugstore", label: "Drugstore" },
-  { key: "bidding", label: "Bidding" },
+];
+// No Bidding price (12 Dec, the developer): a bid's price is set for each tender by the bidding
+// team, approved, and the lowest wins; it is the tender's (tender_line), never a list price. The
+// rows kept from the old price sheet stay as history and are offered nowhere.
+
+/** The price lists a medicine keeps: one for each kind of buyer, and the Website list — what the
+ *  company's websites sell it for (Aryan, 13 Dec). The Website list is no kind of buyer: it is
+ *  set with the other prices in Inventory and offered on no order form; a website's order is
+ *  priced from it and the stock link sends it to the website. */
+export const WEBSITE_PRICE = "website" as const;
+export const PRICE_LISTS: { key: BuyerType; label: string }[] = [
+  ...BUYER_TYPES,
+  { key: WEBSITE_PRICE, label: "Website" },
 ];
 
 export const buyerLabel = (key: string) =>
-  BUYER_TYPES.find((type) => type.key === key)?.label ?? key;
+  PRICE_LISTS.find((type) => type.key === key)?.label ?? key;
 
 /** Who receives, moves and counts stock, and posts stock news. */
 export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch"];
@@ -91,9 +103,12 @@ export const levelSql = sql`(case when m.reorder_level > 0 then m.reorder_level
     else ceil(coalesce((select sum(-sm.qty) from stock_move sm where sm.medicine_id = m.id and sm.kind = 'deliver'
       and sm.at >= now() - (${AUTO_SALES_DAYS}::int * interval '1 day')), 0) * ${AUTO_COVER_DAYS}::float8 / ${AUTO_SALES_DAYS}::float8) end)::int`;
 
-export function stockStatus(sellable: number, reorderLevel: number): StockStatus {
+/** Out: nothing sellable on the shelf. Low: what is free to sell (the shelf less the pieces promised
+ *  to placed orders) is at or under its level: the one rule of every page, the purchase board's
+ *  "Buy again" included (14 Dec: the tile read 0 low while "To reorder" listed 3 and "Buy again" 4). */
+export function stockStatus(sellable: number, reorderLevel: number, free: number = sellable): StockStatus {
   if (sellable <= 0) return "out";
-  if (reorderLevel > 0 && sellable <= reorderLevel) return "low";
+  if (reorderLevel > 0 && free <= reorderLevel) return "low";
   return "ok";
 }
 

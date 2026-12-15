@@ -26,6 +26,7 @@
 // dropped, Not paid yet, New, Not on my list) each with its count, which is always its list. "Tier"
 // is never said: his visits a month (4, 2 or once), kept on the seat's list as before.
 
+import { hasPap } from "../menus";
 import type { CustomerDetail, CustomerList, RxBuyWay, RxDay, RxDoctorBar, RxDoctorChip, RxDoctorList, RxField } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, HeartHandshake, Phone, Search, UserPlus } from "lucide-react";
@@ -50,8 +51,10 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 export function PapLine() {
   const query = useRxDay();
   const [open, setOpen] = useState(false);
+  const me = useMe().data;
   const pap = query.data?.pap;
-  if (!pap) return null;
+  // A company without PAP (our control panel's switch) has no guarantee-letter line here.
+  if (!pap || !hasPap(me)) return null;
   const owed = pap.owed ?? 0;
   return (
     <>

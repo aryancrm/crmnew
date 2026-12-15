@@ -11,6 +11,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiFailure, onViewingRefusal } from "../api";
 import { ME } from "../auth";
 import { Button, Dialog, Field, Problem } from "../ui";
+import { APP_HOME } from "../menus";
 
 const ALIVE_EVERY_MS = 60_000;
 
@@ -101,7 +102,7 @@ export function LookingBar({ me }: { me: Me }) {
   const back = async () => {
     setBusy(true);
     await api("/api/auth/view/back", { method: "POST" }).catch(() => undefined);
-    window.location.href = "/";
+    window.location.href = APP_HOME;
   };
   const stop = async () => {
     setBusy(true);

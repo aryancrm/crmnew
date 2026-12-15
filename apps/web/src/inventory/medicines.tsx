@@ -13,6 +13,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { MedicineDialog } from "./dialogs";
 import { StockReportPage } from "./stock-report";
+import { StockViews } from "./views";
 import { MedicineRequestDialog, MyRequests } from "./requests";
 import {
   Button,
@@ -27,7 +28,6 @@ import {
   packPrice,
   peso,
 } from "../ui";
-import { STRIP } from "../home/figures";
 import { StatusPill } from "./inventory";
 import { NoResults } from "../no-results";
 import { medicineLabel } from "./names";
@@ -182,25 +182,33 @@ function AllMedicines() {
           )
         }
       />
-      {/* The coloured tiles, touching, as on My Hospitals (Aryan, 27 Nov); each still opens its list. */}
-      <div className="grid grid-cols-2 lg:grid-cols-4">
+      <StockViews />
+      {/* Each count opens its list (the big coloured tiles were the Overview's again, 14 Dec: the
+          same counts now sit on the filter itself). */}
+      <nav aria-label="Show" className="flex flex-wrap gap-2">
         {(
           [
-            ["Medicines", count(data.rows.length), `${count(data.categories.length)} ${data.categories.length === 1 ? "category" : "categories"}`, "?"],
-            ["Low on stock", count(low), low ? "at or under the reorder level" : "none", "?stock=low"],
-            ["Out of stock", count(out), out ? "nothing sellable" : "none", "?stock=out"],
-            ["Promos running", count(promos), promos ? "today" : "none today", "?stock=promo"],
+            ["", "All medicines", data.rows.length],
+            ["low", "Low on stock", low],
+            ["out", "Out of stock", out],
+            ["promo", "Promos running today", promos],
           ] as const
-        ).map(([label, value, hint, to], n) => (
-          <Link key={label} to={to} className={`p-3 transition-opacity hover:opacity-95 ${STRIP[n % STRIP.length]}`}>
-            <p className="text-[12px] opacity-85">{label}</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-            <p className="truncate text-[11.5px] opacity-85" title={hint}>
-              {hint}
-            </p>
+        ).map(([key, label, value]) => (
+          <Link
+            key={label}
+            to={key ? `?stock=${key}` : "?"}
+            aria-current={stock === key ? "true" : undefined}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ring-1 ${
+              stock === key ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-ink ring-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            {label}
+            <span className={`tabular-nums ${stock === key ? "text-white/80" : key === "out" && value ? "text-bad" : key === "low" && value ? "text-amber-700" : "text-ink-2"}`}>
+              {count(value)}
+            </span>
           </Link>
         ))}
-      </div>
+      </nav>
 
       <div className="flex flex-wrap gap-3">
         <div className="relative min-w-0 flex-[3_1_16rem]">
@@ -231,15 +239,6 @@ function AllMedicines() {
               </option>
             ))}
           </select>
-        )}
-        {stock && (
-          <button
-            type="button"
-            onClick={() => set("stock", "")}
-            className="h-10 shrink-0 rounded-lg px-3 text-xs font-semibold text-emerald-700 ring-1 ring-slate-200 hover:bg-slate-50"
-          >
-            {stock === "promo" ? "Promos only" : stock === "out" ? "Out of stock only" : "Low on stock only"} · Show all
-          </button>
         )}
       </div>
 

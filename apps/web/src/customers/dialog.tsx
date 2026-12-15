@@ -1,25 +1,30 @@
 // Adding or changing a customer. While a name or number is typed it asks the API whether this
 // is someone already on file, so the same hospital or patient isn't added twice.
 
-import { formatPhone } from "@2mg/api/phone";
+import { DIVISION_BUYERS, divisionOf } from "@2mg/api/divisions";
 import type {
   CustomerCan,
   CustomerDetail,
   CustomerKind,
   CustomerList,
+  CustomerField,
+  CustomerFieldList,
   CustomerMatch,
+  ProfileValue,
   CustomerPaperKind,
   PaymentTerms,
 } from "@2mg/api/types";
 import { FileCheck2, Paperclip, TriangleAlert, UserCheck, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { PlacePicker, type PickedPlace } from "../places/place-picker";
 import { PAPER_ACCEPT } from "../photo";
 import { Button, Dialog, Field, INPUT, Problem, useAction } from "../ui";
 import { Notice } from "../notice";
+import { PhoneInput } from "../phone-input";
 
 /** The kinds that buy with a licence to operate: the hub asked them for it and three papers. */
 const LICENSED: CustomerKind[] = ["hospital", "distributor", "drugstore"];
@@ -61,6 +66,8 @@ export function CustomerDialog(props: {
   name?: string;
   /** Changing this customer instead of adding one. */
   detail?: CustomerDetail;
+  /** The Division the customer is added for (the order form's picked one); else the seller's own. */
+  division?: string | null;
   onClose: () => void;
   onSaved?: (id: number, name: string) => void;
   /** Picking a customer already on file (the order form): "Use this one" instead of Open. */
@@ -69,14 +76,61 @@ export function CustomerDialog(props: {
   const queries = useQueryClient();
   const action = useAction();
   const now = props.detail?.customer;
-  const [kind, setKind] = useState<CustomerKind>(now?.kind ?? props.kind ?? "hospital");
+  // Only the kinds the Division sells to (12 Dec, the developer: "adding a customer is based on the
+  // user's Division"): RX Business adds patients and doctors, B2B drugstores and distributors. A
+  // seller's own Division(s) unless one is given; Management, the CEO and the Admin add any kind.
+  const me = useMe().data;
+  const ownDivisions = props.division
+    ? [props.division]
+    : me && !["management", "admin", "ceo"].includes(me.role)
+      ? (me.divisions ?? (me.channel?.division ? [me.channel.division] : [])).map(divisionOf).filter((one): one is string => Boolean(one))
+      : [];
+  const allowed = new Set(ownDivisions.flatMap((one) => DIVISION_BUYERS[one] ?? []));
+  const kinds = allowed.size ? props.kinds.filter((entry) => allowed.has(entry.key)) : props.kinds;
+  const [kind, setKind] = useState<CustomerKind>(
+    now?.kind ?? (props.kind && (props.onlyKind || kinds.some((entry) => entry.key === props.kind)) ? props.kind : (kinds[0]?.key ?? props.kind ?? "hospital")),
+  );
   const [name, setName] = useState(now?.name ?? props.name ?? "");
+  // A patient's or doctor's title, first and last name (getmeds-system's form, 12 Dec); the name the
+  // lists show is made of them. One on file from before has its name split once to start from.
+  const person = kind === "patient" || kind === "doctor";
+  const started = splitName(now && !now.firstName && !now.lastName ? now.name : now ? "" : (props.name ?? ""));
+  const [title, setTitle] = useState(now?.title ?? started.title ?? (props.kind === "doctor" ? "Dr." : ""));
+  const [firstName, setFirstName] = useState(now?.firstName ?? started.first);
+  const [lastName, setLastName] = useState(now?.lastName ?? started.last);
+  const fullName = person ? [kind === "doctor" ? title : "", firstName.trim(), lastName.trim()].filter(Boolean).join(" ") : name.trim();
+  useEffect(() => {
+    if (kind === "doctor" && !title) setTitle("Dr.");
+    // A patient has no title (12 Dec, the developer): only a doctor's name carries one.
+    if (kind !== "doctor" && title) setTitle("");
+  }, [kind]);
+  // Where the medicine goes, when it isn't the address (getmeds-system's Shipping address).
+  const [sameDelivery, setSameDelivery] = useState(!now?.deliveryAddress);
+  const [deliveryAddress, setDeliveryAddress] = useState(now?.deliveryAddress ?? "");
+  // A business's person to call (getmeds-system's contact person).
+  const [contactName, setContactName] = useState(now?.contactName ?? "");
+  const [contactRole, setContactRole] = useState(now?.contactRole ?? "");
+  const [contactPhone, setContactPhone] = useState(now?.contactPhone ?? "");
+  // The Customer Type's own questions (ovio's forms; the Admin keeps the list).
+  const questions = useQuery({ queryKey: ["customer-fields"], queryFn: () => api<CustomerFieldList>("/api/customer-fields") });
+  const asked = (questions.data?.fields ?? []).filter(
+    (field) =>
+      !field.hidden &&
+      (field.kinds.length === 0 || field.kinds.includes(kind)) &&
+      (field.divisions.length === 0 || ownDivisions.length === 0 || field.divisions.some((one) => ownDivisions.includes(one))),
+  );
+  const [answers, setAnswers] = useState<Record<string, ProfileValue>>(() => shownAnswers(now?.profile ?? {}, questions.data?.fields));
+  // The questions came after the window opened: show the answers on file in their own shape (money in pesos).
+  const answersShown = useRef(Boolean(questions.data));
+  useEffect(() => {
+    if (answersShown.current || !questions.data) return;
+    answersShown.current = true;
+    setAnswers(shownAnswers(now?.profile ?? {}, questions.data.fields));
+  }, [questions.data]);
   const [phone, setPhone] = useState(now?.phone ?? "");
   const [email, setEmail] = useState(now?.email ?? "");
   // Asked every time, as on a new enquiry: each step of their orders is emailed to them. "No
   // email" says they truly have none (a doctor who only texts, a small clinic).
-  const [noEmail, setNoEmail] = useState(false);
-  const [emailMissing, setEmailMissing] = useState(false);
   // The town and barangay picked from the PSA's list (30 Nov, places phase B); a town typed before
   // stays shown beside the picker until one is picked.
   const [place, setPlace] = useState<PickedPlace>({ town: now?.townCode ?? null, barangay: now?.barangayCode ?? null });
@@ -102,7 +156,6 @@ export function CustomerDialog(props: {
   const [licenceIssued, setLicenceIssued] = useState(now?.licenceIssued ?? "");
   const [files, setFiles] = useState<Partial<Record<CustomerPaperKind, File>>>({});
   // A distributor or drugstore may follow up its papers (the hub's "submit anyway").
-  const [followUp, setFollowUp] = useState(false);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [note, setNote] = useState(now?.note ?? "");
   const [areaId, setAreaId] = useState(String(now?.areaId ?? ""));
@@ -111,6 +164,7 @@ export function CustomerDialog(props: {
   const [credit, setCredit] = useState(now?.creditLimit ? String(now.creditLimit / 100) : "");
 
   const business = kind !== "patient";
+  const contactAsked = kind === "hospital" || kind === "drugstore" || kind === "distributor" || kind === "government";
   const licensed = LICENSED.includes(kind);
   const onFile = new Set((props.detail?.papers ?? []).map((paper) => paper.kind));
   // The hub's list, missing from what is typed and attached.
@@ -129,12 +183,20 @@ export function CustomerDialog(props: {
     : [];
   // From the field a hospital is added whole (the hub's "Hospital Creation Restricted"); a
   // distributor or drugstore with something missing goes on once its follow-up is promised.
-  const blocked =
-    !now &&
-    !props.can.manage &&
-    lacking.length > 0 &&
-    (kind === "hospital" || !followUp);
-  const typed = useSettled({ name: name.trim(), phone: phone.trim(), kind, licence: kind === "doctor" ? licenceNo.trim() : "" });
+  const blocked = false;
+  // A business's licence and papers, folded when adding: they are asked on its first order.
+  const [papersOpen, setPapersOpen] = useState(false);
+  // The name is checked only once it is whole (12 Dec, the developer): a person's first and last
+  // name, a business's name of 5 letters or more. "Dr. A" alone no longer lists every doctor.
+  const nameWhole = person
+    ? firstName.trim().length >= 2 && lastName.trim().length >= 2
+    : name.trim().length >= 5;
+  const typed = useSettled({
+    name: nameWhole ? fullName : "",
+    phone: phone.trim(),
+    kind,
+    licence: kind === "doctor" ? licenceNo.trim() : "",
+  });
   const check = useQuery({
     queryKey: ["customers", "check", typed],
     queryFn: async () =>
@@ -145,21 +207,28 @@ export function CustomerDialog(props: {
       ).matches,
     enabled:
       !now &&
-      (typed.name.length >= 3 || typed.phone.replace(/\D/g, "").length >= 7 || typed.licence.replace(/\D/g, "").length >= 4),
+      (typed.name.length > 0 || typed.phone.replace(/\D/g, "").length >= 7 || typed.licence.replace(/\D/g, "").length >= 4),
   });
   const matches = now ? [] : (check.data ?? []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!email.trim() && !noEmail) {
-      setEmailMissing(true);
-      return;
-    }
+    // Only the type, the name and the phone are needed to add a customer (12 Dec, the developer):
+    // what the order needs (the address, a business's licence and papers) is asked on its order and
+    // goes onto this same file.
     let saved = now?.id;
     const done = await action.run(async () => {
       const body = {
         kind,
-        name,
+        name: fullName,
+        title: person ? title || null : null,
+        firstName: person ? firstName : null,
+        lastName: person ? lastName : null,
+        deliveryAddress: sameDelivery ? null : deliveryAddress,
+        contactName: contactAsked ? contactName : null,
+        contactRole: contactAsked ? contactRole : null,
+        contactPhone: contactAsked ? contactPhone : null,
+        profile: profileToSend(asked, answers),
         phone,
         email,
         // A picked town names itself on the server; an old typed one is kept as it was.
@@ -215,7 +284,7 @@ export function CustomerDialog(props: {
       return;
     }
     props.onClose();
-    if (saved) props.onSaved?.(saved, name.trim());
+    if (saved) props.onSaved?.(saved, fullName);
   }
 
   const label = props.kinds.find((entry) => entry.key === kind)?.label ?? "customer";
@@ -230,9 +299,9 @@ export function CustomerDialog(props: {
       <form onSubmit={submit} className="flex flex-col gap-4">
         {!now && !props.onlyKind && (
           <fieldset className="space-y-1.5">
-            <legend className="text-xs font-semibold text-slate-600">Kind</legend>
+            <legend className="text-xs font-semibold text-slate-600">Customer Type</legend>
             <div className="flex flex-wrap gap-1.5">
-              {props.kinds.map((entry) => (
+              {kinds.map((entry) => (
                 <button
                   key={entry.key}
                   type="button"
@@ -250,31 +319,47 @@ export function CustomerDialog(props: {
             </div>
           </fieldset>
         )}
-        {/* The phone number first: it is how a customer is known, and an existing one shows
-            as soon as it is typed. */}
+        {/* The name first, then the phone (12 Dec, the developer): a person's title, first and
+            last name on one line; an existing customer shows once the name or number is whole. */}
+        {person ? (
+          <div className={`grid gap-3 ${kind === "doctor" ? "sm:grid-cols-[7rem_1fr_1fr]" : "sm:grid-cols-2"}`}>
+            {kind === "doctor" && (
+            <Field label="Title" error={action.at("title")}>
+              {(field) => (
+                <select {...field} className={INPUT} value={title} onChange={(event) => setTitle(event.target.value)}>
+                  {["Dr.", "Dra."].map((one) => (
+                    <option key={one} value={one}>
+                      {one}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            )}
+            <Field label="First name" error={action.at("firstName") ?? action.at("name")}>
+              {(field) => <input {...field} className={INPUT} value={firstName} onChange={(event) => setFirstName(event.target.value)} />}
+            </Field>
+            <Field label="Last name" error={action.at("lastName")}>
+              {(field) => <input {...field} className={INPUT} value={lastName} onChange={(event) => setLastName(event.target.value)} />}
+            </Field>
+          </div>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
+          {!person && (
+            <Field label={`${label}'s name`} error={action.at("name")}>
+              {(field) => (
+                <input
+                  {...field}
+                  className={INPUT}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
           <Field label="Phone" error={action.at("phone")}>
             {(field) => (
-              <input
-                {...field}
-                className={`${INPUT} font-mono`}
-                type="tel"
-                inputMode="tel"
-                placeholder="0917 123 4567"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                onBlur={(event) => setPhone(formatPhone(event.target.value) ?? "")}
-              />
-            )}
-          </Field>
-          <Field label={`${label}'s name`} error={action.at("name")}>
-            {(field) => (
-              <input
-                {...field}
-                className={INPUT}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
+              <PhoneInput {...field} className={INPUT} value={phone} onValue={setPhone} />
             )}
           </Field>
         </div>
@@ -354,85 +439,61 @@ export function CustomerDialog(props: {
           </div>
         )}
 
-        {matches.length > 0 && (
-          <Notice icon={UserCheck} title="Already on file?">
-            Check before adding again.
-            <div className="mt-1.5 flex flex-col gap-1.5 text-xs text-slate-800">
-            {matches.map((match) => (
-              <div key={match.id} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{match.name}</span>
-                <span>
-                  {props.kinds.find((entry) => entry.key === match.kind)?.label}
-                  {match.city ? ` · ${match.city}` : ""}
-                  {match.phone ? ` · ${match.phone}` : ""}
-                  {match.medrep ? ` · looked after by ${match.medrep}` : ""}
-                  {match.why === "phone" ? " · same number" : match.why === "licence" ? " · same PRC number" : ""}
+        {matches[0] && (() => {
+          const match = matches[0];
+          const others = matches.length - 1;
+          return (
+            <Notice icon={UserCheck} title={`${match.name} is already on file`}>
+              <span className="text-xs text-slate-800">
+                {props.kinds.find((entry) => entry.key === match.kind)?.label}
+                {match.city ? ` · ${match.city}` : ""}
+                {match.medrep ? ` · looked after by ${match.medrep}` : ""}
+                {match.why === "phone" ? " · same phone number" : match.why === "licence" ? " · same PRC number" : ""}
+              </span>
+              {/* A doctor already on file may be named on an order whoever looks after him: the
+                  order only says who sent the patient. */}
+              {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
+                (props.onPick ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      props.onPick?.(match.id, match.name);
+                      props.onClose();
+                    }}
+                    className="ml-2 text-xs font-semibold text-brand-dark underline-offset-2 hover:underline"
+                  >
+                    Use this one
+                  </button>
+                ) : (
+                  <Link to={`/customers/${match.id}`} onClick={props.onClose} className="ml-2 text-xs font-semibold text-brand-dark">
+                    Open
+                  </Link>
+                ))}
+              {others > 0 && (
+                <span className="mt-1 block text-xs text-slate-600">
+                  Also close: {matches.slice(1).map((m) => m.name).join(", ")}.
                 </span>
-                {/* A doctor already on file may be named on an order whoever looks after him: the
-                    order only says who sent the patient. */}
-                {(match.mine || (props.onlyKind && props.onPick && match.kind === kind)) &&
-                  (props.onPick ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        props.onPick?.(match.id, match.name);
-                        props.onClose();
-                      }}
-                      className="font-semibold text-brand-dark underline-offset-2 hover:underline"
-                    >
-                      Use this one
-                    </button>
-                  ) : (
-                    <Link
-                      to={`/customers/${match.id}`}
-                      onClick={props.onClose}
-                      className="font-semibold text-brand-dark"
-                    >
-                      Open
-                    </Link>
-                  ))}
-              </div>
-            ))}
-            </div>
-          </Notice>
-        )}
+              )}
+            </Notice>
+          );
+        })()}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Field
               label="Email"
-              error={
-                emailMissing
-                  ? "Type their email, or tick “No email”: each step of their orders is emailed to them."
-                  : action.at("email")
-              }
+              error={action.at("email")}
             >
               {(field) => (
                 <input
                   {...field}
                   className={INPUT}
                   type="email"
-                  disabled={noEmail}
                   value={email}
-                  onChange={(event) => {
-                    setEmailMissing(false);
-                    setEmail(event.target.value);
-                  }}
+                  onChange={(event) => setEmail(event.target.value)}
                 />
               )}
             </Field>
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-              <input
-                type="checkbox"
-                checked={noEmail}
-                onChange={(event) => {
-                  setNoEmail(event.target.checked);
-                  setEmailMissing(false);
-                  if (event.target.checked) setEmail("");
-                }}
-              />
-              No email
-            </label>
           </div>
         </div>
         <PlacePicker
@@ -442,15 +503,81 @@ export function CustomerDialog(props: {
           townError={action.at("townCode") ?? action.at("city")}
           barangayError={action.at("barangayCode")}
         />
-        {licensed && (
+        <Field label="Street address (house, street, building)" error={action.at("address")}>
+          {(field) => (
+            <input
+              {...field}
+              className={INPUT}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          )}
+        </Field>
+        <label className="-mt-2 flex items-center gap-2 text-[12.5px] text-slate-700">
+          <input type="checkbox" checked={sameDelivery} onChange={(event) => setSameDelivery(event.target.checked)} />
+          Deliver to this address
+        </label>
+        {!sameDelivery && (
+          <Field label="Deliver to" error={action.at("deliveryAddress")}>
+            {(field) => (
+              <input
+                {...field}
+                className={INPUT}
+                placeholder="Where the medicine goes: house, street, building, town"
+                value={deliveryAddress}
+                onChange={(event) => setDeliveryAddress(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {contactAsked && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Person to call" error={action.at("contactName")}>
+              {(field) => <input {...field} className={INPUT} value={contactName} onChange={(event) => setContactName(event.target.value)} />}
+            </Field>
+            <Field label="Their position" error={action.at("contactRole")}>
+              {(field) => (
+                <>
+                  <input
+                    {...field}
+                    className={INPUT}
+                    list="contact-roles"
+                    placeholder="Purchaser, pharmacist…"
+                    value={contactRole}
+                    onChange={(event) => setContactRole(event.target.value)}
+                  />
+                  <datalist id="contact-roles">
+                    {["Purchaser", "Purchase head", "Pharmacist", "OR nurse", "Owner", "Manager", "BAC secretariat"].map((one) => (
+                      <option key={one} value={one} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+            <Field label="Their phone" error={action.at("contactPhone")}>
+              {(field) => (
+                <PhoneInput {...field} className={INPUT} value={contactPhone} onValue={setContactPhone} />
+              )}
+            </Field>
+          </div>
+        )}
+        {licensed && !now && !papersOpen && (
+          <button
+            type="button"
+            onClick={() => setPapersOpen(true)}
+            className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-xs"
+          >
+            <span className="font-semibold text-slate-700">Licence and papers</span>
+            <span className="text-slate-500">Optional now · asked on their first order · add now</span>
+          </button>
+        )}
+        {licensed && (now || papersOpen) && (
           // The hub's new-customer form for a business: its licence to operate and three papers.
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
               <Paperclip className="size-4 text-brand" aria-hidden="true" /> Licence and papers
               <span className="font-normal text-slate-500">
-                {kind === "hospital"
-                  ? "· all needed for a hospital"
-                  : "· Management checks what is missing"}
+                {now ? "· Management checks what is missing" : "· what isn't here now is asked on their first order"}
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -566,60 +693,30 @@ export function CustomerDialog(props: {
               })}
             </ul>
             {lacking.length > 0 && !now && (
-              <Notice
-                icon={kind === "hospital" && !props.can.manage ? TriangleAlert : FileCheck2}
-                title={
-                  kind === "hospital" && !props.can.manage ? (
-                    "A hospital can't be added yet."
-                  ) : (
-                    <>Missing: {lacking.join(", ")}.</>
-                  )
-                }
-              >
-                {kind === "hospital" && !props.can.manage ? (
-                  <>Missing: {lacking.join(", ")}.</>
-                ) : props.can.manage ? (
-                  "Add them when you have them."
-                ) : null}
-                {kind !== "hospital" && !props.can.manage && (
-                  <label className="mt-1.5 flex items-center gap-2 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={followUp}
-                      onChange={(event) => setFollowUp(event.target.checked)}
-                    />
-                    I'll follow up on the missing ones: add it anyway (Management reviews it)
-                  </label>
-                )}
-              </Notice>
+              <span className="text-xs text-slate-500">
+                Still missing: {lacking.join(", ")}. The order form asks for them on their first order.
+              </span>
             )}
           </div>
         )}
 
+        {asked.length > 0 && (
+          <ProfileQuestions fields={asked} answers={answers} onChange={setAnswers} errorAt={action.at} />
+        )}
+
         {/* What isn't needed to place an order, folded: open it to add more. */}
         <details
-          open={Boolean(address || specialty || (!licensed && ((kind !== "doctor" && licenceNo) || licenceExpires || tin)) || note)}
+          open={Boolean(specialty || (!licensed && ((kind !== "doctor" && licenceNo) || licenceExpires || tin)) || note)}
           className="group rounded-xl border border-slate-200 bg-white"
         >
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
             More details
             <span className="text-[11px] font-normal text-slate-400">
-              Address
-              {business && !licensed ? (kind === "doctor" ? ", specialty, licence expiry, TIN" : ", LTO, TIN") : ""}, note ·
+              {business && !licensed ? (kind === "doctor" ? "Specialty, licence expiry, TIN, note" : "LTO, TIN, note") : "Note"} ·
               optional
             </span>
           </summary>
           <div className="flex flex-col gap-3 border-t border-slate-100 p-3">
-            <Field label="Address (house, street, building)">
-              {(field) => (
-                <input
-                  {...field}
-                  className={INPUT}
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                />
-              )}
-            </Field>
             {kind === "doctor" && (
               <Field label="Specialty">
                 {(field) => (
@@ -794,5 +891,128 @@ export function CustomerDialog(props: {
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** A whole name split to start from: a title in front (Dr., Ms.), the last word the last name. */
+function splitName(whole: string): { title: string | null; first: string; last: string } {
+  const words = whole.trim().split(/\s+/).filter(Boolean);
+  const title = words[0] && /^(dr|mr|ms|mrs)\.?$/i.test(words[0]) ? `${words[0].replace(/\.$/, "").replace(/^./, (c) => c.toUpperCase())}.` : null;
+  const rest = title ? words.slice(1) : words;
+  if (rest.length <= 1) return { title, first: rest[0] ?? "", last: "" };
+  return { title, first: rest.slice(0, -1).join(" "), last: rest[rest.length - 1] ?? "" };
+}
+
+/** The answers as the form edits them: money in pesos, numbers as typed. */
+function shownAnswers(profile: Record<string, ProfileValue>, fields: CustomerField[] | undefined): Record<string, ProfileValue> {
+  const shown: Record<string, ProfileValue> = {};
+  for (const [key, value] of Object.entries(profile)) {
+    const field = fields?.find((one) => one.key === key);
+    shown[key] = field?.type === "money" && typeof value === "number" ? String(value / 100) : typeof value === "number" ? String(value) : value;
+  }
+  return shown;
+}
+
+/** The answers to send: each asked question's, in its kind (money in centavos, numbers as numbers). */
+function profileToSend(fields: CustomerField[], answers: Record<string, ProfileValue>): Record<string, ProfileValue> {
+  const sent: Record<string, ProfileValue> = {};
+  for (const field of fields) {
+    const value = answers[field.key];
+    if (value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length)) {
+      sent[field.key] = null;
+      continue;
+    }
+    if (field.type === "money") sent[field.key] = Math.round(Number(String(value).replace(/,/g, "")) * 100);
+    else if (field.type === "number") sent[field.key] = Number(String(value).replace(/,/g, ""));
+    else sent[field.key] = value;
+  }
+  return sent;
+}
+
+/** The Customer Type's own questions, in their sections (ovio's forms): folded unless one is needed
+ *  or answered. */
+function ProfileQuestions({
+  fields,
+  answers,
+  onChange,
+  errorAt,
+}: {
+  fields: CustomerField[];
+  answers: Record<string, ProfileValue>;
+  onChange: (next: Record<string, ProfileValue>) => void;
+  errorAt: (field: string) => string | undefined;
+}) {
+  const sections = [...new Set(fields.map((field) => field.section))];
+  const set = (key: string, value: ProfileValue) => onChange({ ...answers, [key]: value });
+  const open = fields.some((field) => field.required || (answers[field.key] !== undefined && answers[field.key] !== "" && answers[field.key] !== null));
+  return (
+    <details open={open} className="group rounded-xl border border-slate-200 bg-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900">
+        More about them
+        <span className="text-[11px] font-normal text-slate-400">{sections.join(", ")}</span>
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-slate-100 p-3">
+        {sections.map((section) => (
+          <div key={section} className="flex flex-col gap-2">
+            <div className="text-[11.5px] font-semibold text-slate-700">{section}</div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {fields
+                .filter((field) => field.section === section)
+                .map((field) => {
+                  const value = answers[field.key];
+                  const label = field.required ? `${field.label} *` : field.label;
+                  const wide = field.type === "long_text" || field.type === "multi_choice";
+                  return (
+                    <div key={field.key} className={wide ? "sm:col-span-2" : undefined}>
+                      <Field label={label} error={errorAt(`profile.${field.key}`)}>
+                        {(props) =>
+                          field.type === "choice" ? (
+                            <select {...props} className={INPUT} value={String(value ?? "")} onChange={(event) => set(field.key, event.target.value || null)}>
+                              <option value="">Not set</option>
+                              {field.options.map((one) => (
+                                <option key={one} value={one}>
+                                  {one}
+                                </option>
+                              ))}
+                            </select>
+                          ) : field.type === "multi_choice" ? (
+                            <div id={props.id} className="flex flex-wrap gap-x-4 gap-y-1">
+                              {field.options.map((one) => {
+                                const list = Array.isArray(value) ? value : [];
+                                return (
+                                  <label key={one} className="flex items-center gap-1.5 text-[12.5px] text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={list.includes(one)}
+                                      onChange={(event) => set(field.key, event.target.checked ? [...list, one] : list.filter((x) => x !== one))}
+                                    />
+                                    {one}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          ) : field.type === "long_text" ? (
+                            <textarea {...props} rows={2} className={INPUT} value={String(value ?? "")} onChange={(event) => set(field.key, event.target.value)} />
+                          ) : (
+                            <input
+                              {...props}
+                              className={INPUT}
+                              type={field.type === "date" ? "date" : field.type === "phone" ? "tel" : "text"}
+                              inputMode={field.type === "number" || field.type === "money" ? "decimal" : undefined}
+                              value={String(value ?? "")}
+                              onChange={(event) => set(field.key, event.target.value)}
+                            />
+                          )
+                        }
+                      </Field>
+                      {field.help && <p className="mt-0.5 text-[11px] text-slate-500">{field.help}</p>}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }

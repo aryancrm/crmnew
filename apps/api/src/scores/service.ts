@@ -494,6 +494,7 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
     and (d.day < ${today}::date or d.ended_at is not null)`;
   const [f] = await rows<{
     days: number; calls: number; classed: number; tiered: number; seen: number; enough: number; planned: number; plannedDone: number; reportDays: number; sent: number;
+    areaSales: number; target: number | null;
   }>(
     db,
     sql`with k as materialized (
@@ -511,7 +512,16 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
         (select count(*)::int from visit v where ${due}) as planned,
         (select count(*)::int from visit v where ${due} and v.status = 'done') as "plannedDone",
         (select count(*)::int from field_day d where ${closed}) as "reportDays",
-        (select count(*)::int from field_day d where ${closed} and d.report_status in ('sent', 'seen')) as sent`,
+        (select count(*)::int from field_day d where ${closed} and d.report_status in ('sent', 'seen')) as sent,
+        -- Sales from their area (PLAN 50): orders this month from the customers they visited in the
+        -- last 90 days, whoever placed them.
+        (select coalesce(sum(o.total), 0)::float8 from sales_order o
+          where o.status not in ('draft', 'cancelled')
+            and o.created_at >= (${first}::date)::timestamp at time zone 'Asia/Manila'
+            and o.created_at < ((${upTo}::date + 1)::timestamp at time zone 'Asia/Manila')
+            and o.customer_id in (select distinct v.customer_id from visit v where v.person_id = ${personId} and v.status = 'done'
+              and v.day between ${first}::date - 90 and ${upTo}::date)) as "areaSales",
+        (select t.amount::float8 from sales_target t where t.person_id = ${personId} and t.month = ${first}::date) as target`,
   );
   const x = f as NonNullable<typeof f>;
   const values: Record<string, number | null> = {
@@ -519,8 +529,10 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
     coverage: x.classed ? (x.seen / x.classed) * 100 : null,
     frequency: x.classed ? (x.enough / x.classed) * 100 : null,
     tour: x.planned ? (x.plannedDone / x.planned) * 100 : null,
+    area: x.target && x.target > 0 ? (x.areaSales / x.target) * 100 : null,
     reports: x.reportDays ? (x.sent / x.reportDays) * 100 : null,
   };
+  const peso = (centavos: number) => `₱${Math.round(centavos / 100).toLocaleString("en-PH")}`;
   const notes: Record<string, string> = {
     calls: x.days ? `${x.calls} call${x.calls === 1 ? "" : "s"} closed in ${x.days} field day${x.days === 1 ? "" : "s"}` : "No field day yet this month",
     // Said whom it counts: the doctors on their list (by tier) and the classed customers.
@@ -531,9 +543,18 @@ async function fieldMeasure(db: Database, personId: number, month: string, upTo:
       ? `${x.enough} of ${x.classed} seen as often as their ${x.tiered ? (x.tiered === x.classed ? "tier" : "tier or class") : "class"} asks (so far this month)`
       : "No doctor on my list and no customer with a visit class yet",
     tour: x.planned ? `${x.plannedDone} of ${x.planned} planned visits done` : "No planned visit due yet",
+    area: x.target
+      ? `${peso(x.areaSales)} from the customers I visit, of my ${peso(x.target)} target`
+      : `${peso(x.areaSales)} from the customers I visit; no target this month`,
     reports: x.reportDays ? `${x.sent} of ${x.reportDays} field days with the day report sent` : "No field day done yet",
   };
   return { values, notes, active: Boolean(x.days || x.planned || x.calls) };
+}
+
+/** The field's four KPIs for one person and month (PLAN 50), as the Field work card reads them:
+ *  Field's Dashboard and the lead's view use this one reading. */
+export async function fieldKpis(db: Database, personId: number, month: string, upTo: string) {
+  return fieldMeasure(db, personId, month, upTo);
 }
 
 /** Whom the Field work card's coverage counts, in words: "the 4 doctors on my list by tier and 2
