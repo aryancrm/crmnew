@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Navigation, Plus, X } from "lucide-react";
 import maplibregl, { type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { PageState, Problem, useAction } from "../ui";
@@ -118,69 +118,67 @@ function Today() {
   const workedMinutes = day ? Math.max(0, Math.round((Date.now() - new Date(day.startedAt).getTime()) / 60000) - day.breakMinutes) : 0;
   const dateWords = new Date(`${data.today}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const towns = day?.cities.length ? day.cities : data.plannedCities;
+  const working = Boolean(day) && !closed;
 
-  return (
-    <div className="mx-auto -mt-2 flex max-w-6xl flex-col gap-0 pb-10 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-5">
-      {/* The map, with the day's state over it. */}
-      <div className="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl lg:order-2 lg:h-[calc(100vh-140px)] lg:sticky lg:top-4">
-        {day && !closed && (
-          <div className="absolute inset-x-0 top-0 z-10 bg-[#0d2230] px-4 pt-3 pb-3 text-white">
-            <div className="flex items-center justify-between text-sm font-semibold">
-              <span className="flex items-center gap-2">
-                <span className="size-2 rounded-full bg-emerald-400 ring-4 ring-emerald-400/25" />
-                {day.onBreak ? "On a break" : `Working · ${minutesWords(workedMinutes)}`}
-              </span>
-              <span className="text-[13px] font-medium text-slate-300">{done} of {total} done</span>
-            </div>
-            <Progress route={route} nextId={next?.id ?? null} />
-          </div>
-        )}
-        <RouteMap route={route} nextId={next?.id ?? null} topPad={day && !closed ? 70 : 0} className="h-[38vh] min-h-[260px] lg:h-full" />
+  const status = working && day && (
+    <div>
+      <div className="flex items-center justify-between text-[13px] font-semibold text-slate-900">
+        <span className="flex items-center gap-2">
+          <span className={`size-2 rounded-full ${day.onBreak ? "bg-amber-500" : "bg-emerald-500 ring-4 ring-emerald-500/20"}`} />
+          {day.onBreak ? "On a break" : `Working · ${minutesWords(workedMinutes)}`}
+        </span>
+        {total > 0 && <span className="font-medium text-slate-500">{done} of {total} done</span>}
       </div>
+      {total > 0 && <Progress route={route} nextId={next?.id ?? null} />}
+    </div>
+  );
 
-      <div className="relative z-10 -mt-5 flex flex-col gap-4 rounded-t-3xl bg-white px-4 pt-3 shadow-[0_-8px_30px_rgba(13,34,48,0.12)] sm:mt-4 sm:rounded-2xl sm:px-5 sm:pt-5 sm:shadow-sm sm:ring-1 sm:ring-slate-200 lg:order-1 lg:mt-0">
-        <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-300 sm:hidden" />
-        {!day ? (
-          <BeforeTheDay
-            dateWords={dateWords}
-            towns={towns}
-            route={route}
-            canWork={data.can.work}
-            busy={action.busy}
-            onStart={begin}
-          />
-        ) : closed ? (
-          <DayEnded route={route} done={done} onReport={() => navigate("/field/day-report")} />
-        ) : next ? (
-          <NextStop
-            visit={next}
-            index={route.findIndex((one) => one.id === next.id) + 1}
-            total={total}
-            busy={action.busy}
-            onArrive={() => arrive(next)}
-            onSkip={() => setSkipping(next)}
-          />
-        ) : (
-          <div className="py-4">
-            <div className="text-[19px] font-semibold tracking-tight text-slate-900">Route done</div>
-            <p className="mt-1 text-sm text-slate-600">Every stop today has an answer. Add a visit, or end your day.</p>
-          </div>
-        )}
-        <Problem message={action.problem?.message} />
+  const main = !day ? (
+    <BeforeTheDay dateWords={dateWords} towns={towns} route={route} canWork={data.can.work} busy={action.busy} onStart={begin} />
+  ) : closed ? (
+    <DayEnded route={route} done={done} onReport={() => navigate("/field/day-report")} />
+  ) : next ? (
+    <NextStop
+      visit={next}
+      index={route.findIndex((one) => one.id === next.id) + 1}
+      total={total}
+      busy={action.busy}
+      onArrive={() => arrive(next)}
+      onSkip={() => setSkipping(next)}
+    />
+  ) : total === 0 ? (
+    <div>
+      <div className="text-[19px] font-semibold tracking-tight text-slate-900">No stops yet today</div>
+      <p className="mt-1 text-[13.5px] text-slate-600">Add the doctors and places you will visit. They show on the map in order.</p>
+      {data.can.work && (
+        <button type="button" onClick={() => setAdding(true)} className="mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-sky-600 text-base font-semibold text-white hover:bg-sky-700">
+          <Plus size={18} /> Add a stop
+        </button>
+      )}
+    </div>
+  ) : (
+    <div>
+      <div className="text-[19px] font-semibold tracking-tight text-slate-900">Route done</div>
+      <p className="mt-1 text-[13.5px] text-slate-600">Every stop today has an answer. Add one more, or end your day.</p>
+    </div>
+  );
 
-        {route.length > 0 && day && !closed && (
-          <section>
-            <h2 className="text-[13.5px] font-semibold text-slate-900">Your route</h2>
-            <ol className="mt-1 divide-y divide-slate-200">
-              {route.map((visit, at) => (
-                <RouteRow key={visit.id} visit={visit} n={at + 1} state={stopState(visit, next?.id ?? null)} />
-              ))}
-            </ol>
-          </section>
-        )}
-
-        {data.can.work && !closed && (
-          <div className="flex flex-col gap-2 pb-5">
+  const rest = (
+    <>
+      <Problem message={action.problem?.message} />
+      {route.length > 0 && working && (
+        <section>
+          <h2 className="text-[13.5px] font-semibold text-slate-900">Your route</h2>
+          <ol className="mt-1 divide-y divide-slate-200">
+            {route.map((visit, at) => (
+              <RouteRow key={visit.id} visit={visit} n={at + 1} state={stopState(visit, next?.id ?? null)} />
+            ))}
+          </ol>
+        </section>
+      )}
+      {data.can.work && !closed && (
+        <div className="flex flex-col gap-2 pb-2">
+          {!(working && total === 0 && !next) && (
             <button
               type="button"
               onClick={() => setAdding(true)}
@@ -188,19 +186,33 @@ function Today() {
             >
               <Plus size={16} /> Add a stop
             </button>
-            {day && (
-              <button
-                type="button"
-                onClick={() => navigate("/field/day-report")}
-                className="h-12 rounded-xl border-[1.5px] border-slate-300 bg-white text-[15px] font-semibold text-slate-900 hover:bg-slate-50"
-              >
-                End my day{settled < total ? ` · ${total - settled} still open` : ""}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+          {day && (
+            <button
+              type="button"
+              onClick={() => navigate("/field/day-report")}
+              className="h-11 rounded-xl border-[1.5px] border-slate-300 bg-white text-[15px] font-semibold text-slate-900 hover:bg-slate-50"
+            >
+              End my day{settled < total ? ` · ${total - settled} still open` : ""}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
 
+  return (
+    <>
+      <MapWithSheet
+        map={(sheet) => <RouteMap route={route} nextId={next?.id ?? null} start={day?.startPlace ?? null} sheet={sheet} />}
+        peek={
+          <div className="flex flex-col gap-3">
+            {status}
+            {main}
+          </div>
+        }
+        rest={rest}
+      />
       {starting && (
         <StartWorkingDialog
           onClose={() => {
@@ -218,7 +230,85 @@ function Today() {
           onClose={stopAdding}
         />
       )}
-    </div>
+    </>
+  );
+}
+
+/** The map filling the screen under a sheet the rep drags down (the map then takes the screen) or
+ *  up (the whole route); a tap on the handle switches. On a wide screen: side by side. */
+function MapWithSheet({ map, peek, rest }: { map: (sheet: boolean) => ReactNode; peek: ReactNode; rest: ReactNode }) {
+  const wide = useWide();
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const [snap, setSnap] = useState<"low" | "mid" | "high">("mid");
+  const drag = useRef<{ y: number; moved: number } | null>(null);
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (!box.current) return;
+      const top = box.current.getBoundingClientRect().top + window.scrollY;
+      const nav = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bottom-nav")) || 0;
+      setHeight(Math.max(420, window.innerHeight - top - nav));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  const order: ("low" | "mid" | "high")[] = ["low", "mid", "high"];
+  const sheetTop = { low: "calc(100% - 92px)", mid: "42%", high: "8%" }[snap];
+  const end = () => {
+    const moved = drag.current?.moved ?? 0;
+    drag.current = null;
+    setOffset(0);
+    const at = order.indexOf(snap);
+    if (Math.abs(moved) < 8) setSnap(snap === "low" ? "mid" : snap === "mid" ? "high" : "mid");
+    else if (moved > 0) setSnap(order[Math.max(0, at - 1)] ?? "low");
+    else setSnap(order[Math.min(2, at + 1)] ?? "high");
+  };
+  if (wide)
+    return (
+      <div className="mx-auto grid max-w-6xl grid-cols-[420px_minmax(0,1fr)] gap-5">
+        <div className="flex flex-col gap-4 rounded-2xl bg-white p-5 ring-1 ring-slate-200">
+          {peek}
+          {rest}
+        </div>
+        <div className="sticky top-4 h-[calc(100vh-140px)] overflow-hidden rounded-2xl ring-1 ring-slate-200">{map(false)}</div>
+      </div>
+    );
+  return (
+    <>
+      {/* A phone or tablet held upright: the map under a sheet. */}
+      <div ref={box} className="relative -mx-4 -mt-2 overflow-hidden" style={{ height: height ?? "70vh" }}>
+        <div className="absolute inset-0">{map(true)}</div>
+        <div
+          className="absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-3xl bg-white shadow-[0_-8px_30px_rgba(13,34,48,0.16)] transition-[top] duration-200 ease-out"
+          style={{ top: `calc(${sheetTop} + ${offset}px)`, transitionDuration: drag.current ? "0ms" : undefined }}
+        >
+          <button
+            type="button"
+            aria-label={snap === "high" ? "Show more of the map" : "Show the whole route"}
+            className="flex h-7 w-full shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
+            onPointerDown={(event) => {
+              drag.current = { y: event.clientY, moved: 0 };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (!drag.current) return;
+              drag.current.moved = event.clientY - drag.current.y;
+              setOffset(drag.current.moved);
+            }}
+            onPointerUp={end}
+            onPointerCancel={end}
+          >
+            <span className="h-1.5 w-10 rounded-full bg-slate-300" />
+          </button>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-6">
+            {peek}
+            {rest}
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -227,7 +317,7 @@ function Progress({ route, nextId }: { route: VisitCard[]; nextId: number | null
     <div className="mt-2.5 flex gap-1" aria-hidden>
       {route.map((visit) => {
         const state = stopState(visit, nextId);
-        const tone = state === "done" ? "bg-emerald-400" : state === "skip" ? "bg-slate-400" : state === "now" || state === "next" ? "bg-sky-500" : "bg-white/20";
+        const tone = state === "done" ? "bg-emerald-400" : state === "skip" ? "bg-slate-400" : state === "now" || state === "next" ? "bg-sky-500" : "bg-slate-200";
         return <i key={visit.id} className={`h-1 flex-1 rounded-full ${tone}`} />;
       })}
     </div>
@@ -511,17 +601,33 @@ export function SkipSheet({ visit, today, onClose }: { visit: VisitCard; today: 
   );
 }
 
-/** The day's route on the street map: numbered pins in order, joined by a dashed line. */
-function RouteMap({ route, nextId, topPad, className }: { route: VisitCard[]; nextId: number | null; topPad: number; className: string }) {
+/** Wide enough for the route beside the map. */
+function useWide(): boolean {
+  const query = "(min-width: 1024px)";
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setWide(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return wide;
+}
+
+/** The day's route on the street map: numbered pins in order, joined by a dashed line, and where
+ *  the rep is (the blue dot; "find me" follows them). With no stop pinned it opens on the rep, else
+ *  on where the day started. Under the sheet, the route is fitted above it. */
+function RouteMap({ route, nextId, start, sheet }: { route: VisitCard[]; nextId: number | null; start: string | null; sheet: boolean }) {
   const holder = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibre | null>(null);
+  const locate = useRef<maplibregl.GeolocateControl | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
   const ready = useRef(false);
-  const latest = useRef({ route, nextId, topPad });
-  latest.current = { route, nextId, topPad };
+  const latest = useRef({ route, nextId, start, sheet });
+  latest.current = { route, nextId, start, sheet };
 
-  const draw = (map: MapLibre) => {
-    const { route: stops, nextId: next, topPad: top } = latest.current;
+  const draw = (map: MapLibre, first: boolean) => {
+    const { route: stops, nextId: next, start: began, sheet: under } = latest.current;
     for (const one of markers.current) one.remove();
     markers.current = [];
     const points: [number, number][] = [];
@@ -552,22 +658,32 @@ function RouteMap({ route, nextId, topPad, className }: { route: VisitCard[]; ne
       map.addLayer({ id: "route-halo", type: "line", source: "route", paint: { "line-color": "#ffffff", "line-width": 7, "line-opacity": 0.9 } });
       map.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": "#0d2230", "line-width": 3, "line-dasharray": [1.5, 1.2] } });
     }
-    if (points.length === 0) map.fitBounds(PHILIPPINES as LngLatBoundsLike, { padding: 20, duration: 0 });
-    else {
+    const bottom = under ? Math.round(map.getContainer().clientHeight * 0.55) : 50;
+    if (points.length > 0) {
       const box: LngLatBoundsLike = [
         [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1]))],
         [Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1]))],
       ];
-      map.fitBounds(box, { padding: { top: 50 + top, bottom: 50, left: 50, right: 50 }, maxZoom: 15, duration: 0 });
+      map.fitBounds(box, { padding: { top: 60, bottom, left: 40, right: 40 }, maxZoom: 15, duration: first ? 0 : 400 });
+      return;
     }
+    if (!first) return;
+    // No stop pinned yet: where the day started, then the rep's own place (find me).
+    const began_at = lngLat(began);
+    if (began_at) map.jumpTo({ center: began_at, zoom: 13, padding: { top: 0, bottom, left: 0, right: 0 } });
+    locate.current?.trigger();
   };
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
     const map = new maplibregl.Map({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    const finder = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 14 } });
+    map.addControl(finder, "top-right");
+    locate.current = finder;
     map.on("load", () => {
       ready.current = true;
-      draw(map);
+      draw(map, true);
     });
     mapRef.current = map;
     return () => {
@@ -577,7 +693,7 @@ function RouteMap({ route, nextId, topPad, className }: { route: VisitCard[]; ne
     };
   }, []);
   useEffect(() => {
-    if (mapRef.current && ready.current) draw(mapRef.current);
-  }, [route, nextId, topPad]);
-  return <div ref={holder} className={`w-full ${className}`} aria-label="Map of today's route" />;
+    if (mapRef.current && ready.current) draw(mapRef.current, false);
+  }, [route, nextId]);
+  return <div ref={holder} className="h-full w-full" aria-label="Map of today's route" />;
 }
