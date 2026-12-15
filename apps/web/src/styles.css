@@ -949,3 +949,8 @@ html[data-theme="dark"] .no-results .no-results__shadow {
   line-height: 1;
 }
 
+/* A picked name's tag comes in softly (15 Dec, Field's visit picker). */
+@keyframes tag-in { from { opacity: 0; transform: scale(.92); } }
+.tag-in { animation: tag-in 160ms cubic-bezier(.2,.8,.2,1); }
+@media (prefers-reduced-motion: reduce) { .tag-in { animation: none; } }
+

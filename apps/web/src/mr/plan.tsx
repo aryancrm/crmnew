@@ -623,7 +623,7 @@ export function AddVisitsDialog({
             </div>
             <div
               ref={pickerBox}
-              className="flex flex-col gap-1"
+              className="flex flex-col"
             >
               <input
                 className={FIELD}
@@ -659,12 +659,17 @@ export function AddVisitsDialog({
                 placeholder="Search by name, code or PRC"
                 aria-label="Search by name, code or PRC"
               />
-              {open && (
+              <div
+                inert={!open}
+                aria-hidden={!open}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+              >
+                <div className="min-h-0 overflow-hidden">
                 <ul
                   id="visit-pick-list"
                   role="listbox"
                   aria-multiselectable="true"
-                  className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg"
+                  className="mt-1 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg"
                 >
                   {pickRows.slice(0, PICK_PAGE).map((one, at) => {
                     const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
@@ -678,9 +683,9 @@ export function AddVisitsDialog({
                         onMouseDown={(event) => event.preventDefault()}
                         onMouseEnter={() => setActive(at)}
                         onClick={() => toggle(one)}
-                        className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm ${at === active ? "bg-slate-50" : ""} ${on ? "bg-sky-50" : ""}`}
+                        className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm transition-colors duration-150 ${at === active ? "bg-slate-50" : ""} ${on ? "bg-sky-50" : ""}`}
                       >
-                        <span className={`grid size-5 shrink-0 place-items-center rounded-md border ${on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white"}`}>
+                        <span className={`grid size-5 shrink-0 place-items-center rounded-md border transition-colors duration-150 ${on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white"}`}>
                           {on && <Check className="size-3.5" strokeWidth={3} />}
                         </span>
                         <span className="min-w-0">
@@ -705,12 +710,13 @@ export function AddVisitsDialog({
                     </li>
                   )}
                 </ul>
-              )}
+                </div>
+              </div>
             </div>
             {picked.length > 0 && (
               <div className="flex flex-wrap gap-1.5" aria-label="Picked">
                 {picked.map((id) => (
-                  <span key={id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-900 ring-1 ring-sky-200">
+                  <span key={id} className="tag-in inline-flex max-w-full items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-900 ring-1 ring-sky-200">
                     <span className="truncate">{pickedNames[id] ?? pickRows.find((one) => one.id === id)?.name ?? "Picked"}</span>
                     <button type="button" aria-label={`Remove ${pickedNames[id] ?? ""}`.trim()} className="grid size-6 place-items-center rounded-full text-sky-700 hover:bg-sky-100" onClick={() => setPicked((all) => all.filter((one) => one !== id))}>
                       <X className="size-3.5" />
