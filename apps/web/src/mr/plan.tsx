@@ -6,12 +6,12 @@
 // back; revisions and deviations are kept. On the
 // CRM's own visits and customers; the lead's pages follow the company tree (the team switch).
 
-import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatus, VisitList, WorkType } from "@2mg/api/mr";
+import type { ClientKind, ClientList, DeviationRow, MrHome, PlanMonth, PlanStatus, VisitList } from "@2mg/api/mr";
 import type { RxDay } from "@2mg/api/types";
-import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_TYPES, WORK_WORDS } from "@2mg/api/mr";
+import { DEVIATION_WORDS, PLAN_WORDS, WORK_HINTS, WORK_WORDS } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, MapPin, MapPinOff, Plus, Send, TriangleAlert, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, MapPin, MapPinOff, Plus, Send, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Notice } from "../notice";
@@ -22,10 +22,11 @@ import { TeamSwitch, useTeamUnit, withUnit } from "../team/switch";
 import { perMonthWords, routeOf } from "../sellers/rx-route";
 import { Button, CARD, Dialog, dayLabel, manilaDay, PageState, Problem, useAction } from "../ui";
 import { NewDoctorForm } from "./new-doctor";
-import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, StatePill, useMenuLabel, useMrMe } from "./parts";
-import { TownPicker } from "./towns";
-import { EmptyState, NoInvoicesArt, NoVisitsArt } from "../no-results";
+import { Ask, Choices, dayWords, FIELD, Label, MrHead, monthWords, shiftMonth, useMenuLabel, useMrMe } from "./parts";
+import { DayPlaceFields, type DayPlace, dayPlaceReady } from "./day-place";
+import { EmptyState, NoInvoicesArt } from "../no-results";
 import { VisitPlanPage } from "../field/visit-plan";
+import { ComboPick, PickNote } from "../combo-pick";
 import { DayMap, PinPicker } from "../field/plan-map";
 
 // A week is Monday to Sunday everywhere (29 Nov, the walk: Sales performance's week, Team today's
@@ -267,7 +268,7 @@ function PlanCalendar({ person, month, onMonth }: { person: string | null; month
       {data.deviations.length > 0 && <DeviationList rows={data.deviations} />}
 
       {picked && placing && !adding && (
-        <DaySheet data={data} day={picked} person={person} onAdd={() => setAdding(true)} onClose={() => setPlacing(false)} />
+        <DaySheet data={data} day={picked} onClose={() => setPlacing(false)} />
       )}
       {pinning && (
         <PinPicker customerId={pinning.id} name={pinning.name} near={null} onClose={() => setPinning(null)} />
@@ -409,125 +410,63 @@ function DayStops({
   );
 }
 
-function DaySheet({ data, day: one, person, onAdd, onClose }: { data: PlanMonth; day: PlanMonth["days"][number]; person: string | null; onAdd: () => void; onClose: () => void }) {
+/** The day's place (where, which towns, with whom), the shared form; the day's stops are beside the
+ *  map, not here. */
+function DaySheet({ data, day: one, onClose }: { data: PlanMonth; day: PlanMonth["days"][number]; onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();
   const day = one.day;
   const known = one.plan;
   const may = data.can.edit && day >= data.today;
-  const [changing, setChanging] = useState(!known);
-  const [workType, setWorkType] = useState<WorkType | null>(known?.workType ?? null);
-  const [cities, setCities] = useState<string[]>(known?.cities ?? []);
-  const [why, setWhy] = useState("");
-  // Whom one may work with: their team lead, team-mates and those under them (the company tree).
   const home = useQuery({ queryKey: ["mr", "home"], queryFn: () => api<MrHome>("/api/mr/home"), enabled: may });
-  const [withWhom, setWithWhom] = useState<number[]>(known?.workingWith.map((w) => w.id) ?? []);
-  const others = home.data?.partners ?? [];
-  const visitsOf = (kind: ClientKind) => ({
-    queryKey: ["mr", "visits", kind, null, day, person],
-    queryFn: () => api<VisitList>(`/api/mr/visits?${new URLSearchParams({ kind, day, ...(person ? { person } : {}) })}`),
+  const [place, setPlace] = useState<DayPlace>({
+    workType: known?.workType ?? null,
+    note: "",
+    cities: known?.cities ?? [],
+    withWhom: known?.workingWith.map((w) => w.id) ?? [],
   });
-  const doctors = useQuery(visitsOf("doctor"));
-  const hospitals = useQuery(visitsOf("hospital"));
-  const firms = useQuery(visitsOf("firm"));
-  const visits = [doctors, hospitals, firms].flatMap((q) => q.data?.rows ?? []);
-  const ready = workType !== null && (workType === "transit" || cities.length > 0);
+  const [why, setWhy] = useState("");
+  const approved = data.plan.status === "approved";
+  const ready = dayPlaceReady(place, false) && (!approved || why.trim() !== "");
   const save = () =>
     action.run(async () => {
-      await api("/api/mr/plan/day", { body: { day, workType, cities, workingWith: withWhom, why: why || null } });
+      await api("/api/mr/plan/day", { body: { day, workType: place.workType, cities: place.cities, workingWith: place.withWhom, why: why.trim() || null } });
       await queries.invalidateQueries({ queryKey: ["mr"] });
-      setChanging(false);
+      onClose();
     });
-  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : null);
+  const note = one.holiday ?? (one.leave ? `Leave (${one.leave})` : !one.work ? "Not a working day" : undefined);
   return (
     // The day in full words, as "Friday, November 27" (Aryan, 27 Nov).
     <Dialog
       title={new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
-      sub={note ?? undefined}
+      sub={note ?? "Where you work that day"}
       onClose={onClose}
       busy={action.busy}
     >
-      <div className="flex flex-col gap-5">
-        <Ask n={1} text="Where do you work that day?" done={Boolean(known) && !changing}>
-          {known && !changing ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
-              <span>
-                <b>{known.cities.join(", ") || WORK_WORDS[known.workType]}</b>
-                <span className="block text-xs text-slate-500">
-                  {WORK_HINTS[known.workType]}
-                  {known.workingWith.length ? ` · with ${known.workingWith.map((w) => w.name).join(", ")}` : ""}
-                </span>
-              </span>
-              {may && <Button small onClick={() => setChanging(true)}>Change</Button>}
-            </div>
-          ) : may ? (
-            <div className="flex flex-col gap-3">
-              <Choices options={WORK_TYPES.map((key) => ({ key, label: WORK_HINTS[key] }))} value={workType ? [workType] : []} onChange={(next) => setWorkType(next[0] ?? null)} />
-              {workType !== null && workType !== "transit" && (
-                <Label text="Which town or city? *" error={action.at("cities")}>
-                  <TownPicker value={cities} onChange={setCities} suggested={data.cities} />
-                </Label>
-              )}
-              {ready && others.length > 0 && (
-                <Label text="Working with (skip if alone)">
-                  <Choices
-                    options={others.map((w) => ({ key: String(w.id), label: w.hq ? `${w.hq} · ${w.name}` : w.name }))}
-                    value={withWhom.map(String)}
-                    onChange={(next) => setWithWhom(next.map(Number))}
-                    many
-                  />
-                </Label>
-              )}
-              {data.plan.status === "approved" && (
-                <Label text="Why the change? (the plan is approved) *" error={action.at("why")}>
-                  <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} />
-                </Label>
-              )}
-              <Problem message={action.general(["cities", "why"])} />
-              <div className="flex gap-2">
-                <Button variant="primary" className="flex-1" disabled={action.busy || !ready} onClick={save}>{action.busy ? "Saving…" : "Save the day's place"}</Button>
-                {known && <Button onClick={() => setChanging(false)}>Cancel</Button>}
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500">No place was planned for this day.</p>
+      {may ? (
+        <div className="flex flex-col gap-4">
+          <DayPlaceFields
+            value={place}
+            onChange={setPlace}
+            towns={data.cities}
+            partners={home.data?.partners ?? []}
+            errors={{ workType: action.at("workType"), cities: action.at("cities") }}
+          />
+          {approved && (
+            <Label text="Why the change? (the plan is approved)" error={action.at("why")}>
+              <input className={FIELD} value={why} onChange={(event) => setWhy(event.target.value)} />
+            </Label>
           )}
-        </Ask>
-
-        <Ask n={2} text={`Whom will you visit? (${visits.length})`} done={visits.length > 0}>
-          <ul className="flex flex-col gap-2">
-            {visits.map((v) => (
-              <li key={v.id}>
-                <Link to={`/visits/${v.id}`} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm hover:border-sky-300">
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{v.client.name}</span>
-                    <span className="block truncate text-xs text-slate-500">{[v.client.detail ?? v.client.specialty, v.client.city].filter(Boolean).join(", ")}</span>
-                  </span>
-                  <StatePill visit={v} />
-                </Link>
-              </li>
-            ))}
-            {visits.length === 0 && (
-              <li>
-                <EmptyState art={<NoVisitsArt size={150} />} medium title="No visits on this day yet.">
-                  The customers planned for this day show here.
-                </EmptyState>
-              </li>
-            )}
-          </ul>
-          {may && (
-            <Button variant={known && !changing && visits.length === 0 ? "primary" : "plain"} onClick={onAdd}>
-              <Plus size={15} /> Add visits
-            </Button>
-          )}
-          {visits.length > 0 && (
-            <p className="text-xs text-slate-500">
-              Tap a visit to move it to another day or skip it.{" "}
-              <Link to={`/visits?day=${day}${person ? `&person=${person}` : ""}`} className="font-semibold text-sky-700">Open the day's visits</Link>
-            </p>
-          )}
-        </Ask>
-      </div>
+          <Problem message={action.general(["workType", "cities", "why"])} />
+          <Button variant="primary" disabled={action.busy || !ready} onClick={save}>
+            {action.busy ? "Saving…" : "Save the day"}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-sm text-slate-600">
+          {known ? `${known.cities.join(", ") || WORK_WORDS[known.workType]} · ${WORK_HINTS[known.workType]}` : "No place was planned for this day."}
+        </p>
+      )}
     </Dialog>
   );
 }
@@ -648,21 +587,9 @@ export function AddVisitsDialog({
   const [cities, setCities] = useState<string[]>(dayCities ?? []);
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<number[]>(preset ?? []);
-  // The picker is one search box with its list dropping under it (15 Dec): open at first, so the rep sees
-  // whom they can pick; the names picked stay as tags under the box even when the search changes.
-  const [open, setOpen] = useState(true);
-  const [active, setActive] = useState(0);
+  // The picker is the shared search box (15 Dec): its list open at first, so the rep sees whom they
+  // can pick; the names picked stay as tags under the box even when the search changes.
   const [pickedNames, setPickedNames] = useState<Record<number, string>>({});
-  const pickerBox = useRef<HTMLDivElement>(null);
-  // A tap anywhere outside the box and its list closes the list (a tap on a name keeps it open, to pick more).
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: PointerEvent) => {
-      if (!pickerBox.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
   const toggle = (one: { id: number; name: string }) => {
     setPicked((all) => (all.includes(one.id) ? all.filter((id) => id !== one.id) : [...all, one.id]));
     setPickedNames((names) => ({ ...names, [one.id]: one.name }));
@@ -777,110 +704,37 @@ export function AddVisitsDialog({
                 </select>
               )}
             </div>
-            <div
-              ref={pickerBox}
-              className="flex flex-col"
-            >
-              <input
-                className={FIELD}
-                role="combobox"
-                aria-expanded={open}
-                aria-controls="visit-pick-list"
-                aria-autocomplete="list"
-                value={q}
-                onFocus={() => setOpen(true)}
-                onClick={() => setOpen(true)}
-                onChange={(event) => {
-                  setQ(event.target.value);
-                  setActive(0);
-                  setOpen(true);
-                }}
-                onKeyDown={(event) => {
-                  const shown = pickRows.slice(0, PICK_PAGE);
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setOpen(true);
-                    setActive((at) => Math.min(at + 1, shown.length - 1));
-                  } else if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setActive((at) => Math.max(at - 1, 0));
-                  } else if (event.key === "Enter" && open && shown[active]) {
-                    event.preventDefault();
-                    toggle(shown[active]);
-                  } else if (event.key === "Escape" && open) {
-                    event.stopPropagation();
-                    setOpen(false);
-                  }
-                }}
-                placeholder="Search by name, code or PRC"
-                aria-label="Search by name, code or PRC"
-              />
-              <div
-                inert={!open}
-                aria-hidden={!open}
-                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-              >
-                <div className="min-h-0 overflow-hidden">
-                <ul
-                  id="visit-pick-list"
-                  role="listbox"
-                  aria-multiselectable="true"
-                  className="mt-1 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg"
-                >
-                  {pickRows.slice(0, PICK_PAGE).map((one, at) => {
-                    const doctor = rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined;
-                    const on = picked.includes(one.id);
-                    return (
-                      <li
-                        key={one.id}
-                        role="option"
-                        aria-selected={on}
-                        tabIndex={-1}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => setActive(at)}
-                        onClick={() => toggle(one)}
-                        className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm transition-colors duration-150 ${at === active ? "bg-slate-50" : ""} ${on ? "bg-sky-50" : ""}`}
-                      >
-                        <span className={`grid size-5 shrink-0 place-items-center rounded-md border transition-colors duration-150 ${on ? "border-sky-600 bg-sky-600 text-white" : "border-slate-300 bg-white"}`}>
-                          {on && <Check className="size-3.5" strokeWidth={3} />}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{one.name}</span>
-                          <span className="block text-xs leading-snug text-slate-500">{pickLine(one, doctor, me?.id ?? 0, today)}</span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                  {pickRows.length > PICK_PAGE && (
-                    <li className="px-3 py-2 text-xs text-slate-500">Showing the first {PICK_PAGE}. Type a name to find the rest.</li>
-                  )}
+            <ComboPick
+              startOpen
+              rows={pickRows.slice(0, PICK_PAGE).map((one) => ({
+                key: String(one.id),
+                label: one.name,
+                title: one.name,
+                sub: pickLine(one, rxRep && one.kind === "doctor" ? (doctorOf.get(one.id) ?? null) : undefined, me?.id ?? 0, today),
+              }))}
+              query={q}
+              onQuery={setQ}
+              picked={picked.map((id) => ({ key: String(id), label: pickedNames[id] ?? pickRows.find((one) => one.id === id)?.name ?? "Picked" }))}
+              onToggle={(row) => toggle({ id: Number(row.key), name: row.label })}
+              label="Search by name, code or PRC"
+              placeholder="Search by name, code or PRC"
+              footer={
+                <>
+                  {pickRows.length > PICK_PAGE && <PickNote>Showing the first {PICK_PAGE}. Type a name to find the rest.</PickNote>}
                   {/* Said once the answer for what is typed is in (not the last search's, still shown). */}
                   {list.data?.length === 0 && !list.isPlaceholderData && (
                     <PickNone q={q} cities={cities} kind={kind} onAnyTown={() => setCities([])} onNewDoctor={() => setNewDoctor(typed)} />
                   )}
                   {/* A name typed with some found: the doctor meant may still be a new one. */}
                   {kind === "doctor" && typed.length >= 2 && (list.data?.length ?? 0) > 0 && (
-                    <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">
+                    <PickNote>
                       <span>Not on the list?</span>
                       <NewDoctorButton typed={typed} onPress={() => setNewDoctor(typed)} />
-                    </li>
+                    </PickNote>
                   )}
-                </ul>
-                </div>
-              </div>
-            </div>
-            {picked.length > 0 && (
-              <div className="flex flex-wrap gap-1.5" aria-label="Picked">
-                {picked.map((id) => (
-                  <span key={id} className="tag-in inline-flex max-w-full items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-900 ring-1 ring-sky-200">
-                    <span className="truncate">{pickedNames[id] ?? pickRows.find((one) => one.id === id)?.name ?? "Picked"}</span>
-                    <button type="button" aria-label={`Remove ${pickedNames[id] ?? ""}`.trim()} className="grid size-6 place-items-center rounded-full text-sky-700 hover:bg-sky-100" onClick={() => setPicked((all) => all.filter((one) => one !== id))}>
-                      <X className="size-3.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+                </>
+              }
+            />
             <Problem message={action.at("customerIds")} />
           </Ask>
         )}
