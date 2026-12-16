@@ -54,7 +54,7 @@ function Lines({ version, stock }: { version: QuotationVersion; stock?: Quotatio
             <th className="px-2 py-2 text-right">Pieces</th>
             <th className="px-2 py-2 text-right">List price</th>
             <th className="px-2 py-2 text-right">Our rate</th>
-            {stock && <th className="px-2 py-2 text-right">Free to sell</th>}
+            {stock && <th className="px-2 py-2 text-right">Physically available</th>}
             <th className="px-4 py-2 text-right sm:px-5">Amount</th>
           </tr>
         </thead>

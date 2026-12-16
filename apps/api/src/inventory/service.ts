@@ -309,7 +309,8 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
       db,
       sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
             m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", m.reorder_level::int as reorder,
-            ${levelSql} as "levelNow", m.active
+            ${levelSql} as "levelNow", m.active,
+            to_char(m.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "addedOn", (select name from person where id = m.created_by) as "addedBy"
           from medicine m where m.id = ${id}`,
     ),
     rows<{
@@ -319,11 +320,17 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
       warehouseId: number;
       qty: number;
       unitCost: number | null;
+      receivedOn: string | null;
+      receivedBy: string | null;
     }>(
       db,
       sql`select b.id::int as "batchId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
-            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::int as "unitCost"
+            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::int as "unitCost",
+            r.on as "receivedOn", r.by as "receivedBy"
           from batch b join stock s on s.batch_id = b.id
+            left join lateral (select to_char(sm.at at time zone 'Asia/Manila', 'YYYY-MM-DD') as on, p.name as by
+              from stock_move sm left join person p on p.id = sm.by_person
+              where sm.batch_id = b.id and sm.kind = 'receive' order by sm.at, sm.id limit 1) r on true
           where b.medicine_id = ${id} and s.qty > 0
           order by b.expires_on, b.batch_no, s.warehouse_id`,
     ),
@@ -538,6 +545,8 @@ export async function saveMedicine(
   db: Database,
   id: number | null,
   input: MedicineInput,
+  /** Who adds it (kept on a new one); none for seed data. */
+  by: number | null = null,
 ): Promise<number> {
   const name = input.name.trim();
   const strength = clean(input.strength);
@@ -570,10 +579,10 @@ export async function saveMedicine(
     if (id === null) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into medicine (name, sku, generic, strength, form, pack, unit, pack_size, category, manufacturer, brand, rx, vat, reorder_level, cold_chain, cold_box)
+        sql`insert into medicine (name, sku, generic, strength, form, pack, unit, pack_size, category, manufacturer, brand, rx, vat, reorder_level, cold_chain, cold_box, created_by)
             values (${name}, ${sku}, ${clean(input.generic)}, ${strength}, ${clean(input.form)}, ${clean(input.pack)},
                     ${clean(input.unit)}, ${input.packSize ?? 1}, ${clean(input.category)}, ${clean(input.manufacturer)}, ${clean(input.brand)},
-                    ${input.rx}, ${input.vat}, ${input.reorderLevel}, ${input.coldChain ?? false}, ${input.coldBox ?? false})
+                    ${input.rx}, ${input.vat}, ${input.reorderLevel}, ${input.coldChain ?? false}, ${input.coldBox ?? false}, ${by})
             returning id::int as id`,
       );
       const madeId = made?.id as number;

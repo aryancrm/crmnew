@@ -279,6 +279,23 @@ the next while both sell at the same ₱110.
   batch's cost, the range and the average on the shelf, and the margin beside every price.
 - Stock put in without a purchase (opening stock, a correction) is "Add stock", with an
   optional cost.
+- **16 Dec, Aryan's Inventory review** (change log 502). A purchase order: the vendor, the
+  warehouse, each line's medicine and the tax are picked from our own list, never the
+  browser's (tax is No tax, 5% or 12%). The vendor's payment terms fill the order's by
+  themselves and stay editable. A vendor or a medicine not on the list is added from the box
+  itself and is then on every list. **Excel**: "Download template" and "Fill from Excel" on a
+  purchase order, an adjustment (the warehouse's batches come filled in) and a transfer; a
+  file's row is matched by SKU, else by the exact name, never a guess; a row it cannot read is
+  marked with its row number, and nothing saves until it is put right or taken off. An
+  **extra cost** (freight, airfare, customs…) is added in a pop-up on the order and shown only
+  on the order's last step, Extra costs. Paying a bill stays Finance's: Inventory sees
+  "Waiting for Finance to pay" on the order's Paid step, Finance presses Record payment there.
+  "Free to sell" is now **Physically available** on every screen and sheet. The medicine page:
+  who added it and when; each batch row shows the SKU, who received it and when, the expiry
+  and the cost of one, and opens the batch's full record (where it came from, where it is,
+  where it went, and what it cost: the vendor's price, each extra cost's share, a piece and on
+  the whole batch). Prices are one form ("Edit prices"); a promo and a Buy X Take Y offer are
+  one "Add a promo or offer" with the kind picked on top.
 
 ## 6. Masters (each exists once)
 
@@ -6032,3 +6049,4 @@ per person; a lead's view is one row per person, capped.
 - 15 Dec (499), a switched-off customer no longer reads "Couldn't load this customer": the CRM's Today and Dashboard skip follow-ups, calls back and quotations of customers switched off or merged; opening one that Clean-up merged goes straight to the one kept, and one switched off says "This customer is switched off. Their orders and history are kept." with Go back.
 - 15 Dec (500), a switched-off customer's page opens to read only (Aryan's rule, nothing with history is deleted): a note "Switched off" on top, their orders, timeline, files and prices as before, and no buttons or next steps; editing, ordering, quoting and deals on them are still refused by the server. A merged one still opens the one kept.
 - 10 Dec (501), the user: HR's menu in the names of the HR Portal HR already knows (HR-PLAN step 7.9): **HR Dashboard, Employees, Attendance Today, Leave Requests, Form Requests** (one page, two links, each with its own count), **DTR**, **HR Documents**; groups **Leave & Attendance** and **Payroll**; page titles to match; the CEO's view of HR says Employees. Only HR's menu: the employee portal keeps its names.
+- 16 Dec (502), Aryan, after testing Inventory ("इन सबको ठीक कर दे"): our own pickers on the purchase order, the bill and the payment (vendor, warehouse, medicine, account, tax No tax / 5% / 12%); vendor's payment terms fill the order; a new vendor or medicine added from the box; Excel template and fill on purchase orders, adjustments and transfers; extra cost as a pop-up and only on the last step; Paid step says Finance pays; "Free to sell" → "Physically available" everywhere; the medicine page's added-by, batch rows (SKU, received by, cost of one) and the batch's full record with its cost breakdown; one prices form and one promo-or-offer form (5.1). Consignment at pharmacies waits for Aryan's answer on how a pharmacy is billed.

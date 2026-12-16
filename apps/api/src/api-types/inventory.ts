@@ -213,7 +213,7 @@ export type MedicineDetail = {
   today: string;
   warehouses: Warehouse[];
   buyerTypes: { key: BuyerType; label: string }[];
-  medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number };
+  medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number; addedOn?: string | null; addedBy?: string | null };
   /** The low-stock level that counts (1 Dec): the one typed (medicine.reorderLevel), else worked out
    *  from its sales, 45 days of the last 90 days' deliveries; 0 when neither. */
   levelNow?: number;
@@ -242,6 +242,9 @@ export type MedicineDetail = {
     state: "ok" | "soon" | "expired";
     /** What one piece of this batch cost to land (centavos). Null when not known or not yours to see. */
     unitCost: number | null;
+    /** When it first came on the shelf, and who put it there (16 Dec). */
+    receivedOn?: string | null;
+    receivedBy?: string | null;
   }[];
   /** Landed cost of what is on the shelf, per piece (centavos). Null for those who don't see costs. */
   cost: { min: number; max: number; average: number } | null;

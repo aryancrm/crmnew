@@ -430,10 +430,10 @@ export function stockReportSheets(report: StockReport): Sheet[] {
     "Expired on the shelf",
     "Promised",
     "Orders",
-    "Free to sell",
+    "Physically available",
   ];
   const medTitle = titled(
-    `Free to sell by medicine · all warehouses · ${dayWords(report.today)}`,
+    `Physically available by medicine · all warehouses · ${dayWords(report.today)}`,
     medHeads.length,
   );
   const byMedicine: Sheet = {

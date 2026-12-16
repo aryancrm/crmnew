@@ -3,15 +3,19 @@
 // one open beside them, as the Leads case and the order page draw theirs), and the new order with
 // what each medicine has on the shelf, what is coming and what it cost last time.
 
-import type { BookDoc, InventoryList, PurchaseList, PurchaseOrderExtra } from "@2mg/api/types";
+import type { BookChoices, BookDoc, InventoryList, PurchaseList, PurchaseOrderExtra } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleSlash, ClipboardList, PackageCheck, Pencil, Plus, Printer, ReceiptText, RotateCcw, Trash2, Truck, Wallet } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { api, ApiFailure } from "../api";
 import { useChoices, useMay } from "../books/forms";
 import { EmptyState, NoResults } from "../no-results";
-import { Button, count, PageHead, PageState, Pill, Problem, Tabs, useAction } from "../ui";
+import { Button, count, Dialog, PageHead, PageState, Pill, Problem, Tabs, useAction } from "../ui";
+import { PickNote, PickOne, taxRows } from "../combo-pick";
+import { MedicineDialog } from "../inventory/dialogs";
+import { SheetButtons } from "../inventory/sheet-lines";
+import { VendorPick } from "./vendor-pick";
 import { NewVendorDialog } from "./vendors";
 import {
   Box,
@@ -176,7 +180,7 @@ export function PurchaseOrdersPage() {
 
 // ------------------------------------------------------------------ one order
 
-type Step = "ordered" | "received" | "billed" | "paid";
+type Step = "ordered" | "received" | "billed" | "paid" | "extra";
 
 const leftOf = (line: BookDoc["lines"][number], what: "received" | "billed") =>
   Math.max(0, (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0) - (line.qtyDone[what] ?? 0));
@@ -190,6 +194,7 @@ export function PurchaseOrderPage() {
   const extra = useQuery({ queryKey: ["books", "purchase_order", "extra", id], queryFn: () => api<PurchaseOrderExtra>(`/api/buying/orders/${id}/extra`) });
   const choices = useChoices().data;
   const [picked, setPicked] = useState<Step | null>(null);
+  const [addingCost, setAddingCost] = useState(false);
   const navigate = useNavigate();
   const order = query.data;
   if (!order) return <PageState query={query} what="the purchase order" />;
@@ -211,6 +216,14 @@ export function PurchaseOrderPage() {
     { key: "billed", label: "Billed", icon: ReceiptText, done: received > 0 && toBill === 0 && order.billed === "full", sub: bills.length ? `${bills.length} ${bills.length === 1 ? "bill" : "bills"} · ${money(billed, order.currency)}` : "No bill yet" },
     { key: "paid", label: "Paid", icon: Wallet, done: bills.length > 0 && owed === 0 && order.billed === "full", sub: bills.length ? (owed ? `${money(owed, order.currency)} still to pay` : "All paid") : "Nothing billed yet" },
   ];
+  // Extra costs (freight, airfare, customs…) have one place, last (16 Dec: it was under every step).
+  const landed = (extra.data?.landed ?? []).filter((bill) => bill.status !== "void");
+  const landedTotal = landed.reduce((sum, bill) => sum + bill.amount, 0);
+  const allSteps = [
+    ...steps,
+    { key: "extra" as Step, label: "Extra costs", icon: Plus, done: landed.length > 0, sub: landed.length ? `${landed.length} · ${money(landedTotal)} on these goods` : "Freight, airfare, customs…" },
+  ];
+  const canAddCost = may.bill && order.status !== "draft" && order.status !== "cancelled";
   // The step to open first: the first one not done.
   const first = steps.find((step) => !step.done)?.key ?? "paid";
   const at = picked ?? first;
@@ -250,8 +263,8 @@ export function PurchaseOrderPage() {
             <Button onClick={() => window.print()} title="Print it, or save it as a PDF to send the vendor">
               <Printer size={16} aria-hidden="true" /> Print / PDF
             </Button>
-            {may.bill && order.status !== "draft" && order.status !== "cancelled" && (
-              <Button onClick={() => navigate(`/purchases/bills/new?landed=${id}`)}>
+            {canAddCost && (
+              <Button onClick={() => setAddingCost(true)}>
                 <Plus size={16} aria-hidden="true" /> Add extra cost
               </Button>
             )}
@@ -311,7 +324,7 @@ export function PurchaseOrderPage() {
         {/* The steps, as the Leads case draws them: a tick on each one done, the picked one open beside. */}
         <nav aria-label="Steps" className="flex flex-col gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 lg:sticky lg:top-4">
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">The order's steps</div>
-          {steps.map((step, n) => {
+          {allSteps.map((step, n) => {
             const Icon = step.icon;
             const now = step.key === at;
             return (
@@ -343,10 +356,21 @@ export function PurchaseOrderPage() {
           )}
           {at === "billed" && <BilledPanel order={order} extra={extra.data} canBill={may.bill && toBill > 0 && order.status !== "cancelled"} today={today} onDone={refresh} />}
           {at === "paid" && <PaidPanel order={order} canPay={may.pay} today={today} />}
-          <ExtraCosts order={order} extra={extra.data} canAdd={may.bill && order.status !== "draft" && order.status !== "cancelled"} today={today} />
+          {at === "extra" && <ExtraCosts order={order} extra={extra.data} canAdd={canAddCost} today={today} onAdd={() => setAddingCost(true)} />}
           <FilesBox doc={order} />
         </div>
       </div>
+      {addingCost && (
+        <ExtraCostDialog
+          order={order}
+          onClose={() => setAddingCost(false)}
+          onSaved={async () => {
+            setAddingCost(false);
+            setPicked("extra");
+            await refresh();
+          }}
+        />
+      )}
     </div>
     </>
   );
@@ -455,43 +479,75 @@ function PrintedOrder({ order, extra }: { order: BookDoc; extra: PurchaseOrderEx
   );
 }
 
+/** How much of a line has come or been billed, as a bar and "40 of 100". */
+function Progress({ done, of, tone }: { done: number; of: number; tone: "sky" | "violet" }) {
+  const share = of > 0 ? Math.min(100, Math.round((done / of) * 100)) : 0;
+  const full = of > 0 && done >= of;
+  return (
+    <div className="flex min-w-[7rem] flex-col items-end gap-1">
+      <span className={`text-[12.5px] tabular-nums ${full ? "font-semibold text-emerald-700" : done > 0 ? "text-slate-800" : "text-slate-400"}`}>
+        {full ? "All " : ""}
+        {qty(done)} <span className="text-slate-400">of {qty(of)}</span>
+      </span>
+      <span className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <span className={`block h-full rounded-full ${full ? "bg-emerald-500" : tone === "sky" ? "bg-sky-500" : "bg-violet-500"}`} style={{ width: `${share}%` }} />
+      </span>
+    </div>
+  );
+}
+
 function LinesTable({ order }: { order: BookDoc }) {
   return (
     <div className="overflow-x-auto">
       <table className={TABLE}>
         <thead>
           <tr>
-            <th className={TH}>Item</th>
-            <th className={`${TH} text-right`}>Ordered</th>
-            <th className={`${TH} text-right`}>Rate</th>
+            <th className={TH}>#</th>
+            <th className={TH}>Medicine or item</th>
+            <th className={`${TH} text-right`}>Pieces</th>
+            <th className={`${TH} text-right`}>Price a piece</th>
+            <th className={`${TH} text-right`}>Tax</th>
             <th className={`${TH} text-right`}>Amount</th>
-            <th className={`${TH} text-right`}>Received</th>
+            <th className={`${TH} text-right`}>Came in</th>
             <th className={`${TH} text-right`}>Billed</th>
           </tr>
         </thead>
         <tbody>
-          {order.lines.map((line) => (
-            <tr key={line.id}>
-              <td className={TD}>
-                {line.medicineId ? (
-                  <Link to={`/medicines/${line.medicineId}`} className="font-semibold text-slate-900 hover:text-brand">
-                    {line.medicine ?? line.itemName}
-                  </Link>
-                ) : (
-                  <span className="font-semibold">{line.itemName ?? line.account}</span>
-                )}
-                <div className="text-[12px] text-slate-500">{[line.sku, line.description].filter(Boolean).join(" · ")}</div>
-              </td>
-              <td className={`${TD} text-right tabular-nums`}>
-                {qty(line.qty)}
-                {(line.qtyDone.cancelled ?? 0) > 0 && <div className="text-[11px] text-slate-500">{qty(line.qtyDone.cancelled)} cancelled</div>}
-              </td>
-              <td className={`${TD} text-right tabular-nums`}>{money(Math.round((line.rate ?? 0) * 100), order.currency)}</td>
-              <td className={`${TD} text-right font-semibold tabular-nums`}>{money(line.amount, order.currency)}</td>
-              <td className={`${TD} text-right tabular-nums`}>{qty(line.qtyDone.received ?? 0)}</td>
-              <td className={`${TD} text-right tabular-nums`}>{qty(line.qtyDone.billed ?? 0)}</td>
-            </tr>
-          ))}
+          {order.lines.map((line, n) => {
+            const wanted = Math.max(0, (line.qty ?? 0) - (line.qtyDone.cancelled ?? 0));
+            return (
+              <tr key={line.id} className="hover:bg-slate-50/60">
+                <td className={`${TD} w-8 text-slate-400 tabular-nums`}>{n + 1}</td>
+                <td className={TD}>
+                  {line.medicineId ? (
+                    <Link to={`/medicines/${line.medicineId}`} className="font-semibold text-slate-900 hover:text-brand">
+                      {line.medicine ?? line.itemName}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold">{line.itemName ?? line.account}</span>
+                  )}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-slate-500">
+                    {line.sku && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">{line.sku}</span>}
+                    {!line.medicineId && <span>Not a medicine: no stock moves</span>}
+                    {line.description && <span>{line.description}</span>}
+                  </div>
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  {qty(line.qty)}
+                  {(line.qtyDone.cancelled ?? 0) > 0 && <div className="text-[11px] text-slate-500">{qty(line.qtyDone.cancelled)} cancelled</div>}
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>{money(Math.round((line.rate ?? 0) * 100), order.currency)}</td>
+                <td className={`${TD} text-right text-slate-500 tabular-nums`}>{line.taxPct ? `${line.taxPct}%` : "No tax"}</td>
+                <td className={`${TD} text-right font-semibold tabular-nums`}>{money(line.amount, order.currency)}</td>
+                <td className={TD}>
+                  <Progress done={line.qtyDone.received ?? 0} of={wanted} tone="sky" />
+                </td>
+                <td className={TD}>
+                  <Progress done={line.qtyDone.billed ?? 0} of={wanted} tone="violet" />
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -852,7 +908,7 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
 /** Every extra cost on these goods — freight, airfare, travel, customs, insurance, anything — as
  *  bills that are part of what the goods cost (landed cost): shared over the order's goods by
  *  value; the part for goods still to come waits for them. */
-function ExtraCosts({ order, extra, canAdd, today }: { order: BookDoc; extra: PurchaseOrderExtra | undefined; canAdd: boolean; today: string }) {
+function ExtraCosts({ extra, canAdd, today, onAdd }: { order: BookDoc; extra: PurchaseOrderExtra | undefined; canAdd: boolean; today: string; onAdd: () => void }) {
   const landed = (extra?.landed ?? []).filter((bill) => bill.status !== "void");
   const total = landed.reduce((sum, bill) => sum + bill.amount, 0);
   const waiting = landed.reduce((sum, bill) => sum + bill.pending, 0);
@@ -866,9 +922,9 @@ function ExtraCosts({ order, extra, canAdd, today }: { order: BookDoc; extra: Pu
       }
       aside={
         canAdd ? (
-          <Link to={`/purchases/bills/new?landed=${order.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[12.5px] font-semibold text-white hover:bg-brand-dark">
+          <button type="button" onClick={onAdd} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-[12.5px] font-semibold text-white hover:bg-brand-dark">
             <Plus className="size-3.5" aria-hidden="true" /> Add extra cost
-          </Link>
+          </button>
         ) : undefined
       }
     >
@@ -903,11 +959,124 @@ function ExtraCosts({ order, extra, canAdd, today }: { order: BookDoc; extra: Pu
   );
 }
 
+const COST_KINDS = ["Freight / air cargo", "Airfare", "Travel", "Customs and duties", "Insurance", "Packaging", "Broker / handling", "Other"];
+
+/** An extra cost on this order's goods, typed here in a pop-up (16 Dec: the button went to the
+ *  bills page). Saved as the forwarder's (or airline's…) bill on the order: shared over its goods
+ *  by value, so each piece costs more; Finance pays it like any bill. */
+function ExtraCostDialog({ order, onClose, onSaved }: { order: BookDoc; onClose: () => void; onSaved: () => Promise<void> }) {
+  const choices = useChoices().data;
+  const action = useAction();
+  const queries = useQueryClient();
+  const [vendorId, setVendorId] = useState<number | null>(null);
+  const [kind, setKind] = useState(COST_KINDS[0] ?? "");
+  const [other, setOther] = useState("");
+  const [form, setForm] = useState({ number: "", date: "", dueDate: "", amount: "", taxPct: "", fxRate: "", notes: "" });
+  if (!choices) return null;
+  const vendor = choices.vendors.find((one) => one.id === vendorId);
+  const currency = vendor?.currency ?? "PHP";
+  const amount = Math.round((Number(form.amount.replace(/,/g, "")) || 0) * 100);
+  const withTax = amount + Math.round((amount * (Number(form.taxPct) || 0)) / 100);
+  const what = kind === "Other" ? other.trim() : kind;
+  return (
+    <Dialog title="Add an extra cost" sub={`On ${order.number}'s goods: shared over them by value, so each piece costs more`} onClose={onClose} busy={action.busy} wide>
+      <div className="flex flex-col gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1 sm:col-span-2">
+            <span className={LABEL}>Who bills it * (the forwarder, airline, broker…)</span>
+            <VendorPick vendors={choices.vendors} value={vendorId} onChange={(one) => setVendorId(one?.id ?? null)} />
+            {action.at("supplierId") && <span className="text-[12px] text-rose-700">{action.at("supplierId")}</span>}
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className={LABEL}>What for</span>
+            <PickOne label="What for" placeholder="Freight, airfare…" rows={COST_KINDS.map((one) => ({ key: one, label: one }))} value={kind} onPick={(row) => row && setKind(row.key)} />
+          </div>
+          {kind === "Other" ? (
+            <label className="flex flex-col gap-1">
+              <span className={LABEL}>Say what *</span>
+              <input className={FIELD} value={other} placeholder="Storage, lab test…" onChange={(event) => setOther(event.target.value)} />
+            </label>
+          ) : (
+            <span />
+          )}
+          <label className="flex flex-col gap-1">
+            <span className={LABEL}>Their bill number *</span>
+            <input className={FIELD} placeholder="As on their invoice, waybill" value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} />
+            {action.at("number") && <span className="text-[12px] text-rose-700">{action.at("number")}</span>}
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={LABEL}>Amount ({currency}) *</span>
+            <input className={`${FIELD} text-right`} inputMode="decimal" placeholder="0.00" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} />
+          </label>
+          <div className="flex flex-col gap-1">
+            <span className={LABEL}>Tax</span>
+            <PickOne label="Tax" placeholder="No tax" rows={taxRows(form.taxPct)} value={form.taxPct || "0"} onPick={(row) => row && setForm({ ...form, taxPct: row.key === "0" ? "" : row.key })} />
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className={LABEL}>Bill date</span>
+            <input type="date" className={FIELD} value={form.date || choices.today} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={LABEL}>Due</span>
+            <input type="date" className={FIELD} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
+            {action.at("dueDate") && <span className="text-[12px] text-rose-700">{action.at("dueDate")}</span>}
+          </label>
+          {currency !== "PHP" && (
+            <label className="flex flex-col gap-1">
+              <span className={LABEL}>Pesos for one {currency} *</span>
+              <input className={FIELD} inputMode="decimal" value={form.fxRate} onChange={(event) => setForm({ ...form, fxRate: event.target.value })} />
+              {action.at("fxRate") && <span className="text-[12px] text-rose-700">{action.at("fxRate")}</span>}
+            </label>
+          )}
+          <label className="flex flex-col gap-1 sm:col-span-2">
+            <span className={LABEL}>Note (optional)</span>
+            <input className={FIELD} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+          </label>
+        </div>
+        <Problem message={action.general(["supplierId", "number", "dueDate", "fxRate"])} />
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          <span className="mr-auto text-[15px] font-semibold tabular-nums">Total {money(withTax, currency)}</span>
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={action.busy || !amount || !what}
+            onClick={() =>
+              void action.run(async () => {
+                await api(`/api/books/bill/new`, {
+                  body: {
+                    supplierId: vendorId ?? 0,
+                    number: form.number,
+                    dueDate: form.dueDate || null,
+                    landedOn: order.id,
+                    date: form.date || choices.today,
+                    fxRate: form.fxRate ? Number(form.fxRate) : null,
+                    notes: form.notes || null,
+                    lines: [{ medicineId: null, itemName: what, account: null, description: null, qty: 1, rate: amount / 100, taxPct: form.taxPct ? Number(form.taxPct) : null }],
+                  },
+                });
+                await queries.invalidateQueries({ queryKey: ["books"] });
+                await onSaved();
+              })
+            }
+          >
+            {action.busy ? "Saving…" : "Add the cost"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 function PaidPanel({ order, canPay, today }: { order: BookDoc; canPay: boolean; today: string }) {
   const bills = order.linkedDocs.filter((doc) => doc.kind === "bill" && doc.status !== "void");
   const vendorId = order.vendor?.id;
   return (
-    <Box title="Paying the vendor" aside={<span className="text-[12px] text-slate-500">Finance records each payment</span>}>
+    <Box
+      title="Paying the vendor"
+      aside={<span className="text-[12px] text-slate-500">{canPay ? "Press Record payment on a bill" : "Finance records each payment: the bill is on their list to pay"}</span>}
+    >
       {bills.length === 0 ? (
         <EmptyState title="Nothing to pay before the vendor's bill is entered (step 3).">Each bill shows here with what is still to pay on it.</EmptyState>
       ) : (
@@ -927,6 +1096,11 @@ function PaidPanel({ order, canPay, today }: { order: BookDoc; canPay: boolean; 
                   Record payment
                 </Link>
               )}
+              {/* 16 Dec, Aryan: "where do I record the final payment? I don't see it": only Finance
+                  pays a vendor; everyone else is told so on the bill itself. */}
+              {!canPay && bill.balance > 0 && (
+                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[12px] font-semibold text-amber-800 ring-1 ring-amber-200">Waiting for Finance to pay</span>
+              )}
             </li>
           ))}
         </ul>
@@ -937,7 +1111,7 @@ function PaidPanel({ order, canPay, today }: { order: BookDoc; canPay: boolean; 
 
 // ------------------------------------------------------------------ a new order
 
-type Row = { key: number; medicineId: number | null; text: string; qty: string; rate: string; taxPct: string };
+type Row = { key: number; medicineId: number | null; text: string; qty: string; rate: string; taxPct: string; problem?: string | null };
 let rowKey = 0;
 const blank = (): Row => ({ key: ++rowKey, medicineId: null, text: "", qty: "", rate: "", taxPct: "" });
 
@@ -952,6 +1126,7 @@ export function NewPurchaseOrder() {
   const [vendorId, setVendorId] = useState<number | null>(Number(params.get("vendor")) || null);
   const [vendorText, setVendorText] = useState("");
   const [adding, setAdding] = useState(false);
+  const [newMedicine, setNewMedicine] = useState<{ key: number; name: string } | null>(null);
   const [form, setForm] = useState({ reference: "", date: "", deliveryDate: "", paymentTerms: "", warehouseId: "", fxRate: "", notes: "", terms: "" });
   const [rows, setRows] = useState<Row[]>(() => {
     const first = blank();
@@ -1017,8 +1192,8 @@ export function NewPurchaseOrder() {
   const vendor = choices.vendors.find((one) => one.id === vendorId);
   const currency = vendor?.currency ?? "PHP";
   const warehouseId = form.warehouseId || String(choices.warehouses[0]?.id ?? "");
-  const nameOf = (id: number) => choices.medicines.find((one) => one.id === id)?.name ?? "";
-  const set = (key: number, change: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
+  const medicineRows = choices.medicines.map((one) => ({ key: String(one.id), label: one.name, sub: one.sku ?? undefined, words: one.sku ?? "" }));
+  const set = (key: number, change: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, problem: null, ...change } : row)));
   /** A line takes a medicine from the list (its last price fills in), or keeps the typed item. */
   const pick = (row: Row, found: { id: number } | undefined, text: string) => {
     const price = found ? (rates.data?.[found.id] ?? anyRates.data?.[found.id]) : undefined;
@@ -1035,6 +1210,9 @@ export function NewPurchaseOrder() {
   const last = (medicineId: number | null) => (medicineId ? (rates.data?.[medicineId] ?? anyRates.data?.[medicineId]) : undefined);
   const save = (issue: boolean) =>
     void action.run(async () => {
+      // A line the file got wrong is put right or taken off first, never dropped quietly.
+      const wrong = rows.filter((row) => row.problem).length;
+      if (wrong) throw new ApiFailure(422, "invalid", `${wrong} ${wrong === 1 ? "line is" : "lines are"} marked to put right: fix ${wrong === 1 ? "it" : "them"} or take ${wrong === 1 ? "it" : "them"} off, then save.`);
       const made = await api<{ id: number }>(editId > 0 ? `/api/books/purchase_order/${editId}/edit` : "/api/books/purchase_order/new", {
         body: {
           supplierId: vendorId ?? 0,
@@ -1086,26 +1264,43 @@ export function NewPurchaseOrder() {
           <label className="flex flex-col gap-1 sm:col-span-2">
             <span className={LABEL}>Vendor *</span>
             <div className="flex gap-2">
-              <input
-                className={FIELD}
-                list="buy-vendors"
-                placeholder="Type the vendor's name"
-                value={vendorName}
-                onChange={(event) => {
-                  setVendorText(event.target.value);
-                  const found = choices.vendors.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase());
-                  setVendorId(found?.id ?? null);
+              <PickOne
+                className="flex-1"
+                label="Vendor"
+                placeholder="Type or pick the vendor"
+                rows={choices.vendors.map((one) => ({ key: String(one.id), label: one.name, sub: [one.currency, one.paymentTerms].filter(Boolean).join(" · ") }))}
+                value={vendorId ? String(vendorId) : null}
+                text={vendorText}
+                onPick={(row) => {
+                  const next = choices.vendors.find((one) => String(one.id) === row?.key);
+                  // Their payment terms fill in (16 Dec: typed on the vendor once, not again), still changeable.
+                  const before = choices.vendors.find((one) => one.id === vendorId)?.paymentTerms ?? "";
+                  if (next && (!form.paymentTerms || form.paymentTerms === before)) setForm({ ...form, paymentTerms: next.paymentTerms ?? "" });
+                  setVendorId(next?.id ?? null);
+                  setVendorText(next?.name ?? "");
                 }}
+                extra={(typed, close) => (
+                  <PickNote>
+                    <span>{typed ? `“${typed}” not on the list?` : "A vendor not on the list?"}</span>
+                    <button
+                      type="button"
+                      className="font-semibold text-brand-dark hover:underline"
+                      onClick={() => {
+                        setVendorText(typed);
+                        setVendorId(null);
+                        close();
+                        setAdding(true);
+                      }}
+                    >
+                      + Add {typed ? `“${typed}”` : "a vendor"}
+                    </button>
+                  </PickNote>
+                )}
               />
               <Button onClick={() => setAdding(true)}>
                 <Plus size={16} aria-hidden="true" /> New vendor
               </Button>
             </div>
-            <datalist id="buy-vendors">
-              {choices.vendors.map((one) => (
-                <option key={one.id} value={one.name} />
-              ))}
-            </datalist>
             {action.at("supplierId") && <span className="text-[12px] text-rose-700">{action.at("supplierId")}</span>}
             {vendor && (
               <span className="text-[12px] text-slate-500">
@@ -1119,13 +1314,13 @@ export function NewPurchaseOrder() {
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Deliver to *</span>
-            <select className={FIELD} value={warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })}>
-              {choices.warehouses.map((one) => (
-                <option key={one.id} value={one.id}>
-                  {one.name}
-                </option>
-              ))}
-            </select>
+            <PickOne
+              label="Deliver to"
+              placeholder="Pick the warehouse"
+              rows={choices.warehouses.map((one) => ({ key: String(one.id), label: one.name }))}
+              value={warehouseId}
+              onPick={(row) => row && setForm({ ...form, warehouseId: row.key })}
+            />
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Their reference (optional)</span>
@@ -1142,7 +1337,8 @@ export function NewPurchaseOrder() {
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Payment terms</span>
-            <input className={FIELD} placeholder={vendor?.paymentTerms ? `${vendor.paymentTerms} (their usual: kept if left empty)` : "Net 30, advance…"} value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} />
+            <input className={FIELD} placeholder="Net 30, advance…" value={form.paymentTerms} onChange={(event) => setForm({ ...form, paymentTerms: event.target.value })} />
+            {vendor?.paymentTerms && form.paymentTerms === vendor.paymentTerms && <span className="text-[12px] text-slate-500">From the vendor's details; change it for this order if needed.</span>}
           </label>
           {currency !== "PHP" && (
             <label className="flex flex-col gap-1">
@@ -1156,13 +1352,27 @@ export function NewPurchaseOrder() {
 
       <section className={card}>
         {head(2, "What we buy", `Prices in ${currency}, for one piece. The last price paid fills in by itself.`)}
-        <datalist id="buy-medicines">
-          {choices.medicines.map((one) => (
-            <option key={one.id} value={one.name}>
-              {one.sku ?? ""}
-            </option>
-          ))}
-        </datalist>
+        <div className="border-b border-slate-100 bg-slate-50/50 px-5 py-3">
+          <SheetButtons
+            kind="purchase"
+            onLines={(lines) => {
+              const fromFile = lines.map((line): Row => {
+                const price = line.medicineId ? (rates.data?.[line.medicineId] ?? anyRates.data?.[line.medicineId]) : undefined;
+                return {
+                  key: ++rowKey,
+                  medicineId: line.medicineId,
+                  text: line.medicineId ? "" : line.name,
+                  qty: line.qty === null ? "" : String(line.qty),
+                  rate: line.rate !== null ? String(line.rate) : price && price.currency === currency ? String(price.rate) : "",
+                  taxPct: line.taxPct ? String(line.taxPct) : "",
+                  problem: line.problem ? `Row ${line.row} of the file: ${line.problem}` : null,
+                };
+              });
+              // The file's lines after the ones already typed; empty lines make way.
+              setRows([...rows.filter((row) => row.medicineId || row.text.trim()), ...fromFile]);
+            }}
+          />
+        </div>
         <div className="flex flex-col divide-y divide-slate-100">
           {rows.map((row, n) => {
             const info = row.medicineId ? byId.get(row.medicineId) : undefined;
@@ -1172,20 +1382,32 @@ export function NewPurchaseOrder() {
               <div key={row.key} className="flex flex-col gap-2 px-5 py-4">
                 {/* The medicine has a row of its own until the screen is wide (14 Dec: beside the
                     sidebar the box was "Type a m"). */}
-                <div className="grid items-end gap-3 md:grid-cols-[7rem_8rem_5rem_1fr_2.5rem] xl:grid-cols-[minmax(20rem,1fr)_7rem_8rem_5rem_8rem_2.5rem]">
+                <div className="grid items-end gap-3 md:grid-cols-[7rem_8rem_8rem_1fr_2.5rem] xl:grid-cols-[minmax(20rem,1fr)_7rem_8rem_8rem_8rem_2.5rem]">
                   <label className="flex flex-col gap-1 md:col-span-5 xl:col-span-1">
                     <span className={LABEL}>Medicine or item</span>
-                    <input
-                      className={FIELD}
-                      list="buy-medicines"
+                    <PickOne
+                      free
+                      label="Medicine or item"
                       placeholder="Type a medicine (or any item: packaging, styro box…)"
-                      value={row.medicineId ? nameOf(row.medicineId) : row.text}
-                      onChange={(event) => {
-                        // Its name, or its SKU (GM-…) typed alone.
-                        const typed = event.target.value.trim().toLowerCase();
-                        const found = choices.medicines.find((one) => one.name.toLowerCase() === typed || (one.sku ?? "").toLowerCase() === typed);
-                        pick(row, found, event.target.value);
-                      }}
+                      rows={medicineRows}
+                      value={row.medicineId ? String(row.medicineId) : null}
+                      text={row.text}
+                      onPick={(found, typed) => pick(row, found ? { id: Number(found.key) } : undefined, found ? found.label : typed)}
+                      extra={(typed, close) => (
+                        <PickNote>
+                          <span>{typed ? `“${typed}” is not on the list.` : "Not on the list?"}</span>
+                          <button
+                            type="button"
+                            className="font-semibold text-brand-dark hover:underline"
+                            onClick={() => {
+                              close();
+                              setNewMedicine({ key: row.key, name: typed });
+                            }}
+                          >
+                            + Add {typed ? `“${typed}”` : "a medicine"} as a new medicine
+                          </button>
+                        </PickNote>
+                      )}
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -1197,8 +1419,14 @@ export function NewPurchaseOrder() {
                     <input className={`${FIELD} text-right`} inputMode="decimal" placeholder="0.00" value={row.rate} onChange={(event) => set(row.key, { rate: event.target.value })} />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className={LABEL}>Tax %</span>
-                    <input className={`${FIELD} text-right`} inputMode="decimal" placeholder="0" value={row.taxPct} onChange={(event) => set(row.key, { taxPct: event.target.value })} />
+                    <span className={LABEL}>Tax</span>
+                    <PickOne
+                      label="Tax"
+                      placeholder="No tax"
+                      rows={taxRows(row.taxPct)}
+                      value={row.taxPct && Number(row.taxPct) ? String(Number(row.taxPct)) : "0"}
+                      onPick={(picked) => picked && set(row.key, { taxPct: picked.key === "0" ? "" : picked.key })}
+                    />
                   </label>
                   <div className="flex flex-col gap-1">
                     <span className={LABEL}>Amount</span>
@@ -1219,7 +1447,7 @@ export function NewPurchaseOrder() {
                     {info && (
                       <>
                         <span>
-                          Free on the shelf <b className={info.free <= info.reorderLevel ? "text-rose-700" : "text-slate-700"}>{count(info.free)}</b>
+                          Physically available <b className={info.free <= info.reorderLevel ? "text-rose-700" : "text-slate-700"}>{count(info.free)}</b>
                         </span>
                         {info.reorderLevel > 0 && <span>Low at {count(info.reorderLevel)}</span>}
                         {info.coming && <span className="text-sky-700">{count(info.coming.qty)} already coming</span>}
@@ -1239,6 +1467,7 @@ export function NewPurchaseOrder() {
                   // no stock (14 Dec): the medicines it could be are offered first, one press each.
                   <NotOnList text={row.text} medicines={choices.medicines} onPick={(one) => pick(row, one, one.name)} />
                 )}
+                {row.problem && <div className="text-[12px] text-amber-700">{row.problem}</div>}
                 {wrong && <div className="text-[12px] text-rose-700">{wrong}</div>}
               </div>
             );
@@ -1304,14 +1533,29 @@ export function NewPurchaseOrder() {
           <Truck size={16} aria-hidden="true" /> {action.busy ? "Saving…" : "Save and send"}
         </Button>
       </div>
+      {newMedicine && (
+        <MedicineDialog
+          startName={newMedicine.name}
+          onClose={() => setNewMedicine(null)}
+          onSaved={async (id, name) => {
+            // On the list everywhere at once (Medicines & stock, sales, the website link), and on this line.
+            await queries.invalidateQueries({ queryKey: ["books", "choices"] });
+            const at = newMedicine.key;
+            setRows((now) => now.map((one) => (one.key === at ? { ...one, medicineId: id, text: name } : one)));
+          }}
+        />
+      )}
       {adding && (
         <NewVendorDialog
           name={vendor ? undefined : vendorText}
           onClose={() => setAdding(false)}
           onSaved={async (id, name) => {
             await queries.invalidateQueries({ queryKey: ["books", "choices"] });
+            // A vendor added here brings its payment terms too, as a picked one does.
+            const fresh = queries.getQueryData<BookChoices>(["books", "choices"])?.vendors.find((one) => one.id === id);
             setVendorId(id);
             setVendorText(name);
+            if (fresh?.paymentTerms && !form.paymentTerms) setForm({ ...form, paymentTerms: fresh.paymentTerms });
             setAdding(false);
           }}
         />
@@ -1319,6 +1563,8 @@ export function NewPurchaseOrder() {
     </div>
   );
 }
+
+/** No tax, 5% or 12% (16 Dec); a draft saved with another rate keeps it on the list. */
 
 export const Hint = ({ children }: { children: ReactNode }) => <p className="text-[12px] text-slate-500">{children}</p>;
 

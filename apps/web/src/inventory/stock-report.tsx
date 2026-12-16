@@ -239,7 +239,7 @@ export function StockReportPage({
         />
         <Tile
           // Orders promise a medicine, not a shelf: with one warehouse picked this stays the company's figure, and says so.
-          label={warehouse ? "Free to sell · all warehouses" : "Free to sell"}
+          label={warehouse ? "Physically available · all warehouses" : "Physically available"}
           value={count(totals.free)}
           sub={
             totals.promised > 0
@@ -429,7 +429,7 @@ export function StockReportPage({
       <p className="text-[13px] text-ink-2">
         Received: bought, opening stock or added. Moved: to and from other warehouses. Went out:
         packed for orders (less what came back) and samples. Counted: what a stock count found over
-        or short. Promised and free to sell are for the whole medicine, in all warehouses.
+        or short. Promised and physically available are for the whole medicine, in all warehouses.
       </p>
     </div>
   );
@@ -469,7 +469,7 @@ function MedicineHead({
               </span>
             )}
             <span className={`font-semibold ${line.free === 0 ? "text-bad" : "text-ink"}`}>
-              {count(line.free)} free to sell
+              {count(line.free)} physically available
               {inPacks(line.free, line.packSize) ? ` (${inPacks(line.free, line.packSize)})` : ""}
             </span>
           </div>
