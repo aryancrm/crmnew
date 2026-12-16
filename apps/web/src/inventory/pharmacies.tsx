@@ -172,9 +172,9 @@ function PharmacyStock({ one }: { one: Pharmacy }) {
             {one.reports.map((report) => (
               <li key={report.id}>
                 <Link to={`/orders/${report.id}`} className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-slate-50">
-                  <span>
-                    <span className="font-semibold text-brand-dark">{report.code}</span>
-                    <span className="ml-2 text-[12px] text-slate-500">{report.on}</span>
+                  <span className="flex flex-col">
+                    <span className="font-semibold whitespace-nowrap text-brand-dark">{report.code}</span>
+                    <span className="text-[12px] text-slate-500">{report.on}</span>
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="tabular-nums">{peso(report.total)}</span>
