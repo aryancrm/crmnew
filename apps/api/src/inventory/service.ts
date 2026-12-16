@@ -32,14 +32,17 @@ import {
   EXPIRING_DAYS,
   inventoryCan,
   levelSql,
+  OWN_SHELF,
   stockStatus,
   todayManila,
 } from "./rules";
 
 /** An order (alias `o`) whose pieces are sold but still on the shelf: placed, not packed yet
  *  (held ones too, unless held from a later step). */
-export const PROMISED_ORDER = sql`(o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')
-  or (o.status in ('on_hold', 'exception') and coalesce(o.held_from, 'pending_approval') in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')))`;
+// A pharmacy's report of what it sold (consignment) ships from the pharmacy's own stock: it holds
+// nothing on our shelves.
+export const PROMISED_ORDER = sql`(o.consignment_warehouse_id is null and (o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')
+  or (o.status in ('on_hold', 'exception') and coalesce(o.held_from, 'pending_approval') in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch'))))`;
 export type Runner = Pick<Database, "execute">;
 
 export const iso = (column: string): SQL =>
@@ -53,7 +56,8 @@ export const clean = (value: string | null | undefined) => {
 export async function warehouses(db: Runner): Promise<Warehouse[]> {
   return rows<Warehouse>(
     db,
-    sql`select id::int as id, code, name from warehouse where active order by is_default desc, name`,
+    sql`select id::int as id, code, name, kind, customer_id::int as "customerId" from warehouse where active
+        order by (kind = 'own') desc, is_default desc, name`,
   );
 }
 
@@ -71,7 +75,7 @@ function newsQuery(where: SQL): SQL {
       -- 23 Nov: 6,000 received and the news still read "only 35 boxes left"). Nothing is erased.
       and not (n.kind in ('out', 'low') and (
         select coalesce(sum(s.qty), 0) from stock s join batch b on b.id = s.batch_id
-        where b.medicine_id = n.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date
+        where b.medicine_id = n.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}
       ) > case n.kind when 'out' then 0 else ${levelSql} end)
     order by n.created_at desc
     limit 30`;
@@ -157,6 +161,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
   );
   const promisedBy = new Map(promisedRows.map((row) => [row.medicine, row]));
 
+  const kindOf = new Map(places.map((place) => [place.id, place.kind]));
   const list: MedicineRow[] = medicines.map((medicine) => {
     const lines = byMedicine.get(medicine.id) ?? [];
     const perWarehouse: Record<number, number> = {};
@@ -164,9 +169,13 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     let total = 0;
     let expired = 0;
     let nearest: string | null = null;
+    let consigned = 0;
     for (const line of lines) {
       perWarehouse[line.warehouse] = line.sellable;
-      total += line.sellable;
+      // Physically available is our own shelves'; a pharmacy's pieces are shown apart.
+      const kind = kindOf.get(line.warehouse) ?? "own";
+      if (kind === "own") total += line.sellable;
+      else if (kind === "consignment") consigned += line.sellable;
       expired += line.expired;
       if (line.expired) expiredAt[line.warehouse] = line.expired;
       if (line.nearest && (!nearest || line.nearest < nearest)) nearest = line.nearest;
@@ -187,6 +196,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       promised: promisedBy.get(medicine.id)?.qty ?? 0,
       promisedOrders: promisedBy.get(medicine.id)?.orders ?? 0,
       free: Math.max(0, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
+      consigned,
       expired,
       expiredAt,
       coming: comingBy.get(medicine.id) ?? null,
@@ -243,7 +253,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
     rows<{ medicine: number; sellable: number; costed: number; costSum: number }>(
       db,
       sql`select b.medicine_id::int as medicine,
-            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date), 0)::int as sellable,
+            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date and ${OWN_SHELF}), 0)::int as sellable,
             coalesce(sum(s.qty) filter (where b.unit_cost is not null), 0)::int as costed,
             coalesce(sum(s.qty::bigint * b.unit_cost) filter (where b.unit_cost is not null), 0)::float8 as "costSum"
           from stock s join batch b on b.id = s.batch_id
@@ -405,10 +415,21 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
   let costSum = 0;
   let min = Number.POSITIVE_INFINITY;
   let max = 0;
+  const kindAt = new Map(places.map((place) => [place.id, place]));
+  const atPharmacies = new Map<number, { warehouseId: number; name: string; customerId: number | null; qty: number }>();
+  let consigned = 0;
   const lines = batches.map((batch) => {
     const state = batchState(batch.expiresOn, today);
+    const place = kindAt.get(batch.warehouseId);
     if (state === "expired") expired += batch.qty;
-    else total += batch.qty;
+    // Physically available is our own shelves'; a pharmacy's pieces are shown apart, by pharmacy.
+    else if (!place || place.kind === "own") total += batch.qty;
+    else if (place.kind === "consignment") {
+      consigned += batch.qty;
+      const one = atPharmacies.get(place.id) ?? { warehouseId: place.id, name: place.name, customerId: place.customerId ?? null, qty: 0 };
+      one.qty += batch.qty;
+      atPharmacies.set(place.id, one);
+    }
     if (batch.unitCost !== null) {
       costed += batch.qty;
       costSum += batch.qty * batch.unitCost;
@@ -445,6 +466,8 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     promised: held.qty,
     promisedOrders: held.orders,
     promisedTo: seesOrders ? holding : [],
+    consigned,
+    atPharmacies: [...atPharmacies.values()].sort((a, b) => b.qty - a.qty),
     // On quotations customers still hold or have accepted, no sales order yet (docs/PLAN.md 38):
     // not held, but what may be asked of the shelf soon.
     quoted: await quotedOf(db, id, seesOrders),

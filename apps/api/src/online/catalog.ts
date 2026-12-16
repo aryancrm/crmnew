@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
-import { todayManila } from "../inventory/rules";
+import { todayManila, OWN_SHELF } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { activeOffers } from "../orders/offers";
 import { promoPrice } from "../orders/promo-price";
@@ -94,7 +94,7 @@ export async function catalogProducts(
         m.pack_size::int as "packSize", m.active, p.amount::int as patient, p.pack_amount::int as "patientPack",
         w.amount::int as website, w.pack_amount::int as "websitePack",
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)::int as "onHand"
+          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}), 0)::int as "onHand"
       from medicine m left join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'patient'
         left join medicine_price w on w.medicine_id = m.id and w.buyer_type = 'website'
       order by m.name, m.id`,

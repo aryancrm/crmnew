@@ -3,7 +3,7 @@
 // what Zoho's "Sales by salesperson" and the CEO's sheet count. The team pages, the channel
 // report, the CEO Home and the company tree all read these functions.
 
-import { levelSql } from "../inventory/rules";
+import { levelSql, OWN_SHELF } from "../inventory/rules";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
@@ -535,7 +535,7 @@ export async function ceoHome(
     rows<CeoHome["stock"]>(
       db,
       sql`with shelf as (
-            select m.id, ${levelSql} as reorder_level, coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date), 0) as qty
+            select m.id, ${levelSql} as reorder_level, coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date and ${OWN_SHELF}), 0) as qty
             from medicine m left join batch b on b.medicine_id = m.id left join stock s on s.batch_id = b.id
             where m.active group by m.id
           )

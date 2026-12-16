@@ -48,3 +48,4 @@ export type { WebsiteBoard, WebsiteMedicine } from "./online/catalog";
 export type { BusinessOrder, BusinessPerson, BusinessPlace, BusinessWay, OnlineBusiness } from "./online/business";
 export type { LineSheetKind, SheetLine } from "./inventory/line-sheet";
 export type { BatchDetail } from "./inventory/batch-detail";
+export type { ConsignmentPage } from "./inventory/consignment";

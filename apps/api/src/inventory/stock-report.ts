@@ -13,7 +13,7 @@ import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
 import { type Cell, type Sheet, workbook } from "../reports/xlsx";
 import type { Me, Warehouse } from "../types";
-import { addDays, batchState, EXPIRING_DAYS, inventoryCan, todayManila } from "./rules";
+import { addDays, batchState, EXPIRING_DAYS, inventoryCan, todayManila, OWN_SHELF } from "./rules";
 import { PROMISED_ORDER } from "./service";
 
 export type StockReportAsked = {
@@ -217,7 +217,7 @@ export async function stockReport(
     rows<{ medicine: number; sellable: number; expired: number }>(
       db,
       sql`select b.medicine_id::int as medicine,
-            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date), 0)::int as sellable,
+            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date and ${OWN_SHELF}), 0)::int as sellable,
             coalesce(sum(s.qty) filter (where b.expires_on < ${today}::date), 0)::int as expired
           from stock s join batch b on b.id = s.batch_id
           where s.qty > 0

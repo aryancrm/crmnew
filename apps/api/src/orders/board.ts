@@ -765,7 +765,7 @@ export async function warehouseFill(db: Runner, orderId: number): Promise<OrderD
                 and ${PROMISED_ORDER}), 0)
           )::int as have
         from warehouse w cross join need n join medicine m on m.id = n.medicine_id
-        where w.active
+        where w.active and (w.kind = 'own' or w.id = (select consignment_warehouse_id from sales_order where id = ${orderId}))
         order by w.is_default desc, w.name, m.name`,
   );
   const out = new Map<number, NonNullable<OrderDetail["warehouseFill"]>[number]>();

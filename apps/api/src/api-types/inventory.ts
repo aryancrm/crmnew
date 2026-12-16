@@ -14,7 +14,8 @@ export type Vat = "exempt" | "vat12" | "zero";
 export type StockStatus = "ok" | "low" | "out";
 export type NewsKind = "out" | "low" | "back" | "note";
 
-export type Warehouse = { id: number; code: string; name: string };
+/** A warehouse: ours (own), at a pharmacy (consignment: its customer), or not for sale (held). */
+export type Warehouse = { id: number; code: string; name: string; kind?: "own" | "consignment" | "held"; customerId?: number | null };
 
 /** What the person may do in Inventory. Everyone may look. */
 export type InventoryCan = {
@@ -58,6 +59,8 @@ export type MedicineRow = {
   promisedOrders: number;
   /** Sellable and not promised: what a new order can still have. */
   free: number;
+  /** At pharmacies (consignment): still ours, never physically available. */
+  consigned?: number;
   /** Pieces in expired batches still on the shelf. */
   expired: number;
   /** Of them, per warehouse id (only the warehouses holding some). */
@@ -232,6 +235,9 @@ export type MedicineDetail = {
     list: { id: number; code: string; customer: string; qty: number; validUntil: string; status: QuotationStatus }[];
   };
   free: number;
+  /** At pharmacies (consignment): still ours, not physically available; each pharmacy's pieces. */
+  consigned?: number;
+  atPharmacies?: { warehouseId: number; name: string; customerId: number | null; qty: number }[];
   expired: number;
   batches: {
     batchId: number;

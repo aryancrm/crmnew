@@ -6,7 +6,7 @@
 
 import { type SQL, sql } from "drizzle-orm";
 import { rows } from "../db/index";
-import { todayManila } from "../inventory/rules";
+import { todayManila, OWN_SHELF } from "../inventory/rules";
 import { PROMISED_ORDER, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
 
@@ -28,15 +28,23 @@ export async function shortLines(db: Runner, orderId: number): Promise<ShortLine
   const today = todayManila();
   return rows<ShortLine>(
     db,
+    // A pharmacy's report of what it sold (consignment) is checked against that pharmacy's stock,
+    // less its other reports not packed yet; every other order against our own shelves.
     sql`with need as (
           select i.medicine_id, sum(i.qty)::int as qty from order_item i where i.order_id = ${orderId} group by 1
-        )
+        ), mine as (select consignment_warehouse_id as cw from sales_order where id = ${orderId})
         select medicine_label(m.name, m.strength) as name, n.qty as need,
           greatest(0,
             coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-              where b.medicine_id = n.medicine_id and s.qty > 0 and b.expires_on >= ${today}::date), 0)
-            - coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
-              where i.medicine_id = n.medicine_id and ${aheadOf(orderId)}), 0)
+              where b.medicine_id = n.medicine_id and s.qty > 0 and b.expires_on >= ${today}::date
+                and (case when (select cw from mine) is null then ${OWN_SHELF} else s.warehouse_id = (select cw from mine) end)), 0)
+            - case when (select cw from mine) is null
+                then coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
+                  where i.medicine_id = n.medicine_id and ${aheadOf(orderId)}), 0)
+                else coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
+                  where i.medicine_id = n.medicine_id and o.id <> ${orderId} and o.consignment_warehouse_id = (select cw from mine)
+                    and o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch', 'on_hold', 'exception')), 0)
+              end
           )::int as free
         from need n join medicine m on m.id = n.medicine_id
         order by m.name`,

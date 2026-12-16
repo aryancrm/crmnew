@@ -18,12 +18,26 @@ type Line = { key: number; name: string; batchId: string; qty: string; problem?:
 
 const number = (text: string) => (text.trim() === "" ? Number.NaN : Number(text.replace(/,/g, "")));
 
-export function ManyLinesDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) {
+/** Where a warehouse is, under its name in the pickers. */
+const PLACE_KIND: Record<string, string> = { consignment: "At a pharmacy (consignment)", held: "Not for sale" };
+
+export function ManyLinesDialog({
+  kind,
+  onClose,
+  startFrom,
+  startTo,
+}: {
+  kind: Kind;
+  onClose: () => void;
+  /** Opened from a pharmacy: send stock to it (startTo) or take it back (startFrom). */
+  startFrom?: number;
+  startTo?: number;
+}) {
   const list = useQuery({ queryKey: ["inventory", "list"], queryFn: () => api<InventoryList>("/api/inventory") });
   const action = useSave(onClose);
   const warehouses = list.data?.warehouses ?? [];
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(startFrom ? String(startFrom) : "");
+  const [to, setTo] = useState(startTo ? String(startTo) : "");
   const [why, setWhy] = useState("");
   const [lines, setLines] = useState<Line[]>([{ key: 1, name: "", batchId: "", qty: "" }]);
   const fromId = Number(from || warehouses[0]?.id || 0);
@@ -72,7 +86,7 @@ export function ManyLinesDialog({ kind, onClose }: { kind: Kind; onClose: () => 
             <PickOne
               label={kind === "adjust" ? "Warehouse counted" : "From"}
               placeholder="Pick the warehouse"
-              rows={warehouses.map((one) => ({ key: String(one.id), label: one.name }))}
+              rows={warehouses.map((one) => ({ key: String(one.id), label: one.name, sub: PLACE_KIND[one.kind ?? "own"] }))}
               value={fromId ? String(fromId) : null}
               onPick={(row) => {
                 if (!row) return;
@@ -89,7 +103,7 @@ export function ManyLinesDialog({ kind, onClose }: { kind: Kind; onClose: () => 
               <PickOne
                 label="To"
                 placeholder="Pick the warehouse"
-                rows={others.map((one) => ({ key: String(one.id), label: one.name }))}
+                rows={others.map((one) => ({ key: String(one.id), label: one.name, sub: PLACE_KIND[one.kind ?? "own"] }))}
                 value={toId ? String(toId) : null}
                 onPick={(row) => row && setTo(row.key)}
               />

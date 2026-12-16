@@ -15,7 +15,7 @@ import { type Database, rows } from "../db/index";
 import { bytesOf, keepFile } from "../files/store";
 import { vatSplit } from "../finance/rules";
 import { Refusal } from "../http";
-import { addDays, todayManila } from "../inventory/rules";
+import { addDays, todayManila, OWN_SHELF } from "../inventory/rules";
 import { clean, day, iso, PROMISED_ORDER, type Runner } from "../inventory/service";
 import { orderCan, STATUS_LABEL } from "../orders/rules";
 import { PAPER_MAX_BYTES, quotedLines } from "../orders/service";
@@ -298,7 +298,7 @@ export async function quotationDetail(db: Database, me: Me, id: number): Promise
         db,
         sql`select m.id::int as "medicineId", greatest(0,
               coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-                where b.medicine_id = m.id and s.qty > 0 and b.expires_on >= ${today}::date), 0)
+                where b.medicine_id = m.id and s.qty > 0 and b.expires_on >= ${today}::date and ${OWN_SHELF}), 0)
               - coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
                 where i.medicine_id = m.id and ${PROMISED_ORDER}), 0))::int as free
           from medicine m where m.id in (${sql.join(ids.map((one) => sql`${one}`), sql`, `)})`,

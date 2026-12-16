@@ -807,7 +807,7 @@ export async function clearCaseOrder(
   const today = todayManila();
   const [place] = await rows<{ id: number }>(
     tx,
-    sql`select id::int as id from warehouse where active order by is_default desc, id limit 1`,
+    sql`select id::int as id from warehouse where active and kind = 'own' order by is_default desc, id limit 1`,
   );
   await tx.execute(
     sql`update sales_order set status = 'ready_for_dispatch', warehouse_id = coalesce(warehouse_id, ${place?.id ?? null}),

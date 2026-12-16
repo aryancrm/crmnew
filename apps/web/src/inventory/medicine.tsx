@@ -20,6 +20,7 @@ import {
 } from "./dialogs";
 import { BatchPopup } from "./batch-popup";
 import { NewsList } from "./news";
+import { PickOne } from "../combo-pick";
 import {
   Button,
   Card,
@@ -216,13 +217,15 @@ export function Medicine() {
             value={count(data.total)}
           />
           {/* Only the warehouses that hold it (14 Dec: ten boxes, eight of them 0); none at all says so. */}
-          {warehouses.filter((warehouse) => sellableIn(warehouse.id) > 0).map((warehouse) => (
+          {/* A pharmacy's stock is not ours to sell from: it shows in At pharmacies, by pharmacy (16 Dec). */}
+          {warehouses.filter((warehouse) => warehouse.kind !== "consignment" && sellableIn(warehouse.id) > 0).map((warehouse) => (
             <Figure
               key={warehouse.id}
-              label={`${warehouse.name}${inPacks(sellableIn(warehouse.id), size) ? ` · ${inPacks(sellableIn(warehouse.id), size)}` : ""}`}
+              label={`${warehouse.name}${warehouse.kind === "held" ? " · not for sale" : ""}${inPacks(sellableIn(warehouse.id), size) ? ` · ${inPacks(sellableIn(warehouse.id), size)}` : ""}`}
               value={count(sellableIn(warehouse.id))}
             />
           ))}
+          {(data.atPharmacies?.length ?? 0) > 0 && <AtPharmacies list={data.atPharmacies ?? []} total={data.consigned ?? 0} />}
           {data.expired > 0 && (
             <Figure label="Expired, on the shelf" value={count(data.expired)} tone="bad" />
           )}
@@ -674,6 +677,28 @@ function Margin({ price, cost, vat }: { price: number; cost: number; vat?: strin
     <div className={`text-xs font-normal ${margin < 0 ? "text-bad" : "text-good"}`}>
       {margin < 0 ? "−" : "+"}
       {peso(Math.abs(margin))} · {share}%
+    </div>
+  );
+}
+
+/** Our stock at pharmacies (consignment): all of them, or the one picked from the list. */
+function AtPharmacies({ list, total }: { list: NonNullable<MedicineDetail["atPharmacies"]>; total: number }) {
+  const [at, setAt] = useState<string>("all");
+  const one = list.find((row) => String(row.warehouseId) === at);
+  return (
+    <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
+      <span className="text-[12px] text-slate-600">At pharmacies (consignment) · not physically available</span>
+      <span className="text-xl font-bold tabular-nums text-slate-900">{count(one ? one.qty : total)}</span>
+      <PickOne
+        label="Pharmacy"
+        placeholder="All pharmacies"
+        rows={[{ key: "all", label: `All ${list.length} ${list.length === 1 ? "pharmacy" : "pharmacies"}` }, ...list.map((row) => ({ key: String(row.warehouseId), label: row.name, sub: `${count(row.qty)} pieces` }))]}
+        value={at}
+        onPick={(row) => row && setAt(row.key)}
+      />
+      <Link to={`/inventory/pharmacies${one ? `?at=${one.warehouseId}` : ""}`} className="text-[12px] font-semibold text-brand hover:underline">
+        Open {one ? one.name : "Stock at pharmacies"} →
+      </Link>
     </div>
   );
 }
