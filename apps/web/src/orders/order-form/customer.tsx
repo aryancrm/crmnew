@@ -209,7 +209,7 @@ export function CustomerSection({ f }: { f: OrderForm }) {
               >
                 {picked.overdue > 0 && (
                   <>
-                    Management sees it before approving: collect first if you can.
+                    A warning only: Finance has the final say. Collect first if you can.
                     {picked.creditLimit != null && picked.owed + total > picked.creditLimit && (
                       <span className="block">
                         With this order they would owe {shortPeso(picked.owed + total)}, over their
