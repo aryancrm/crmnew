@@ -169,7 +169,11 @@ export function seen(me: Me): SQL {
       or c.area_id in ${seatAreasOf(me)}
       or exists (select 1 from lead l where l.customer_id = c.id and l.desk = 'pap' and l.assigned_to = ${me.id})
       or exists (select 1 from b2b_account ba where ba.customer_id = c.id and (ba.nbd_id = ${me.id} or ba.crr_id = ${me.id}))
-      ${me.works === "office" ? sql`or exists (select 1 from sales_order so where so.customer_id = c.id and so.medrep_id = ${me.id})` : sql``}
+      -- The customers of orders that are theirs: an office desk's, and since the doctor's HQ owns his
+      -- sales (30 Nov) a field MedRep's too: another MedRep's patient sent by their doctor is their
+      -- order, sent back to them to fix (20 Dec, the practical walk: Marwin's fix form couldn't load
+      -- the patient).
+      or exists (select 1 from sales_order so where so.customer_id = c.id and so.medrep_id = ${me.id})
       ${careGroupDoctors(me) ? sql`or ${careGroupDoctors(me)}` : sql``})`;
   if (me.role === "team_lead" || me.role === "manager")
     return sql`(c.added_by in (select id from team)

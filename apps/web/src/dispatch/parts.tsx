@@ -132,9 +132,12 @@ function useReceipt(orderId: number) {
 function ReceiptPicker({
   receipt,
   error,
+  onFile,
 }: {
   receipt: ReturnType<typeof useReceipt>;
   error?: string;
+  /** The signed receipt already on the order (added on its page): no second photo is asked. */
+  onFile?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-1">
@@ -143,7 +146,7 @@ function ReceiptPicker({
           className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-[10px] border bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 ${error ? "border-rose-400" : "border-line"}`}
         >
           <Camera size={15} aria-hidden="true" />{" "}
-          {receipt.photo ? "Change photo" : "Photo of the signed receipt *"}
+          {receipt.photo ? "Change photo" : onFile ? "Another photo (not needed)" : "Photo of the signed receipt *"}
           <input
             type="file"
             accept={PAPER_ACCEPT}
@@ -154,6 +157,10 @@ function ReceiptPicker({
             }}
           />
         </label>
+        {/* Already on the order (20 Dec, the practical walk: the window asked again with a star). */}
+        {!receipt.photo && onFile && (
+          <span className="truncate text-[13px] text-emerald-700">Signed receipt on the order: {onFile}</span>
+        )}
         {receipt.photo && (
           <span className="truncate text-[13px] text-ink-2">
             {receipt.photo.name}
@@ -690,6 +697,12 @@ export function DeliverDialog({
   const [day, setDay] = useState(todayManila());
   const [note, setNote] = useState("");
   const receipt = useReceipt(orderId);
+  // The order's own papers: a signed receipt added on its page already counts.
+  const papers = useQuery({
+    queryKey: ["orders", "one", orderId],
+    queryFn: () => api<OrderDetail>(`/api/orders/${orderId}`),
+  });
+  const receiptOnFile = papers.data?.papers.find((paper) => paper.kind === "dr")?.name ?? null;
   // Cash on delivery (Aryan, 19 Nov): how much the rider or courier collected and who has it;
   // Finance records the payment once it is in the bank. Unticked, it is noted later.
   const cod = Boolean(collect && collect > 0);
@@ -741,7 +754,11 @@ export function DeliverDialog({
             )}
           </Field>
         </div>
-        <ReceiptPicker receipt={receipt} error={receipt.problem ?? (receipt.photo ? undefined : work.at("proof"))} />
+        <ReceiptPicker
+          receipt={receipt}
+          onFile={receiptOnFile}
+          error={receipt.problem ?? (receipt.photo ? undefined : work.at("proof"))}
+        />
         {cod && (
           <fieldset className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3">
             <legend className="px-1 text-[13px] font-semibold text-amber-900">

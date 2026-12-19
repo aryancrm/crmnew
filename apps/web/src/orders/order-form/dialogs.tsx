@@ -129,6 +129,11 @@ export function OrderDialogs({ f }: { f: OrderForm }) {
                       ...Object.entries(papers)
                         .filter(([, file]) => file)
                         .map(([kind]) => PAPERS.find((paper) => paper.kind === kind)?.label ?? kind),
+                      // A fixed order's papers already on it (20 Dec, the practical walk: the window
+                      // said "None" over the prescription and ID attached at the first fix).
+                      ...[...onFile]
+                        .filter((kind) => !papers[kind as keyof typeof papers])
+                        .map((kind) => `${PAPERS.find((paper) => paper.kind === kind)?.label ?? kind} (on the order)`),
                       ...(rxDivision && !forPatient && !papers.prescription && !onFile.has("prescription") && noRxReason.trim()
                         ? [`no prescription: ${noRxReason.trim()}`]
                         : []),

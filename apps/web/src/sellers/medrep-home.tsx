@@ -270,6 +270,10 @@ export function MedrepHome() {
         </div>
       </div>
 
+      {/* What waits on them, first (20 Dec, the practical walk: Marwin's sent-back order sat at the
+          bottom of the page, under the KPIs, the score and the day's orders). */}
+      <SentBackOrders />
+
       {/* A field rep's day first: where it stands and the one thing to do next (Aryan, 23 Nov). */}
       <FieldDayCard />
       {/* An Rx CHC's route right under his day (29 Nov, the design): the first three, My day all. */}
@@ -537,29 +541,6 @@ export function MedrepHome() {
           </section>
           )}
 
-          {(mine.data?.held ?? []).map((row) => (
-            <Link
-              key={row.id}
-              // A sent-back order opens straight in its fix form; a held one on its page.
-              to={row.status === "draft" ? `/orders/${row.id}/fix` : `/orders/${row.id}`}
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-700 hover:border-slate-300"
-            >
-              <span
-                className={`size-2 shrink-0 rounded-full ${row.status === "draft" ? "bg-amber-400" : "bg-rose-500"}`}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="font-semibold">
-                  {row.code} · {row.customer}{" "}
-                  {row.status === "draft" ? "was sent back." : "is on hold."}
-                </span>{" "}
-                {row.reason}
-              </span>
-              <span className="font-semibold text-emerald-700">
-                {row.status === "draft" ? "Fix" : "Open"}
-              </span>
-            </Link>
-          ))}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
@@ -718,6 +699,41 @@ export function MedrepHome() {
 }
 
 /** "Place one" under an empty list; for PAP, whose orders come by a guarantee letter, its case. */
+/** A seller's sent-back and held orders, each opening its fix form or its page: first on the Sales
+ *  Hub's Home and on Field's Today (20 Dec, the practical walk: a field rep lives in Field, which
+ *  never said an order came back). Nothing when there is none. */
+export function SentBackOrders() {
+  const mine = useMine();
+  if (!(mine.data?.held ?? []).length) return null;
+  return (
+    <section aria-label="Needs you first" className="space-y-2">
+      {(mine.data?.held ?? []).map((row) => (
+        <Link
+          key={row.id}
+          // A sent-back order opens straight in its fix form; a held one on its page.
+          to={row.status === "draft" ? `/orders/${row.id}/fix` : `/orders/${row.id}`}
+          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-700 hover:border-slate-300"
+        >
+          <span
+            className={`size-2 shrink-0 rounded-full ${row.status === "draft" ? "bg-amber-400" : "bg-rose-500"}`}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="font-semibold">
+              {row.code} · {row.customer}{" "}
+              {row.status === "draft" ? "was sent back." : "is on hold."}
+            </span>{" "}
+            {row.reason}
+          </span>
+          <span className="font-semibold text-emerald-700">
+            {row.status === "draft" ? "Fix" : "Open"}
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 function PlaceLink() {
   const me = useMe().data;
   const pap = me?.role === "medrep" && me.channel?.code === "PAP" && hasPap(me);

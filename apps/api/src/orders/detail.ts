@@ -11,7 +11,7 @@ import { day, iso, warehouses } from "../inventory/service";
 import { loginDomain } from "../org/service";
 import type { Role } from "../people/roles";
 import { quotationOfOrder } from "../quotations/link";
-import { hqOf } from "../team/hq-name";
+import { hqOf, hqOfName } from "../team/hq-name";
 import type { CustomerPaperKind, Me, OrderDetail, OrderPaper, OrderPick, OrderStage, OrderStatus, OrderVersion } from "../types";
 import { asksOf, leadsUp } from "./asks";
 import { approverSql, caseColumns, roleWord, warehouseFill } from "./board";
@@ -226,6 +226,12 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       invoiceFromLabel: invoiceFromLabel(order.invoiceFrom),
       // The HQ it was placed from, before the MedRep's name, as on the order cards (PLAN 268).
       hq: seatArea ? hqOf(seatArea, order.medrep) : null,
+      // The HQ it counts for, kept on the order in the words of its day: the seller's own HQ said by
+      // today's name (20 Dec, the practical walk: "Taguig · Kevin Sean Apid" placed it, "HQ SL NORTH"
+      // one line up, the same HQ before the Territory Map named it). Another HQ (a doctor's) as kept.
+      ...(seatArea && order.headquarter && order.headquarter === hqOfName(seatArea, order.medrep)
+        ? { headquarter: hqOf(seatArea, order.medrep) }
+        : {}),
       customerMissing: missingOf(
         {
           kind: order.customerKind,

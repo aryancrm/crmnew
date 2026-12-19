@@ -131,7 +131,9 @@ export function notPaidWords(money: CustomerDoctor["money"]): string {
       whole(money.agencies) ? `the agencies, ${plural(money.letters, "letter")}` : `the agencies ${peso(money.agencies)} (${plural(money.letters, "letter")})`,
     );
   if (money.patients > 0) parts.push(whole(money.patients) ? "the patients he sent" : `patients ${peso(money.patients)}`);
-  parts.push(`he owes ${peso(money.clinic)}`);
+  // His clinic's orders' part, in those words (20 Dec, the practical walk: "he owes ₱0" stood over
+  // "His money · owes ₱4,400", an old order with no source being neither way).
+  parts.push(`his clinic ${peso(money.clinic)}`);
   if (money.withFinance > 0) parts.push(`${peso(money.withFinance)} with Finance`);
   return parts.join(" · ");
 }

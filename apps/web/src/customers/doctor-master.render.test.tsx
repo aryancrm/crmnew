@@ -191,9 +191,9 @@ describe("a doctor's way of buying, in words", () => {
   });
 
   it("says who is to pay what is not paid yet, Finance's part apart, and each order's money", () => {
-    expect(notPaidWords(master({}).money)).toBe("the agencies, 1 letter · he owes ₱0 · ₱105.63 with Finance");
+    expect(notPaidWords(master({}).money)).toBe("the agencies, 1 letter · his clinic ₱0 · ₱105.63 with Finance");
     expect(notPaidWords({ notPaid: 26000, agencies: 25000, letters: 2, patients: 1000, clinic: 0, withFinance: 0 })).toBe(
-      "the agencies ₱250 (2 letters) · patients ₱10 · he owes ₱0",
+      "the agencies ₱250 (2 letters) · patients ₱10 · his clinic ₱0",
     );
     const [letter, finance, paid] = master({}).orders as [DoctorOrderRow, DoctorOrderRow, DoctorOrderRow];
     expect(moneyWord(letter)?.word).toBe("agency owes ₱25,870.80");
@@ -226,7 +226,7 @@ describe("a doctor's page as it draws", () => {
     expect(text).toContain("Visits | · Nov | 2 of 4 | + Javed came 28 Nov");
     expect(text).toContain("Dispense | · Nov | ₱136 | ₱135.73 | 2 orders his clinic | bought");
     expect(text).toContain("Referral | · Nov | ₱25.9K | ₱25,870.80 | 1 order · 1 patient | he sent");
-    expect(text).toContain("Not paid yet | ₱25.9K | ₱25,870.80 | the agencies, 1 letter · he owes ₱0 · ₱105.63 with Finance");
+    expect(text).toContain("Not paid yet | ₱25.9K | ₱25,870.80 | the agencies, 1 letter · his clinic ₱0 · ₱105.63 with Finance");
   });
 
   it("lists his orders once with a way switch that counts its lists, the cancelled apart", () => {
