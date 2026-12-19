@@ -32,9 +32,9 @@ export function VendorPick({
         rows={vendors.map((one) => ({ key: String(one.id), label: one.name, sub: [one.currency, one.paymentTerms].filter(Boolean).join(" · ") }))}
         value={value ? String(value) : null}
         onPick={(row) => onChange(vendors.find((one) => String(one.id) === row?.key) ?? null)}
-        extra={(typed, close) => (
+        extra={(typed, close, found) => (
           <PickNote>
-            <span>{typed ? `“${typed}” not on the list?` : "A vendor not on the list?"}</span>
+            <span>{typed && found ? "Not one of these?" : typed ? `“${typed}” not on the list?` : "A vendor not on the list?"}</span>
             <button
               type="button"
               className="font-semibold text-brand-dark hover:underline"

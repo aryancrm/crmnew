@@ -49,7 +49,13 @@ export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
       db,
       sql`select s.id::int as id, s.name, s.currency, s.payment_terms as "paymentTerms",
           bt.atc_code as "defaultAtc", bt.purchase_type as "defaultPurchaseType", bt.vat_kind as "defaultVatKind",
-          ba.account as "defaultAccount"
+          ba.account as "defaultAccount",
+          -- Whether they have sold us medicines (a bill, order or receive with a medicine on it, or an
+          -- old purchase): the purchase order's picker puts them first among 1,600 payees, fuel and
+          -- meals among them (20 Dec, the audit).
+          (exists (select 1 from book_doc d join book_line l on l.doc_id = d.id
+              where d.supplier_id = s.id and l.medicine_id is not null and d.status <> 'void')
+            or exists (select 1 from purchase p where p.supplier_id = s.id and p.state <> 'cancelled')) as medicines
         from supplier s
         left join lateral (
           select t.atc_code, t.purchase_type, t.vat_kind

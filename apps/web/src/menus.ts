@@ -2379,6 +2379,11 @@ function withoutRepeats(space: Space): Space {
               // An app whose every page is already above (the Customers app: All customers,
               // Hospitals, Doctors, Patients are the "Customers" folder at the top) isn't a second
               // folder of the same name with the same four links (7 Dec).
+              // An app left with one page of its own is that page, by its own name: the Customers app
+              // kept only "Customer reports" and showed as a second "Customers" folder beside the
+              // first (20 Dec, the audit).
+              const only = kept.length === 1 && !kept[0]?.children ? kept[0] : undefined;
+              if (only) return [only];
               return kept.length ? [{ ...app, children: kept, to: kept[0]?.to ?? app.to }] : [];
             }),
           },

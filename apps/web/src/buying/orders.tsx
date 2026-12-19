@@ -632,8 +632,8 @@ function ReceivedPanel({
     <>
       {canReceive && (
         <Box title="Receive what came" aside={<span className="text-[12px] text-slate-500">Each medicine goes on the shelf in its batch</span>}>
-          <div className="flex flex-col gap-3 p-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+          <div className="@container flex flex-col gap-3 p-4">
+            <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
               <label className="flex flex-col gap-1">
                 <span className={LABEL}>Received on</span>
                 <input type="date" className={FIELD} value={date || today} onChange={(event) => setDate(event.target.value)} />
@@ -641,7 +641,7 @@ function ReceivedPanel({
               {known && (
                 <div className="flex flex-col gap-1">
                   <span className={LABEL}>Into warehouse</span>
-                  <div className="flex h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-[14px]">{known.name}</div>
+                  <div className="flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[14px]">{known.name}</div>
                 </div>
               )}
               {needsWarehouse && (
@@ -658,44 +658,50 @@ function ReceivedPanel({
                 </label>
               )}
             </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className={TABLE}>
-                <thead>
-                  <tr>
-                    <th className={TH}>Item</th>
-                    <th className={`${TH} text-right`}>Still to come</th>
-                    <th className={`${TH} w-32 text-right`}>Came now</th>
-                    <th className={`${TH} w-40`}>Batch no.</th>
-                    <th className={`${TH} w-44`}>Expiry</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {waiting.map((line) => {
-                    const n = order.lines.indexOf(line);
-                    const wrong = action.at(`lines.${n}.qty`) ?? action.at(`lines.${n}.batchNo`) ?? action.at(`lines.${n}.expiresOn`);
-                    return (
-                      <tr key={line.id} className="align-top">
-                        <td className={TD}>
-                          <div className="font-semibold">{line.medicine ?? line.itemName ?? line.account}</div>
-                          {!line.medicineId && <div className="text-[11.5px] text-slate-500">Not a medicine: no stock moves</div>}
-                          {wrong && <div className="mt-1 text-[12px] text-rose-700">{wrong}</div>}
-                        </td>
-                        <td className={`${TD} text-right tabular-nums`}>{qty(leftOf(line, "received"))}</td>
-                        <td className={TD}>
-                          <div className="flex items-center gap-1">
-                            <input className={`${FIELD} h-10 text-right`} inputMode="numeric" placeholder="0" value={entry(line.id).qty} onChange={(event) => set(line.id, { qty: event.target.value })} />
-                            <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand-tint" onClick={() => set(line.id, { qty: String(leftOf(line, "received")) })}>
-                              All
-                            </button>
-                          </div>
-                        </td>
-                        <td className={TD}>{line.medicineId && <input className={`${FIELD} h-10 uppercase`} placeholder="On the box" value={entry(line.id).batchNo} onChange={(event) => set(line.id, { batchNo: event.target.value })} />}</td>
-                        <td className={TD}>{line.medicineId && <input type="date" className={`${FIELD} h-10`} value={entry(line.id).expiresOn} onChange={(event) => set(line.id, { expiresOn: event.target.value })} />}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {/* One block a line, its three boxes side by side where they fit and under each other
+                where they don't (20 Dec, the audit: beside the steps the table hid the expiry off
+                to the right and left the count box 36 px wide). */}
+            <div className="@container divide-y divide-slate-200 rounded-xl border border-slate-200">
+              {waiting.map((line) => {
+                const n = order.lines.indexOf(line);
+                const wrong = action.at(`lines.${n}.qty`) ?? action.at(`lines.${n}.batchNo`) ?? action.at(`lines.${n}.expiresOn`);
+                const name = line.medicine ?? line.itemName ?? line.account;
+                return (
+                  <div key={line.id} className="flex flex-col gap-2.5 p-3.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <div className="font-semibold text-slate-900">{name}</div>
+                      <div className="text-[12.5px] text-slate-500">
+                        Still to come <b className="tabular-nums text-slate-900">{qty(leftOf(line, "received"))}</b>
+                      </div>
+                    </div>
+                    {!line.medicineId && <div className="text-[11.5px] text-slate-500">Not a medicine: no stock moves</div>}
+                    <div className="grid grid-cols-2 gap-2.5 @xl:grid-cols-3">
+                      <label className="flex flex-col gap-1">
+                        <span className={LABEL}>Came now</span>
+                        <div className="flex items-center gap-1">
+                          <input className={`${FIELD} h-10 text-right`} inputMode="numeric" placeholder="0" aria-label={`${name}: pieces that came now`} value={entry(line.id).qty} onChange={(event) => set(line.id, { qty: event.target.value })} />
+                          <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand-tint" onClick={() => set(line.id, { qty: String(leftOf(line, "received")) })}>
+                            All
+                          </button>
+                        </div>
+                      </label>
+                      {line.medicineId && (
+                        <label className="flex flex-col gap-1">
+                          <span className={LABEL}>Batch no.</span>
+                          <input className={`${FIELD} h-10 uppercase`} placeholder="On the box" aria-label={`${name}: batch number`} value={entry(line.id).batchNo} onChange={(event) => set(line.id, { batchNo: event.target.value })} />
+                        </label>
+                      )}
+                      {line.medicineId && (
+                        <label className="flex flex-col gap-1">
+                          <span className={LABEL}>Expiry</span>
+                          <input type="date" className={`${FIELD} h-10`} aria-label={`${name}: expiry`} value={entry(line.id).expiresOn} onChange={(event) => set(line.id, { expiresOn: event.target.value })} />
+                        </label>
+                      )}
+                    </div>
+                    {wrong && <div className="text-[12px] text-rose-700">{wrong}</div>}
+                  </div>
+                );
+              })}
             </div>
             <label className="flex flex-col gap-1">
               <span className={LABEL}>Note (optional)</span>
@@ -825,9 +831,9 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
       </Box>
       {canBill && (
         <Box title="Enter the vendor's bill" aside={<span className="text-[12px] text-slate-500">For what came and is not billed yet</span>}>
-          <div className="flex flex-col gap-3 p-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="flex flex-col gap-1">
+          <div className="@container flex flex-col gap-3 p-4">
+            <div className="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+              <label className="flex flex-col gap-1 @md:col-span-2 @3xl:col-span-1">
                 <span className={LABEL}>Their bill number *</span>
                 <input className={FIELD} placeholder="As on their invoice" value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} />
                 {action.at("number") && <span className="text-[12px] text-rose-700">{action.at("number")}</span>}
@@ -841,36 +847,36 @@ function BilledPanel({ order, extra, canBill, today, onDone }: { order: BookDoc;
                 <input type="date" className={FIELD} value={dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
               </label>
             </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className={TABLE}>
-                <thead>
-                  <tr>
-                    <th className={TH}>Item</th>
-                    <th className={`${TH} text-right`}>Received, not billed</th>
-                    <th className={`${TH} w-32 text-right`}>Bill</th>
-                    <th className={`${TH} w-36 text-right`}>Rate ({order.currency})</th>
-                    <th className={`${TH} text-right`}>Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {order.lines.map((line, n) => (
-                    <tr key={line.id}>
-                      <td className={TD}>
-                        <span className="font-semibold">{line.medicine ?? line.itemName ?? line.account}</span>
-                        {action.at(`orderLines.${n}.qty`) && <div className="text-[12px] text-rose-700">{action.at(`orderLines.${n}.qty`)}</div>}
-                      </td>
-                      <td className={`${TD} text-right tabular-nums`}>{qty(toBill(line))}</td>
-                      <td className={TD}>
-                        <input className={`${FIELD} h-10 text-right`} inputMode="decimal" value={entry(line).qty} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), qty: event.target.value } })} />
-                      </td>
-                      <td className={TD}>
-                        <input className={`${FIELD} h-10 text-right`} inputMode="decimal" value={entry(line).rate} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), rate: event.target.value } })} />
-                      </td>
-                      <td className={`${TD} text-right tabular-nums`}>{money(Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), order.currency)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {/* One block a line, as the receive box (20 Dec, the audit: beside the steps the table
+                squeezed the count box and hid the amount). */}
+            <div className="@container divide-y divide-slate-200 rounded-xl border border-slate-200">
+              {order.lines.map((line, n) => {
+                const name = line.medicine ?? line.itemName ?? line.account;
+                return (
+                  <div key={line.id} className="flex flex-col gap-2.5 p-3.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <div className="font-semibold text-slate-900">{name}</div>
+                      <div className="text-[12.5px] text-slate-500">
+                        Received, not billed <b className="tabular-nums text-slate-900">{qty(toBill(line))}</b>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 items-end gap-2.5 @xl:grid-cols-3">
+                      <label className="flex flex-col gap-1">
+                        <span className={LABEL}>Bill</span>
+                        <input className={`${FIELD} h-10 text-right`} inputMode="decimal" aria-label={`${name}: pieces on this bill`} value={entry(line).qty} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), qty: event.target.value } })} />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className={LABEL}>Rate ({order.currency})</span>
+                        <input className={`${FIELD} h-10 text-right`} inputMode="decimal" aria-label={`${name}: rate`} value={entry(line).rate} onChange={(event) => setEntries({ ...entries, [line.id]: { ...entry(line), rate: event.target.value } })} />
+                      </label>
+                      <div className="col-span-2 flex h-10 items-center justify-end gap-2 text-[13px] text-slate-500 @xl:col-span-1">
+                        Amount <b className="tabular-nums text-[15px] text-slate-900">{money(Math.round((Number(entry(line).qty) || 0) * (Number(entry(line).rate) || 0) * 100), order.currency)}</b>
+                      </div>
+                    </div>
+                    {action.at(`orderLines.${n}.qty`) && <div className="text-[12px] text-rose-700">{action.at(`orderLines.${n}.qty`)}</div>}
+                  </div>
+                );
+              })}
             </div>
             <Problem message={action.problem && !action.problem.field ? action.problem.message : null} />
             <div className="flex flex-wrap items-center justify-end gap-3">
@@ -1268,7 +1274,15 @@ export function NewPurchaseOrder() {
                 className="flex-1"
                 label="Vendor"
                 placeholder="Type or pick the vendor"
-                rows={choices.vendors.map((one) => ({ key: String(one.id), label: one.name, sub: [one.currency, one.paymentTerms].filter(Boolean).join(" · ") }))}
+                // Those who sold us medicines first, the rest (fuel, meals, services) after them, every
+                // vendor still there (20 Dec, the audit: 1,632 payees in A–Z order).
+                rows={[...choices.vendors]
+                  .sort((a, b) => Number(b.medicines ?? false) - Number(a.medicines ?? false))
+                  .map((one) => ({
+                    key: String(one.id),
+                    label: one.name,
+                    sub: [one.medicines ? "Sold us medicines" : null, one.currency, one.paymentTerms].filter(Boolean).join(" · "),
+                  }))}
                 value={vendorId ? String(vendorId) : null}
                 text={vendorText}
                 onPick={(row) => {
@@ -1279,9 +1293,9 @@ export function NewPurchaseOrder() {
                   setVendorId(next?.id ?? null);
                   setVendorText(next?.name ?? "");
                 }}
-                extra={(typed, close) => (
+                extra={(typed, close, found) => (
                   <PickNote>
-                    <span>{typed ? `“${typed}” not on the list?` : "A vendor not on the list?"}</span>
+                    <span>{typed && found ? "Not one of these?" : typed ? `“${typed}” not on the list?` : "A vendor not on the list?"}</span>
                     <button
                       type="button"
                       className="font-semibold text-brand-dark hover:underline"
@@ -1393,9 +1407,9 @@ export function NewPurchaseOrder() {
                       value={row.medicineId ? String(row.medicineId) : null}
                       text={row.text}
                       onPick={(found, typed) => pick(row, found ? { id: Number(found.key) } : undefined, found ? found.label : typed)}
-                      extra={(typed, close) => (
+                      extra={(typed, close, found) => (
                         <PickNote>
-                          <span>{typed ? `“${typed}” is not on the list.` : "Not on the list?"}</span>
+                          <span>{typed && found ? "Not one of these?" : typed ? `“${typed}” is not on the list.` : "Not on the list?"}</span>
                           <button
                             type="button"
                             className="font-semibold text-brand-dark hover:underline"
