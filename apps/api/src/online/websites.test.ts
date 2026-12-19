@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ticked } from "../testing/approve";
 import { createApp } from "../app";
 import { type Database, openDatabase, rows } from "../db/index";
+import { useBucket } from "../files/store";
 import { migrate } from "../db/migrate";
 import { seedFixture } from "../inventory/fixture";
 import { seedPapRep } from "../orders/seed-team";
@@ -584,6 +585,68 @@ describe("a prescription or enquiry from a website", () => {
     );
     expect(made).toMatchObject({ source: "website" });
     expect(made?.request).toContain("Bulk enquiry · ENQ-100006");
+  });
+
+  it("keeps the order and the prescription when the file store refuses their papers (16-19 Dec)", async () => {
+    // The live bucket refused every file: each website order and prescription that came with a
+    // paper was answered 503 and never reached the desk. Now the case stays, the paper is retried.
+    useBucket({
+      async put() {
+        throw new Error("bucket refused the file");
+      },
+      async get() {
+        return null;
+      },
+    });
+    try {
+      const data = order("2MG-100102", {
+        customer: { name: "Store Down", phone: "0927 952 0884", address: "1 Rizal Ave" },
+        benefit: { type: "senior", status: "pending" },
+        documents: [{ id: "s1", kind: "id", url: "https://files.test/id-down.png" }],
+      });
+      const placed = await call("order.created", data);
+      expect(placed.status).toBe(503);
+      expect(await placed.json()).toMatchObject({ outcome: "documents_pending" });
+      const orderCase = (await caseOfRef("2MG-100102")) as number;
+      expect(orderCase).toBeTruthy();
+      expect((await read<LeadDesk>("jane", "/api/leads")).cards.some((card) => card.id === orderCase)).toBe(true);
+
+      const rx = await call("prescription.uploaded", {
+        requestNumber: "RX-100082",
+        createdAt: new Date().toISOString(),
+        customer: { name: "Rx Down", phone: "0917 555 0101" },
+        fileName: "rx.jpg",
+        fileUrl: "https://files.test/rx-down.png",
+      });
+      expect(rx.status).toBe(503);
+      expect(await rx.json()).toMatchObject({ outcome: "documents_pending" });
+      const [request] = await rows<{ leadId: number | null }>(
+        db,
+        sql`select lead_id::int as "leadId" from web_request where ref = 'RX-100082'`,
+      );
+      expect(request?.leadId).toBeTruthy();
+
+      // The website's retries: one case each, and after the last one a note tells the desk where
+      // the paper is.
+      for (let i = 0; i < 6; i += 1) {
+        await call("order.created", data);
+        await call("prescription.uploaded", {
+          requestNumber: "RX-100082",
+          customer: { name: "Rx Down", phone: "0917 555 0101" },
+          fileUrl: "https://files.test/rx-down.png",
+        });
+      }
+      expect((await call("order.created", data)).status).toBe(200);
+      const notes = await rows<{ message: string }>(
+        db,
+        sql`select message from lead_event where lead_id in (${orderCase}, ${request?.leadId})`,
+      );
+      expect(notes.some((note) => note.message.includes("ID from website order 2MG-100102 couldn't be copied"))).toBe(true);
+      expect(notes.some((note) => note.message.includes("prescription RX-100082") && note.message.includes("couldn't be copied"))).toBe(true);
+      expect(await rows(db, sql`select id from web_order where ref = '2MG-100102'`)).toHaveLength(1);
+    } finally {
+      useBucket(undefined);
+    }
   });
 });
 

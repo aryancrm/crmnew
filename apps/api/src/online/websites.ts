@@ -8,7 +8,7 @@
 // tried again until the website takes it. Prescriptions and enquiries sent through a website land
 // on the person's case (by their number) or open one.
 
-import { keepFile } from "../files/store";
+import { type IncomingFile, type KeptFile, keepFile } from "../files/store";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -891,6 +891,23 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   return leadId;
 }
 
+/** Keeps a document a website sent; null when the file store refuses it. From 16 Dec 2026 the
+ *  live bucket refused every file, the error turned the whole call into a 503, and every website
+ *  order and prescription that came with a paper was turned away for days while patients waited.
+ *  The case is already saved by then: the paper is tried again on the website's next retry, and
+ *  after the last one the case gets a note to open it in the website's admin. */
+async function keepWebsiteFile(ref: string, file: IncomingFile): Promise<KeptFile | null> {
+  try {
+    return await keepFile("cases", file);
+  } catch (error) {
+    console.error(`website ${ref}: the file store refused a document`, error);
+    return null;
+  }
+}
+
+const couldNotCopy = (kind: WebFile["kind"], ref: string) =>
+  `A ${kind === "gl" ? "guarantee letter" : kind === "id" ? "ID" : "prescription"} from website order ${ref} couldn't be copied: open it in the website's admin or upload it here.`;
+
 /** Copies the order's documents onto its case, each filed as the paper the website says it is;
  *  true while some still wait for a retry. */
 async function copyDocuments(
@@ -933,11 +950,19 @@ async function copyDocuments(
     if (got && /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/.test(got.mime)) {
       const extension = got.mime === "application/pdf" ? "pdf" : (got.mime.split("/")[1] ?? "jpg");
       const label = file.kind === "prescription" ? "rx" : file.kind === "id" ? "id" : "gl-letter";
-      const kept = await keepFile("cases", {
+      const kept = await keepWebsiteFile(order.ref, {
         name: `website-${label}-${order.ref}-${file.key.slice(0, 6)}.${extension}`,
         mime: got.mime,
         bytes: got.bytes,
       });
+      if (!kept) {
+        file.attempts += 1;
+        if (file.attempts >= WEBSITE_DOCUMENT_ATTEMPTS) {
+          file.gaveUp = true;
+          await caseNote(db, order.leadId, couldNotCopy(file.kind, order.ref));
+        } else waiting = true;
+        continue;
+      }
       await db.execute(
         sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
           values (${order.leadId}, ${paperOf(file.kind)}, ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
@@ -947,11 +972,7 @@ async function copyDocuments(
       file.attempts += 1;
       if (file.attempts >= WEBSITE_DOCUMENT_ATTEMPTS) {
         file.gaveUp = true;
-        await caseNote(
-          db,
-          order.leadId,
-          `A ${file.kind === "gl" ? "guarantee letter" : file.kind === "id" ? "ID" : "prescription"} from website order ${order.ref} couldn't be copied: open it in the website's admin or upload it here.`,
-        );
+        await caseNote(db, order.leadId, couldNotCopy(file.kind, order.ref));
       } else waiting = true;
     }
   }
@@ -1077,19 +1098,21 @@ async function receiveRequest(
   if (!request || !file || file.fetched || file.gaveUp) return "kept";
   const got = await http.file(fileUrl);
   if (got && /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/.test(got.mime)) {
-    const kept = await keepFile("cases", {
+    const kept = await keepWebsiteFile(ref, {
       name: `website-rx-${ref}.${got.mime === "application/pdf" ? "pdf" : (got.mime.split("/")[1] ?? "jpg")}`,
       mime: got.mime,
       bytes: got.bytes,
     });
-    await db.execute(
-      sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
-        values (${leadId}, 'unsorted', ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
-    );
-    await db.execute(
-      sql`update web_request set file = ${JSON.stringify({ ...file, fetched: true })}::jsonb where id = ${request.id}`,
-    );
-    return "kept";
+    if (kept) {
+      await db.execute(
+        sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
+          values (${leadId}, 'unsorted', ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
+      );
+      await db.execute(
+        sql`update web_request set file = ${JSON.stringify({ ...file, fetched: true })}::jsonb where id = ${request.id}`,
+      );
+      return "kept";
+    }
   }
   const attempts = file.attempts + 1;
   const gaveUp = attempts >= WEBSITE_DOCUMENT_ATTEMPTS;
