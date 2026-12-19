@@ -168,7 +168,9 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
       expectedOn: o.expectedOn,
       ref: o.customerPo,
       deliveryMethod: method,
-      salesperson: `${o.channel ?? "—"} | ${o.medrep}`,
+      // The seller by name on the customer's paper, never the Zoho-era "RX | Marwin Dy" (20 Dec, the
+      // practical walk); the channel is the paper's Division line.
+      salesperson: o.medrep,
       invoiceStatus:
         o.invoiceStatus === "paid" ? "PAID" : o.invoiceCode ? "INVOICED" : "NOT INVOICED",
       shipment:

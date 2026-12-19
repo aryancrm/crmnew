@@ -1310,7 +1310,7 @@ export async function invoiceDetail(db: Database, me: Me, id: number): Promise<I
         c.tin as "customerTin", o.customer_po as "customerPo", o.delivery_address as "deliveryAddress",
         who.name as by, ${iso("i.at")} as at, i.cancelled_reason as "cancelledReason", o.delivery_fee::float8 as "deliveryFee",
         c.phone as "customerPhone", o.receiver, doc.name as doctor,
-        concat_ws(' | ', coalesce(ch.code, '—'), rep.name) as salesperson, o.payment_term as "paymentTerm",
+        rep.name as salesperson, o.payment_term as "paymentTerm",
         case when o.relief_kind is not null then json_build_object('kind', o.relief_kind, 'idNo', o.relief_id_no, 'name', o.relief_name) end as relief,
         case when l.source is null then 'MedRep order' else l.source end as source
       ${invoiceFrom} join person rep on rep.id = o.medrep_id join person who on who.id = i.by_person

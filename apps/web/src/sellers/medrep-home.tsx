@@ -260,7 +260,9 @@ export function MedrepHome() {
               </span>
             )}
             {/* The HQ in a word for an Rx CHC ("TAFT", never the Zoho-era "RX | TAFT", 28 Nov). */}
-            {me.area && <span>{rx ? hqName(me.area.name, me.name) : me.area.name}</span>}
+            {/* Every seller's HQ or desk by its name, as the CEO's and the leads' pages name it: a hospital
+                MedRep's said "HOS | PASAY", an office seller's "B2B | FLOREMEL TAN MEDINA" (20 Dec). */}
+            {me.area && <span>{hqName(me.area.name, me.name)}</span>}
             {/* The day beside the area, not over the greeting (Aryan, 1 Dec). */}
             <span>{me.area ? "· " : ""}{todayWords()}</span>
             {area.data && area.data.line.length > 0 && (

@@ -315,7 +315,7 @@ describe("the printed quotation", () => {
       billTo: ["2205 Civic Drive, Muntinlupa", "TIN 000-111-222"],
       terms: "NET 30",
       theirRef: "RFQ-2027-014",
-      salesperson: "HOSP | Test Seller",
+      salesperson: "Test Seller",
       notes: ["Delivery within 5 working days of your purchase order."],
       total: 5_890_000,
       listTotal: 6_390_000,

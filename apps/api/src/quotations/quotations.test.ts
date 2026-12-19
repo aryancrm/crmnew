@@ -370,6 +370,8 @@ describe("the printed quotation, and what Inventory sees", () => {
     const draft = await read<QuotationDoc>("ryan", `/api/quotations/${id}/doc`);
     expect(draft.quotation).toMatchObject({ ribbon: "Draft", version: 1, theirRef: "RFQ-2026-118", terms: "NET 30", validUntil: addDays(today, 10) });
     expect(draft.items).toHaveLength(2);
+    // The seller by name on the customer's paper, never the Zoho-era "HOSP | Ryan …" (20 Dec).
+    expect(draft.quotation.salesperson).not.toContain("|");
     expect(draft.items.reduce((sum, item) => sum + item.amount, 0)).toBe(draft.quotation.total);
     await post("ryan", `/api/quotations/${id}/send`, { via: "email" });
     expect((await read<QuotationDoc>("ryan", `/api/quotations/${id}/doc`)).quotation.ribbon).toBe("Sent");
