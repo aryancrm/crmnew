@@ -19,6 +19,7 @@ import type { Me } from "../types";
 import { CHANNEL_ROLES } from "./messenger";
 import { unseal } from "./secrets";
 import { allowedUrl, postToWebsite } from "./websites";
+import { pushDeliveryOptions } from "./delivery-options";
 
 /** One medicine as the website receives it (the old CRM's CatalogProduct). */
 export type CatalogProduct = {
@@ -318,6 +319,8 @@ export async function sendCatalogsOnce(db: Database): Promise<number> {
     do {
       one.again = false;
       sent += await pushCatalogs(db);
+      // The delivery options ride the same link (19 Dec 2026): sent when they changed.
+      await pushDeliveryOptions(db).catch((error) => console.error("websites: delivery options not sent", error));
     } while (one.again);
   } finally {
     one.running = false;

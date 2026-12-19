@@ -124,6 +124,8 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "set-a-sender-aside", code: "online.sender_aside.update", label: "Set a sender aside", module: "Online desk", kind: "edit", roles: ["online"] },
   { key: "see-what-the-website-shows", code: "inventory.website_catalog.view", label: "See what the website shows", module: "Inventory & stock", kind: "view", roles: ["inventory", "management", "ceo", "admin"] },
   { key: "set-a-website-s-stock-link", code: "online.website_stock_link.update", label: "Set a website's stock link", module: "Online desk", kind: "edit", roles: ["admin"] },
+  { key: "see-the-delivery-options", code: "online.delivery_options.view", label: "See the delivery options", module: "Online desk", kind: "view", roles: ["admin"] },
+  { key: "change-the-delivery-options", code: "online.delivery_options.update", label: "Change the delivery options", module: "Online desk", kind: "edit", roles: ["admin"] },
   { key: "disconnect-a-channel", code: "online.channel.disconnect", label: "Disconnect a channel", module: "Online desk", kind: "delete", roles: ["admin"] },
   { key: "see-dispatch-s-figures", code: "dispatch.dispatch_figures.view", label: "See Dispatch's figures", module: "Dispatch", kind: "view", roles: ["admin", "ceo", "dispatch", "finance", "inventory", "management"] },
   { key: "see-dispatch-s-work", code: "dispatch.dispatch_work.view", label: "See Dispatch's work", module: "Dispatch", kind: "view", roles: ["admin", "ceo", "dispatch", "finance", "inventory", "management"] },

@@ -587,6 +587,23 @@ describe("a prescription or enquiry from a website", () => {
     expect(made?.request).toContain("Bulk enquiry · ENQ-100006");
   });
 
+  it("is found by the website's number in the top search and on the desk (Aryan, 19 Dec)", async () => {
+    // The patient gives the website's number ("2MG-100102", "RX-…"): the desk and the Admin find
+    // the case by it; anyone who doesn't read the Online desk gets no case.
+    await call("order.created", order("2MG-100777"));
+    const ordered = await caseOfRef("2MG-100777");
+    const [rx] = await rows<{ leadId: number }>(db, sql`select lead_id::int as "leadId" from web_request where ref = 'RX-100003'`);
+    for (const who of ["jane", "admin"]) {
+      const found = await read<{ cases: { id: number; webRef: string | null }[] }>(who, "/api/search?q=2mg-100777");
+      expect(found.cases).toEqual([expect.objectContaining({ id: ordered, webRef: "2MG-100777" })]);
+      const byRx = await read<{ cases: { id: number }[] }>(who, "/api/search?q=RX-100003");
+      expect(byRx.cases.map((one) => one.id)).toContain(rx?.leadId);
+    }
+    expect((await read<{ cases: unknown[] }>("sarla", "/api/search?q=2MG-100777")).cases).toEqual([]);
+    const desk = await read<LeadDesk>("jane", "/api/leads?q=2MG-100777&queue=all");
+    expect(JSON.stringify(desk)).toContain(`"id":${ordered}`);
+  });
+
   it("keeps the order and the prescription when the file store refuses their papers (16-19 Dec)", async () => {
     // The live bucket refused every file: each website order and prescription that came with a
     // paper was answered 503 and never reached the desk. Now the case stays, the paper is retried.
@@ -785,5 +802,75 @@ describe("a guarantee-letter order from the website, with a PAP person seated", 
     expect((await call("order.created", order("2MG-100191"))).status).toBe(200);
     const regular = (await caseOfRef("2MG-100191")) as number;
     expect((await rows<{ desk: string }>(db, sql`select desk from lead where id = ${regular}`))[0]?.desk).toBe("online");
+  });
+});
+
+describe("the delivery options (19 Dec 2026)", () => {
+  it("are kept by the Admin, sent to the website with its stock link, and the customer's choice shows on the case", async () => {
+    // Only the Admin keeps them.
+    expect((await get("jane", "/api/delivery-options")).status).toBe(403);
+    const empty = await read<{ options: unknown[]; websites: { linked: boolean }[] }>("admin", "/api/delivery-options");
+    expect(empty.options).toEqual([]);
+    expect(empty.websites[0]?.linked).toBe(true);
+    // An option switched on needs an area.
+    const noArea = await post("admin", "/api/delivery-options", {
+      options: [{ name: "Standard", fee: 15000, areas: [], active: true }],
+    });
+    expect(noArea.status).toBe(400);
+
+    answer = { status: 200, json: { ok: true, kept: 2 } };
+    const before = posted.length;
+    const saved = await post("admin", "/api/delivery-options", {
+      options: [
+        { name: "Standard delivery", description: "2-3 days", fee: 15000, freeAbove: 300000, areas: ["metro_manila"], active: true },
+        { name: "Provincial", fee: 35000, areas: ["outside_metro_manila"], active: true },
+      ],
+    });
+    expect(saved.status).toBe(200);
+    const sent = posted.slice(before).find((one) => one.url.endsWith("/api/crm/delivery"));
+    expect(sent?.url).toBe("https://www.2mginc.com/api/crm/delivery");
+    expect(sent?.headers["x-crm-signature"]).toBe(sign(sent?.body ?? ""));
+    const body = JSON.parse(sent?.body ?? "{}") as { event: string; sentAt: string; options: Record<string, unknown>[] };
+    expect(body.event).toBe("delivery.options");
+    expect(body.options).toEqual([
+      { code: "standard-delivery", name: "Standard delivery", description: "2-3 days", fee: 150, freeAbove: 3000, areas: ["metro_manila"], active: true, sort: 0 },
+      { code: "provincial", name: "Provincial", description: null, fee: 350, freeAbove: null, areas: ["outside_metro_manila"], active: true, sort: 1 },
+    ]);
+    const page = await read<{ options: { id: number; code: string }[]; websites: { sentAt: string | null; error: string | null }[] }>(
+      "admin",
+      "/api/delivery-options",
+    );
+    expect(page.websites[0]).toMatchObject({ error: null });
+    expect(page.websites[0]?.sentAt).toBeTruthy();
+
+    // Unchanged: not sent again. One left out: switched off, kept, and the website told so.
+    const again = posted.length;
+    const standard = page.options[0] as { id: number };
+    await post("admin", "/api/delivery-options", {
+      options: [{ id: standard.id, name: "Standard delivery", description: "2-3 days", fee: 15000, freeAbove: 300000, areas: ["metro_manila"], active: true }],
+    });
+    const next = JSON.parse(posted.slice(again).find((one) => one.url.endsWith("/delivery"))?.body ?? "{}") as {
+      options: { code: string; active: boolean }[];
+    };
+    expect(next.options).toEqual([
+      expect.objectContaining({ code: "standard-delivery", active: true }),
+      expect.objectContaining({ code: "provincial", active: false }),
+    ]);
+
+    // A website refusing it: said on the page, tried again on the next pass.
+    answer = { status: 400, json: { error: "provincial: an active option needs an area" } };
+    await post("admin", "/api/delivery-options", {
+      options: [{ id: standard.id, name: "Standard delivery", fee: 16000, areas: ["metro_manila"], active: true }],
+    });
+    expect((await read<{ websites: { error: string | null }[] }>("admin", "/api/delivery-options")).websites[0]?.error).toBe(
+      "provincial: an active option needs an area",
+    );
+    answer = { status: 200, json: { ok: true } };
+
+    // The customer's choice comes with the order and shows on its case.
+    await call("order.created", order("2MG-100555", { delivery: { option: "standard-delivery", optionName: "Standard delivery", area: "metro_manila" } }));
+    const leadId = await caseOfRef("2MG-100555");
+    const opened = await read<LeadCase>("jane", `/api/leads/${leadId}`);
+    expect(opened.web?.delivery).toEqual({ option: "standard-delivery", name: "Standard delivery", area: "metro_manila" });
   });
 });

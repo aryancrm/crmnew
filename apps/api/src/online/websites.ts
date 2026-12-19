@@ -33,6 +33,7 @@ import { AGENCY_SHORT, journeyStops } from "./journey";
 import { CHANNEL_ROLES } from "./messenger";
 import { LEAD_WORK_ROLES, SOURCE_LABEL } from "./rules";
 import { seal, unseal } from "./secrets";
+import { deliveryOfOrder } from "./delivery-options";
 import { caseProgress, deskLettersToPap } from "./service";
 
 // ---------------------------------------------------------------- small pieces
@@ -604,7 +605,7 @@ async function receiveOrder(
       const [made] = await rows<{ id: number }>(
         tx,
         sql`insert into web_order (account_id, ref, status, placed_at, source_at, customer, items, money, payment_method, benefit, assistance,
-            is_b2b, account_ref, account_phone, admin_url, status_url, files, points_reservation, points_redeemed, letter)
+            is_b2b, account_ref, account_phone, admin_url, status_url, files, points_reservation, points_redeemed, letter, delivery)
           values (${site.id}, ${ref}, ${status}, ${isoOrNull(data.createdAt)}, ${changedAt},
             ${JSON.stringify({ name: text(customer.name, 120), phone: text(customer.phone, 40), email: text(customer.email, 120), address: text(customer.address, 300), notes: text(customer.notes, 1000) })}::jsonb,
             ${JSON.stringify(itemsOf(data.items))}::jsonb,
@@ -614,7 +615,8 @@ async function receiveOrder(
             ${JSON.stringify(files.map(({ url: _url, ...file }) => file))}::jsonb,
             ${keptHold}::uuid,
             ${keptHold ? (hold?.points ?? 0) : 0},
-            ${norm(obj(data.assistance).letterStatus) === "needed" ? "needed" : null})
+            ${norm(obj(data.assistance).letterStatus) === "needed" ? "needed" : null},
+            ${JSON.stringify(deliveryOfOrder(data.delivery))}::jsonb)
           returning id::int as id`,
       );
       const order = (
@@ -1587,9 +1589,10 @@ export async function webOrderOfCase(db: Runner, leadId: number): Promise<WebOrd
     pushError: string | null;
     pushedAt: string | null;
     pointsRedeemed: number;
+    delivery: WebOrderView["delivery"];
   }>(
     db,
-    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::int as "pointsRedeemed", to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
+    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::int as "pointsRedeemed", w.delivery, to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
         w.admin_url as "adminUrl", w.payment_method as "paymentMethod", w.benefit, w.assistance, w.items, w.money, w.files,
         w.push_status as "pushStatus", w.push_error as "pushError", to_char(w.pushed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "pushedAt"
       from web_order w join channel_account a on a.id = w.account_id where w.lead_id = ${leadId} order by w.id desc limit 1`,
@@ -1632,6 +1635,7 @@ export async function webOrderOfCase(db: Runner, leadId: number): Promise<WebOrd
       gaveUp: file.gaveUp,
     })),
     push: { status: found.pushStatus, error: found.pushError, pushedAt: found.pushedAt },
+    delivery: found.delivery ?? null,
   };
 }
 

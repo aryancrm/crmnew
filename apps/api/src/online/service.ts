@@ -484,6 +484,8 @@ export async function leadDesk(
       sql`(lower(l.name) like ${like} or lower(coalesce(l.patient_name, '')) like ${like} or lower(l.code) like ${like}
         or lower(coalesce(l.request, '')) like ${like} or lower(l.quote_lines::text) like ${like} or lower(coalesce(l.city, '')) like ${like}
         or lower(coalesce(l.last_message, '')) like ${like} or lower(coalesce(l.email, '')) like ${like}
+        or exists (select 1 from web_order w where w.lead_id = l.id and lower(w.ref) like ${like})
+        or exists (select 1 from web_request r where r.lead_id = l.id and lower(r.ref) like ${like})
         ${digits.length >= 4 ? sql`or coalesce(l.phone_key, '') like ${`%${digits}%`}` : sql``})`,
     );
   }
