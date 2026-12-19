@@ -19,6 +19,7 @@ import { EmptyState } from "../no-results";
 import { CARD, Dialog, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 import { ON_SITE, useAreasByMap, withHq } from "./hq-name";
 import { TONE, toneOf } from "./pace";
+import { prcLabel } from "../words";
 
 const day = (value: string) =>
   new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -354,7 +355,7 @@ function Prescribers({ list, onDoctor }: { list: Headquarters["prescribers"]; on
                     </span>
                   )}
                 </span>
-                <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, ...one.hqs].filter(Boolean).join(" · ")}</span>
+                <span className="block text-[11.5px] text-slate-500">{[prcLabel(one.prc), ...one.hqs].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="shrink-0 text-right text-[12px] tabular-nums">
                 <span className="block font-semibold text-slate-900" title={exactPeso(one.value)}>
@@ -625,7 +626,7 @@ function DoctorList({
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-semibold break-words text-slate-900">{one.name}</span>
                   {(one.prc || one.hospital) && (
-                    <span className="block text-[11.5px] text-slate-500">{[one.prc ? `PRC ${one.prc}` : null, one.hospital].filter(Boolean).join(" · ")}</span>
+                    <span className="block text-[11.5px] text-slate-500">{[prcLabel(one.prc), one.hospital].filter(Boolean).join(" · ")}</span>
                   )}
                 </span>
                 <span className="max-w-[45%] shrink-0 text-right text-[12px] tabular-nums">
@@ -704,7 +705,7 @@ export function History({
   const hospital = doctor.hospital ?? data?.hospital ?? null;
   const sub = query.isPending
     ? undefined
-    : [data?.prc ? `PRC ${data.prc}` : null, hospital ?? "Hospital not known"].filter(Boolean).join(" · ");
+    : [prcLabel(data?.prc), hospital ?? "Hospital not known"].filter(Boolean).join(" · ");
   const orders = data ? (shown === "all" ? data.orders : data.orders.filter((one) => one.way === shown)) : [];
   // The orders come newest first: the last is their first order.
   const firstOn = data?.orders[data.orders.length - 1]?.day ?? null;

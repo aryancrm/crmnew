@@ -4,7 +4,7 @@ import { type Database, openDatabase } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemoInventory } from "../inventory/seed";
 import { seedDemo } from "../seed";
-import type { Me, RegEvent, RegulatoryDesk } from "../types";
+import type { Catalogue, Me, MedicineDetail, RegEvent, RegulatoryDesk } from "../types";
 import { seedRegulatory } from "./seed";
 
 const PASSWORD = "test-password-1";
@@ -75,5 +75,23 @@ describe("In-licensing & Regulatory", () => {
       "In talks → Dossier in hand",
       'Added at "In talks"',
     ]);
+  });
+
+  it("a registration tied to a medicine shows on that medicine's page, flagged as it nears its end", async () => {
+    const catalogue = (await (await get("naresh", "/api/inventory/medicines")).json()) as Catalogue;
+    const medicine = catalogue.rows[0];
+    if (!medicine) throw new Error("fixture");
+    const soon = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    const made = await post("alikka", "/api/regulatory/registrations", {
+      product: medicine.name,
+      medicineId: medicine.id,
+      status: "approved",
+      number: "DR-XY60002",
+      filedOn: "2026-01-05",
+      validUntil: soon,
+    });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const page = (await (await get("naresh", `/api/inventory/medicines/${medicine.id}`)).json()) as MedicineDetail;
+    expect(page.registration).toMatchObject({ number: "DR-XY60002", status: "approved", validUntil: soon, flag: "urgent" });
   });
 });

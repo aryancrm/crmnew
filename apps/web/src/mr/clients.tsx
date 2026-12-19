@@ -43,6 +43,7 @@ import { Button, CARD, Dialog, manilaDay, PageState, Problem, peso, useAction } 
 import { AddVisitsDialog } from "./plan";
 import { ActionSheet, Choices, clientLine, clockOf, dayWords, directions, FIELD, Label, MrHead, useMrMe } from "./parts";
 import { EmptyState, NoResults } from "../no-results";
+import { prcLabel } from "../words";
 
 /** The CRM kind a new customer starts as, from the field's tab. */
 const NEW_KIND: Record<ClientTab, CustomerKind | undefined> = {
@@ -233,7 +234,7 @@ export function MrClientsPage() {
                     <span className="line-clamp-2 text-[15px] leading-snug font-semibold tracking-tight text-slate-900">{one.name}</span>
                     {/* A doctor's PRC beside his code (29 Nov: a doctor is known by it; the search finds it). */}
                     {(one.code || one.prc) && (
-                      <span className="block truncate text-[12.5px] font-medium text-slate-500">{[one.code, one.prc ? `PRC ${one.prc}` : null].filter(Boolean).join(" · ")}</span>
+                      <span className="block truncate text-[12.5px] font-medium text-slate-500">{[one.code, prcLabel(one.prc)].filter(Boolean).join(" · ")}</span>
                     )}
                   </span>
                 </span>

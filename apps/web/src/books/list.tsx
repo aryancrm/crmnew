@@ -12,6 +12,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { DocView } from "./doc";
 import { useMay } from "./forms";
+import { placesOrders, useMe } from "../auth";
 import { useMayWriteLedger } from "./ledger";
 import { type Column, type KindInfo, kindByPath, statusClass, statusText, viewLabel, zDate, zMoney, zQty } from "./kinds";
 
@@ -356,6 +357,7 @@ export function BookListPage() {
   const [params, setParams] = useSearchParams();
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const may = useMay();
+  const sells = placesOrders(useMe().data);
   const query = useBookList(info ?? { kind: "bill", path: "bills", plural: "Bills", one: "Bill", numberLabel: "Bill#", section: "Purchases" });
   if (!info) return <p className="p-6 text-slate-500">No such list.</p>;
   const data = query.data;
@@ -371,7 +373,9 @@ export function BookListPage() {
   const columns = COLUMNS[info.kind] ?? [];
   const newTo =
     info.kind === "sales_order"
-      ? "/orders/new"
+      ? sells
+        ? "/orders/new"
+        : null
       : (info.kind === "purchase_order" && may.order) ||
     (info.kind === "bill" && may.bill) ||
     ((info.kind === "vendor_payment" || info.kind === "vendor_credit" || info.kind === "customer_payment") && may.pay) ||

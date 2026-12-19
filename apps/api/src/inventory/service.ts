@@ -311,6 +311,23 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
 
 // ---------------------------------------------------------------- one medicine
 
+/** The medicine's FDA registration as Regulatory keeps it: the latest not withdrawn, with the same
+ *  flags as the Registrations page (expired; under 90 days urgent; under 180 soon). */
+async function registrationOf(db: Database, medicineId: number, today: string): Promise<MedicineDetail["registration"]> {
+  const [found] = await rows<NonNullable<MedicineDetail["registration"]>>(
+    db,
+    sql`select r.id::int as id, r.number, r.status, to_char(r.valid_until, 'YYYY-MM-DD') as "validUntil",
+        case when r.valid_until is null or r.status in ('preparing', 'filed') then null else (r.valid_until - ${today}::date)::int end as "daysLeft",
+        case when r.status in ('approved', 'expired', 'renewal_filed') and r.valid_until is not null then
+          case when r.valid_until < ${today}::date then 'expired'
+               when r.status = 'approved' and r.valid_until < ${today}::date + 90 then 'urgent'
+               when r.status = 'approved' and r.valid_until < ${today}::date + 180 then 'soon' end end as flag
+      from product_registration r where r.medicine_id = ${medicineId} and r.status <> 'withdrawn'
+      order by r.valid_until desc nulls last, r.id desc limit 1`,
+  );
+  return found ?? null;
+}
+
 export async function medicineDetail(db: Database, me: Me, id: number): Promise<MedicineDetail> {
   const today = todayManila();
   const can = inventoryCan(me);
@@ -468,6 +485,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     promisedTo: seesOrders ? holding : [],
     consigned,
     atPharmacies: [...atPharmacies.values()].sort((a, b) => b.qty - a.qty),
+    registration: await registrationOf(db, id, today),
     // On quotations customers still hold or have accepted, no sales order yet (docs/PLAN.md 38):
     // not held, but what may be asked of the shelf soon.
     quoted: await quotedOf(db, id, seesOrders),

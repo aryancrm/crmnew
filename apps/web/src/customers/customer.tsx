@@ -87,6 +87,7 @@ import {
   useAction,
   manilaDay,
 } from "../ui";
+import { prcLabel } from "../words";
 
 const KIND_TONE: Record<string, BadgeTone> = {
   hospital: "teal",
@@ -1208,7 +1209,7 @@ function AddDoctorHere({ hospital, onClose }: { hospital: CustomerPage["customer
                 <span className="min-w-0">
                   <span className="block font-semibold text-slate-900">{row.name}</span>
                   <span className="text-[11.5px] text-slate-500">
-                    {[row.prc ? `PRC ${row.prc}` : null, row.specialty, row.worksAt ? `works at ${row.worksAt}` : null].filter(Boolean).join(" · ")}
+                    {[prcLabel(row.prc), row.specialty, row.worksAt ? `works at ${row.worksAt}` : null].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs font-semibold text-emerald-800">{row.worksAt === hospital.name ? "Here" : "Add"}</span>

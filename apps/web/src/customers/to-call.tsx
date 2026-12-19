@@ -297,7 +297,7 @@ export function ToCallPage() {
                         {hqOf(row.area, row.seller)}
                       </button>
                     ) : (
-                      <span className="font-semibold text-slate-500">{row.area}</span>
+                      <span className="font-semibold text-slate-500">{hqOf(row.area, row.seller)}</span>
                     )}
                     <div className="text-[11.5px] text-slate-400">{row.seller ?? (row.areaId ? "Empty seat" : "Old customers not placed on a seat yet")}</div>
                   </td>

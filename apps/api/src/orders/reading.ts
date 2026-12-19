@@ -2,7 +2,7 @@
 import { type Database, rows } from "../db/index";
 import { dispatchCounts } from "../dispatch/service";
 import { financeCounts, moneyOf } from "../finance/service";
-import { buyerLabel } from "../inventory/rules";
+import { buyerLabel, OWN_SHELF } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { marketingToDo } from "../marketing/service";
 import { reliefPrice } from "../online/rules";
@@ -211,8 +211,12 @@ export const itemsOf = (db: Runner, orderIds: number[]) =>
             i.offer_id::int as "offerId", i.bundle_id::int as "bundleId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
+            -- Our own shelves only, as Approve counts them (stock-wait.ts): stock at a pharmacy or not for
+            -- sale isn't free (19 Dec walk: the order said 43,032 free, the shelf held 21,000); a
+            -- pharmacy's report counts that pharmacy's.
             greatest(0, coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-              where b.medicine_id = i.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)
+              where b.medicine_id = i.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date
+                and (case when so.consignment_warehouse_id is null then ${OWN_SHELF} else s.warehouse_id = so.consignment_warehouse_id end)), 0)
               - case when so.status in ('packing', 'shipped', 'completed', 'cancelled', 'draft') then 0 else coalesce((select sum(oi.qty) from order_item oi join sales_order o on o.id = oi.order_id
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
             (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",

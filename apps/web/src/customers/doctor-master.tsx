@@ -46,6 +46,7 @@ import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { RefillCard } from "./refill";
 import { RefillFlow, type refillFrom, refillsList } from "./refill-flow";
+import { prcLabel } from "../words";
 
 type Work = ReturnType<typeof useCustomerWork>;
 type Ways = CustomerDoctor["buys"]["now"];
@@ -423,7 +424,7 @@ function Head({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h1 className="text-[20px] leading-tight font-semibold tracking-tight text-slate-900 md:text-[24px]">{customer.name}</h1>
-          {customer.licenceNo && <span className={`${FLAG} ${FLAG_TONE.grey}`}>PRC {customer.licenceNo}</span>}
+          {customer.licenceNo && <span className={`${FLAG} ${FLAG_TONE.grey}`}>{prcLabel(customer.licenceNo)}</span>}
           {(customer.channel || customer.hq) && (
             <span className={`${FLAG} ${FLAG_TONE.grey}`} title="The channel and HQ he belongs to">
               {customer.channel && <span className="hidden md:inline">{customer.channel}</span>}

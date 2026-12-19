@@ -83,6 +83,7 @@ export type AccountsOnBrowser = {
   max: number;
 };
 import { unreadIn, useUpdates } from "./updates";
+import { prcLabel } from "./words";
 
 export function Shell() {
   const me = useMe();
@@ -1057,7 +1058,7 @@ function useSearchResults(text: string) {
       to: `/customers/${row.id}`,
       label: row.name,
       // A doctor's PRC number with him (29 Nov: he is found by it too).
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
+      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), prcLabel(row.prc), row.city].filter(Boolean).join(" · "),
     })),
   ];
   return { hint, asked, found, results };

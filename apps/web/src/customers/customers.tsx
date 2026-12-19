@@ -20,6 +20,7 @@ import { Button, count, dayLabel, PageState, manilaDay } from "../ui";
 import { Figure } from "../home/figures";
 import { initials } from "../look";
 import { hqName, withHq } from "../team/hq-name";
+import { prcLabel } from "../words";
 
 /** What the person's own menu calls the customers page ("All patients", "Patients & doctors",
  *  "Doctors & patients"); none when their menu has no link to it. */
@@ -573,7 +574,7 @@ export function Customers({ kind, mine }: { kind?: CustomerKind; mine?: boolean 
                           {row.name}
                         </Link>
                         <div className="truncate text-[11px] text-slate-500">
-                          {[row.code, row.prc && `PRC ${row.prc}`, row.specialty, row.worksAt].filter(Boolean).join(" · ")}
+                          {[row.code, prcLabel(row.prc), row.specialty, row.worksAt].filter(Boolean).join(" · ")}
                         </div>
                         {row.kind === "patient" && <PatientDoctor row={row} link />}
                       </div>
