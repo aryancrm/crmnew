@@ -36,6 +36,7 @@ export * from "./api-types/account";
 export * from "./api-types/ocr";
 export * from "./api-types/access";
 export * from "./api-types/crm";
+export * from "./api-types/incentives";
 export type { Role } from "./people/roles";
 // ---- HR: working hours and attendance. Times are ISO; days "YYYY-MM-DD" (Manila). ----
 

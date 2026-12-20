@@ -95,6 +95,7 @@ import {
   ListFilter,
   History,
   UserCog,
+  BadgePercent,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
@@ -729,6 +730,8 @@ const reportsApp: Space = {
         { to: "/tenders/finder", label: "Tender finder", icon: Search },
         { to: "/tenders/report", label: "Bid report", icon: FileText },
         { to: "/targets", label: "Targets", icon: Target },
+        // The sales incentives by My KPIs (20 Dec): the CEO sets the slabs.
+        { to: "/incentives", label: "Sales incentives", icon: BadgePercent },
       ],
     },
     {
@@ -808,9 +811,9 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        // Targets and the sales incentives are the CEO's (1 Dec, 20 Dec): not on the Admin's Reports.
         me.role === "admin"
-          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets" && item.to !== "/incentives") })) }
           : reportsApp,
       ]
     : [];
@@ -2183,6 +2186,8 @@ function ownDesk(me: Me): Space {
             title: "Payroll",
             items: [
               { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+              // A finished month's sales incentives onto the next payroll (20 Dec).
+              { to: "/incentives", label: "Sales Incentives", icon: BadgePercent },
               { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
               { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
               { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },

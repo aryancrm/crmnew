@@ -23,6 +23,25 @@ import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
 import { Dialog, useOpenOnPress } from "../ui";
 
+/** The month's sales incentive on My Own KPI (20 Dec): what the slab reached pays and what the next
+ *  needs, by the CEO's slabs on these very sales and target. */
+function IncentiveLine({ incentive, running }: { incentive: NonNullable<NonNullable<KpiPanel["own"]>["incentive"]>; running: boolean }) {
+  return (
+    <div className="mb-2 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900">
+      <p>
+        Incentive{running ? " so far" : ""}: <b className="tabular-nums">{peso(incentive.amount)}</b>
+        {incentive.reached !== null ? ` · slab from ${incentive.reached}% of target` : " · no slab reached yet"}
+      </p>
+      {incentive.next && (
+        <p className="mt-0.5 text-emerald-800">
+          {running ? "Sell" : "It needed"} <b className="tabular-nums">{peso(incentive.next.salesNeeded)}</b> more to reach {incentive.next.fromPercent}%:{" "}
+          <b className="tabular-nums">{peso(incentive.next.amount)}</b>.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Centavos as "₱1,234.56", as the hub prints them. */
 const peso = (centavos: number) =>
   `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -446,8 +465,9 @@ export function MyKpis({
                       onPick={lists ? setListed : undefined}
                       pace={pace ? paceWords(data.own, data.month, data.today) : null}
                       extra={
-                        data.own.enteredForOthers > 0 || data.own.enteredForMe > 0 ? (
+                        data.own.enteredForOthers > 0 || data.own.enteredForMe > 0 || data.own.incentive ? (
                           <div className="mt-3 space-y-1 text-xs text-slate-500">
+                            {data.own.incentive && <IncentiveLine incentive={data.own.incentive} running={data.running} />}
                             {data.own.enteredForOthers > 0 && (
                               <p>
                                 You also entered <b className="text-slate-900">{peso(data.own.enteredForOthers)}</b> for others (counted on their KPI).

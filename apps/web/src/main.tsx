@@ -117,6 +117,7 @@ import { PayrollGlPage } from "./finance/payroll-gl";
 import { DeskPersonPage } from "./desk/person";
 import { DeskReportPage } from "./desk/report";
 import { PayRatesPage, PayrollMonthPage, PayrollPage } from "./hr/payroll";
+import { IncentivesPage } from "./kpis/incentives";
 import { PointsAccountPage, PointsPage } from "./customers/points";
 import { Purchase } from "./buying/purchase";
 import { Purchases } from "./buying/purchases";
@@ -435,6 +436,7 @@ createRoot(root).render(
             <Route path="inventory/overview" element={<InventoryOverview />} />
             <Route path="inventory/requests" element={<MedicineRequestsPage />} />
             <Route path="targets" element={<Targets />} />
+            <Route path="incentives" element={<IncentivesPage />} />
             <Route path="calls" element={<Calls />} />
             <Route path="sales-performance" element={<SalesPerformancePage />} />
             <Route path="my/score" element={<MyScorePage />} />
