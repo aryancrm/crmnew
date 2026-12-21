@@ -4,6 +4,9 @@ import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { addBundle, addPromos, endBundle, PROMO_ROLES, promoBoard } from "./bundles";
 import { addOffer, endOffer } from "./offers";
+import { batchDetail } from "./batch-detail";
+import { addPharmacy, consignmentPage, reportSold, setWarehouseKind } from "./consignment";
+import { lineSheetTemplate, readLineSheet } from "./line-sheet";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
 import { afterStockIn } from "../orders/stock-wait";
@@ -141,13 +144,36 @@ export function inventoryRoutes(
     return c.json({ ok: true });
   });
 
+  // One batch, all of it: where it came from, who put it in, where it went, what it cost (16 Dec).
+  app.get("/api/inventory/batches/:id", async (c) => c.json(await batchDetail(db, c.get("me"), idParam(c))));
+  // Stock at pharmacies (consignment), billed on their report of what sold.
+  app.get("/api/inventory/consignment", async (c) => c.json(await consignmentPage(db, c.get("me"))));
+  app.post("/api/inventory/consignment/pharmacies", async (c) => {
+    const input = await readBody(c, z.object({ customerId: z.number().int().positive() }));
+    return c.json(await addPharmacy(db, c.get("me"), input.customerId));
+  });
+  app.post("/api/inventory/warehouses/:id/kind", async (c) => {
+    const input = await readBody(c, z.object({ kind: z.enum(["own", "consignment", "held"]) }));
+    await setWarehouseKind(db, c.get("me"), idParam(c), input.kind);
+    return c.json({ ok: true });
+  });
+  app.post("/api/inventory/consignment/:id/sold", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        lines: z.array(z.object({ medicineId: z.number().int().positive(), qty: z.number().int().min(0).max(1_000_000) })).min(1).max(200),
+        note: z.string().max(500).nullish(),
+      }),
+    );
+    return c.json(await reportSold(db, c.get("me"), idParam(c), input));
+  });
   app.get("/api/inventory/medicines/:id", async (c) =>
     c.json(await medicineDetail(db, c.get("me"), idParam(c))),
   );
 
   app.post("/api/inventory/medicines", async (c) => {
     allow(c.get("me"), CATALOGUE_ROLES, "add a medicine");
-    return c.json({ id: await saveMedicine(db, null, await readBody(c, medicineInput)) });
+    return c.json({ id: await saveMedicine(db, null, await readBody(c, medicineInput), c.get("me").id) });
   });
 
   app.post("/api/inventory/medicines/:id", async (c) => {
@@ -342,6 +368,29 @@ export function inventoryRoutes(
     const counted = await countStock(db, c.get("me"), input);
     if (counted.difference > 0) await afterStockIn(db);
     return c.json(counted);
+  });
+
+  // Lines from Excel (16 Dec): a template to download, the filled file read back into the form.
+  app.get("/api/inventory/sheets/:kind/template.xlsx", async (c) => {
+    const { name, bytes } = await lineSheetTemplate(db, c.get("me"), c.req.param("kind"), Number(c.req.query("warehouseId")) || null);
+    return c.body(new Uint8Array(bytes), 200, {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="${name}"`,
+    });
+  });
+  app.post("/api/inventory/sheets/:kind/read", async (c) => {
+    if (Number(c.req.header("content-length") ?? 0) > 6 * 1024 * 1024) throw new Refusal(400, "invalid", "That file is over 5 MB.", "file");
+    const body = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+    const file = body.file;
+    return c.json(
+      await readLineSheet(
+        db,
+        c.get("me"),
+        c.req.param("kind"),
+        file instanceof File && file.size > 0 ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null,
+        Number(body.warehouseId) || null,
+      ),
+    );
   });
 
   // A transfer or an adjustment of several lines at once, all or none (14 Dec).

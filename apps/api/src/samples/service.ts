@@ -16,7 +16,7 @@ import { type Database, rows } from "../db/index";
 import { keepFile } from "../files/store";
 import type { IncomingFile } from "../files/store";
 import { allow, Refusal, lookingOnly } from "../http";
-import { todayManila } from "../inventory/rules";
+import { todayManila, OWN_SHELF } from "../inventory/rules";
 import { PROMISED_ORDER, type Runner } from "../inventory/service";
 import { FIELD_ROLES, leads, LEAD_ROLES, refuseOffice } from "../field/visits";
 import { notify } from "../notify/service";
@@ -209,7 +209,7 @@ async function keepPromised(tx: Runner, lines: SampleLineInput[]): Promise<void>
       tx,
       sql`select m.name,
           coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-            where b.medicine_id = m.id and s.qty > 0 and (b.expires_on is null or b.expires_on >= ${today}::date)), 0)::int as shelf,
+            where b.medicine_id = m.id and s.qty > 0 and (b.expires_on is null or b.expires_on >= ${today}::date) and ${OWN_SHELF}), 0)::int as shelf,
           coalesce((select sum(i.qty) from order_item i join sales_order o on o.id = i.order_id
             where i.medicine_id = m.id and ${PROMISED_ORDER}), 0)::int as promised
         from medicine m where m.id = ${medicineId}`,
@@ -230,8 +230,8 @@ async function defaultWarehouse(tx: Runner, asked?: number | null): Promise<{ id
   const [found] = await rows<{ id: number; name: string }>(
     tx,
     asked
-      ? sql`select id::int as id, name from warehouse where id = ${asked} and active`
-      : sql`select id::int as id, name from warehouse where is_default and active limit 1`,
+      ? sql`select id::int as id, name from warehouse where id = ${asked} and active and kind = 'own'`
+      : sql`select id::int as id, name from warehouse where is_default and active and kind = 'own' limit 1`,
   );
   if (!found) throw new Refusal(400, "invalid", "Pick the warehouse it goes out of.", "warehouseId");
   return found;
@@ -539,7 +539,7 @@ export async function teamSamples(db: Database, me: Me, asked: { month?: string 
             where p.active and p.role in ('medrep', 'team_lead', 'manager') and not (p.role = 'medrep' and person_works(p.id) = 'office')
             order by p.name`,
         ),
-        rows<TeamSamples["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
+        rows<TeamSamples["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active and kind = 'own' order by is_default desc, name`),
       ])
     : [[], []];
   return { month, reps, requests, counts, doctors, can: { send }, sendTo, warehouses };

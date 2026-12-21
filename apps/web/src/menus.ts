@@ -68,6 +68,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
+  Store,
   Stethoscope,
   UserRound,
   Target,
@@ -442,6 +443,8 @@ function inventoryApp(me: Me): Space {
         items: [
           { to: "/adjustments", label: "Adjustments", icon: SlidersHorizontal },
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
+          // Our stock at pharmacies, billed on their report of what sold (16 Dec).
+          { to: "/inventory/pharmacies", label: "Stock at pharmacies", icon: Store },
           { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
           // The app's own reports, the stock report and the batch trace among them (Aryan, 9 Dec:
           // "every app its reports beside it", PLAN 46; 14 Dec: one menu item for them all).

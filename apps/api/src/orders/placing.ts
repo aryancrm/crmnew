@@ -742,7 +742,7 @@ export async function placeOrder(
   const [shipsFrom] = manages
     ? await rows<{ id: number }>(
         db,
-        sql`select id::int as id from warehouse where active order by is_default desc, id limit 1`,
+        sql`select id::int as id from warehouse where active and kind = 'own' order by is_default desc, id limit 1`,
       )
     : [];
   // The Payment Terms the MedRep agreed with the customer ("PDC 30"), else the customer's own. A

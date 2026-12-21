@@ -18,7 +18,9 @@ import {
   PromoDialog,
   ReceiveDialog,
 } from "./dialogs";
+import { BatchPopup } from "./batch-popup";
 import { NewsList } from "./news";
+import { PickOne } from "../combo-pick";
 import {
   Button,
   Card,
@@ -44,6 +46,7 @@ type Line = MedicineDetail["batches"][number];
 type Open =
   | { kind: "receive" | "move" | "edit" | "prices" | "promo" | "offer" | "news" }
   | { kind: "count"; line?: Line }
+  | { kind: "batch"; batchId: number }
   | null;
 
 const VAT = { exempt: "VAT exempt", vat12: "VAT 12%", zero: "Zero-rated" };
@@ -57,54 +60,27 @@ const MOVE: Record<string, string> = {
   sample_out: "Samples to a rep",
 };
 
-type EditKind = "edit" | "prices" | "promo" | "offer";
-
-/** One Edit for a medicine (Aryan, 18 Nov: "Edit shows nothing about the doctor's, hospital's,
- *  patient's price, or where a promo runs"): its details, what each buyer pays, a promo price for
- *  everyone, an offer (Buy X Take Y, or a price for one kind of buyer). Each part saves on its own. */
-function EditTabs({
-  now,
-  can,
-  onPick,
-}: {
-  now: EditKind;
-  can: MedicineDetail["can"];
-  onPick: (kind: EditKind) => void;
-}) {
-  const tabs: { kind: EditKind; label: string; allowed: boolean }[] = [
-    { kind: "edit", label: "Details", allowed: can.catalogue },
-    { kind: "prices", label: "Prices", allowed: can.price },
-    { kind: "promo", label: "Promo", allowed: can.price },
-    { kind: "offer", label: "Buy X Take Y", allowed: can.price },
+/** A promo or an offer, one button (16 Dec, Aryan: Edit had Details, Prices, Promo, Buy X Take Y
+ *  as four tabs, "what is this?"): what kind is picked first, its form under it. */
+function DealKinds({ now, onPick }: { now: "promo" | "offer"; onPick: (kind: "promo" | "offer") => void }) {
+  const kinds = [
+    { kind: "promo" as const, title: "A lower price for everyone", sub: "For some days: every order takes it by itself" },
+    { kind: "offer" as const, title: "Buy X, take Y free · or a price for one kind of buyer", sub: "Doctors, hospitals, patients…" },
   ];
   return (
-    <div className="-mt-1 flex flex-col gap-1.5">
-      <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1">
-        {tabs.map((tab) => (
-          <button
-            key={tab.kind}
-            type="button"
-            role="tab"
-            aria-selected={tab.kind === now}
-            disabled={!tab.allowed}
-            onClick={() => onPick(tab.kind)}
-            className={`flex-1 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
-              tab.kind === now
-                ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
-                : tab.allowed
-                  ? "text-slate-500 hover:text-slate-800"
-                  : "cursor-not-allowed text-slate-400"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      {!can.price && (
-        <div className="text-[12px] text-slate-500">
-          Prices, promos and offers are set by Inventory (or the CEO).
-        </div>
-      )}
+    <div className="grid gap-2 sm:grid-cols-2">
+      {kinds.map((one) => (
+        <button
+          key={one.kind}
+          type="button"
+          aria-pressed={one.kind === now}
+          onClick={() => onPick(one.kind)}
+          className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${one.kind === now ? "border-brand bg-brand-tint ring-2 ring-brand/20" : "border-slate-200 hover:bg-slate-50"}`}
+        >
+          <div className="text-[13.5px] font-semibold text-slate-900">{one.title}</div>
+          <div className="text-[12px] text-slate-500">{one.sub}</div>
+        </button>
+      ))}
     </div>
   );
 }
@@ -195,9 +171,9 @@ export function Medicine() {
                 </Button>
               </>
             )}
-            {(can.catalogue || can.price) && (
-              <Button onClick={() => setOpen({ kind: can.catalogue ? "edit" : "prices" })}>
-                <Pencil size={16} aria-hidden="true" /> {can.price ? "Edit · prices · promos" : "Edit"}
+            {can.catalogue && (
+              <Button onClick={() => setOpen({ kind: "edit" })}>
+                <Pencil size={16} aria-hidden="true" /> Edit details
               </Button>
             )}
           </>
@@ -231,7 +207,7 @@ export function Medicine() {
           {/* On the shelf and free to sell are two figures: what orders already took is not free
               (this read "Free to sell 375" with 310 of them promised, 23 Nov). */}
           <Figure
-            label={`Free to sell${data.promised > 0 ? ` · ${count(data.promised)} promised to ${count(data.promisedOrders)} ${data.promisedOrders === 1 ? "order" : "orders"}` : ""}`}
+            label={`Physically available${data.promised > 0 ? ` · after ${count(data.promised)} promised to ${count(data.promisedOrders)} ${data.promisedOrders === 1 ? "order" : "orders"}` : ""}`}
             value={count(data.free)}
             strong
             tone={data.promised > data.total ? "bad" : undefined}
@@ -241,13 +217,15 @@ export function Medicine() {
             value={count(data.total)}
           />
           {/* Only the warehouses that hold it (14 Dec: ten boxes, eight of them 0); none at all says so. */}
-          {warehouses.filter((warehouse) => sellableIn(warehouse.id) > 0).map((warehouse) => (
+          {/* A pharmacy's stock is not ours to sell from: it shows in At pharmacies, by pharmacy (16 Dec). */}
+          {warehouses.filter((warehouse) => warehouse.kind !== "consignment" && sellableIn(warehouse.id) > 0).map((warehouse) => (
             <Figure
               key={warehouse.id}
-              label={`${warehouse.name}${inPacks(sellableIn(warehouse.id), size) ? ` · ${inPacks(sellableIn(warehouse.id), size)}` : ""}`}
+              label={`${warehouse.name}${warehouse.kind === "held" ? " · not for sale" : ""}${inPacks(sellableIn(warehouse.id), size) ? ` · ${inPacks(sellableIn(warehouse.id), size)}` : ""}`}
               value={count(sellableIn(warehouse.id))}
             />
           ))}
+          {(data.atPharmacies?.length ?? 0) > 0 && <AtPharmacies list={data.atPharmacies ?? []} total={data.consigned ?? 0} />}
           {data.expired > 0 && (
             <Figure label="Expired, on the shelf" value={count(data.expired)} tone="bad" />
           )}
@@ -323,7 +301,9 @@ export function Medicine() {
         <div className="flex min-w-0 flex-[2_1_34rem] flex-col gap-4">
           <Card className="p-4">
             <div className="mb-2 flex items-center justify-between gap-3">
-              <h2 className="text-base font-bold">Batches</h2>
+              <h2 className="text-base font-bold">
+                Batches <span className="text-xs font-normal text-slate-500">· press one for all of it</span>
+              </h2>
               {can.stock && data.batches.length > 0 && (
                 <Button small onClick={() => setOpen({ kind: "count" })}>
                   <ClipboardCheck size={15} aria-hidden="true" /> Stock count
@@ -337,26 +317,29 @@ export function Medicine() {
                 <table className="w-full border-collapse">
                   <thead>
                     <tr className="text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-                      <th className="border-b border-slate-200 py-2 pr-3">Batch</th>
+                      <th className="border-b border-slate-200 py-2 pr-3">SKU · batch</th>
                       <th className="border-b border-slate-200 px-3 py-2">Warehouse</th>
-                      <th className="border-b border-slate-200 px-3 py-2 text-right">Quantity</th>
+                      <th className="border-b border-slate-200 px-3 py-2 text-right">Pieces</th>
                       <th className="border-b border-slate-200 px-3 py-2">Expiry</th>
-                      {can.cost && (
-                        <th className="border-b border-slate-200 py-2 pl-3 text-right">
-                          Cost of one
-                        </th>
-                      )}
+                      <th className="border-b border-slate-200 px-3 py-2">Came in</th>
+                      {can.cost && <th className="border-b border-slate-200 py-2 pl-3 text-right">Cost of one</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {data.batches.map((line) => (
                       <tr
                         key={`${line.batchId}:${line.warehouseId}`}
-                        className="border-b border-slate-100 last:border-b-0"
+                        // The whole row opens the batch's full record (16 Dec).
+                        onClick={() => setOpen({ kind: "batch", batchId: line.batchId })}
+                        title="Open this batch: where it came from, what it cost"
+                        className="cursor-pointer border-b border-slate-100 last:border-b-0 hover:bg-slate-50"
                       >
-                        <td className="py-2.5 pr-3 font-semibold">{line.batchNo}</td>
+                        <td className="py-2.5 pr-3">
+                          <div className="font-semibold text-brand-dark">{line.batchNo}</div>
+                          {(medicine.sku ?? medicine.code) && <div className="font-mono text-[11px] text-slate-500">{medicine.sku ?? medicine.code}</div>}
+                        </td>
                         <td className="px-3 py-2.5">{place(line.warehouseId)}</td>
-                        <td className="px-3 py-2.5 text-right">{count(line.qty)}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{count(line.qty)}</td>
                         <td className="px-3 py-2.5">
                           <span className="mr-2">{dayLabel(line.expiresOn)}</span>
                           {line.state === "expired" && <Pill tone="bad">Expired</Pill>}
@@ -364,13 +347,13 @@ export function Medicine() {
                             <Pill tone="warn">In {daysBetween(today, line.expiresOn)} days</Pill>
                           )}
                         </td>
+                        <td className="px-3 py-2.5 text-[12.5px] text-slate-600">
+                          {line.receivedOn ? dayLabel(line.receivedOn, today) : "—"}
+                          {line.receivedBy && <div className="text-[11.5px] text-slate-500">by {line.receivedBy}</div>}
+                        </td>
                         {can.cost && (
-                          <td className="py-2.5 pl-3 text-right">
-                            {line.unitCost === null ? (
-                              <span className="text-slate-500">Not known</span>
-                            ) : (
-                              peso(line.unitCost)
-                            )}
+                          <td className="py-2.5 pl-3 text-right tabular-nums">
+                            {line.unitCost === null ? <span className="text-slate-500">Not known</span> : peso(line.unitCost)}
                           </td>
                         )}
                       </tr>
@@ -503,7 +486,7 @@ export function Medicine() {
             {data.cost && (
               <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[13px]">
                 <div className="font-semibold">
-                  Landed cost of one {piece}:{" "}
+                  What one {piece} cost us (price + freight, customs…):{" "}
                   {data.cost.min === data.cost.max
                     ? peso(data.cost.min)
                     : `${peso(data.cost.min)} to ${peso(data.cost.max)}`}
@@ -511,7 +494,9 @@ export function Medicine() {
                 <div className="text-slate-500">
                   Average on the shelf {peso(data.cost.average)}. The margin beside each price is
                   against this average
-                  {medicine.vat === "vat12" ? ", with the 12% VAT taken out of the price" : ""}.
+                  {medicine.vat === "vat12" ? ", with the 12% VAT taken out of the price" : ""}. Press a batch
+                  on the left for its full cost: the vendor's price and each extra cost, a {piece} and on
+                  the whole batch.
                 </div>
               </div>
             )}
@@ -526,14 +511,9 @@ export function Medicine() {
                   {runningDeals > 0 && <span className="font-normal"> · {count(runningDeals)} running</span>}
                 </div>
                 {can.price && (
-                  <span className="flex gap-3">
-                    <button type="button" onClick={() => setOpen({ kind: "promo" })} className="text-[13px] font-medium text-brand">
-                      Add a promo
-                    </button>
-                    <button type="button" onClick={() => setOpen({ kind: "offer" })} className="text-[13px] font-medium text-brand">
-                      Add an offer
-                    </button>
-                  </span>
+                  <button type="button" onClick={() => setOpen({ kind: "promo" })} className="text-[13px] font-medium text-brand">
+                    + Add a promo or offer
+                  </button>
                 )}
               </div>
               {data.promos.length === 0 && data.offers.length === 0 && (
@@ -624,6 +604,7 @@ export function Medicine() {
                   ["Our brand", medicine.brand],
                   ["SKU", medicine.sku],
                   ["System code", medicine.code],
+                  ["Added to the list", medicine.addedOn ? `${dayLabel(medicine.addedOn)}${medicine.addedBy ? ` by ${medicine.addedBy}` : ""}` : null],
                 ] as const
               )
                 .filter(([, value]) => value)
@@ -673,18 +654,11 @@ export function Medicine() {
       )}
       {open?.kind === "move" && <MoveDialog detail={data} onClose={close} />}
       {open?.kind === "count" && <CountDialog detail={data} start={open.line} onClose={close} />}
-      {open?.kind === "edit" && (
-        <MedicineDialog medicine={medicine} onClose={close} tabs={<EditTabs now="edit" can={can} onPick={(kind) => setOpen({ kind })} />} />
-      )}
-      {open?.kind === "prices" && (
-        <PricesDialog detail={data} onClose={close} tabs={<EditTabs now="prices" can={can} onPick={(kind) => setOpen({ kind })} />} />
-      )}
-      {open?.kind === "promo" && (
-        <PromoDialog detail={data} onClose={close} tabs={<EditTabs now="promo" can={can} onPick={(kind) => setOpen({ kind })} />} />
-      )}
-      {open?.kind === "offer" && (
-        <OfferDialog detail={data} onClose={close} tabs={<EditTabs now="offer" can={can} onPick={(kind) => setOpen({ kind })} />} />
-      )}
+      {open?.kind === "edit" && <MedicineDialog medicine={medicine} onClose={close} />}
+      {open?.kind === "prices" && <PricesDialog detail={data} onClose={close} />}
+      {open?.kind === "promo" && <PromoDialog detail={data} onClose={close} tabs={<DealKinds now="promo" onPick={(kind) => setOpen({ kind })} />} />}
+      {open?.kind === "offer" && <OfferDialog detail={data} onClose={close} tabs={<DealKinds now="offer" onPick={(kind) => setOpen({ kind })} />} />}
+      {open?.kind === "batch" && <BatchPopup batchId={open.batchId} onClose={close} />}
       {open?.kind === "news" && (
         <NewsDialog medicines={choice} medicineId={medicine.id} onClose={close} />
       )}
@@ -703,6 +677,28 @@ function Margin({ price, cost, vat }: { price: number; cost: number; vat?: strin
     <div className={`text-xs font-normal ${margin < 0 ? "text-bad" : "text-good"}`}>
       {margin < 0 ? "−" : "+"}
       {peso(Math.abs(margin))} · {share}%
+    </div>
+  );
+}
+
+/** Our stock at pharmacies (consignment): all of them, or the one picked from the list. */
+function AtPharmacies({ list, total }: { list: NonNullable<MedicineDetail["atPharmacies"]>; total: number }) {
+  const [at, setAt] = useState<string>("all");
+  const one = list.find((row) => String(row.warehouseId) === at);
+  return (
+    <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
+      <span className="text-[12px] text-slate-600">At pharmacies (consignment) · not physically available</span>
+      <span className="text-xl font-bold tabular-nums text-slate-900">{count(one ? one.qty : total)}</span>
+      <PickOne
+        label="Pharmacy"
+        placeholder="All pharmacies"
+        rows={[{ key: "all", label: `All ${list.length} ${list.length === 1 ? "pharmacy" : "pharmacies"}` }, ...list.map((row) => ({ key: String(row.warehouseId), label: row.name, sub: `${count(row.qty)} pieces` }))]}
+        value={at}
+        onPick={(row) => row && setAt(row.key)}
+      />
+      <Link to={`/inventory/pharmacies${one ? `?at=${one.warehouseId}` : ""}`} className="text-[12px] font-semibold text-brand hover:underline">
+        Open {one ? one.name : "Stock at pharmacies"} →
+      </Link>
     </div>
   );
 }

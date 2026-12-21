@@ -14,7 +14,8 @@ export type Vat = "exempt" | "vat12" | "zero";
 export type StockStatus = "ok" | "low" | "out";
 export type NewsKind = "out" | "low" | "back" | "note";
 
-export type Warehouse = { id: number; code: string; name: string };
+/** A warehouse: ours (own), at a pharmacy (consignment: its customer), or not for sale (held). */
+export type Warehouse = { id: number; code: string; name: string; kind?: "own" | "consignment" | "held"; customerId?: number | null };
 
 /** What the person may do in Inventory. Everyone may look. */
 export type InventoryCan = {
@@ -58,6 +59,8 @@ export type MedicineRow = {
   promisedOrders: number;
   /** Sellable and not promised: what a new order can still have. */
   free: number;
+  /** At pharmacies (consignment): still ours, never physically available. */
+  consigned?: number;
   /** Pieces in expired batches still on the shelf. */
   expired: number;
   /** Of them, per warehouse id (only the warehouses holding some). */
@@ -213,7 +216,7 @@ export type MedicineDetail = {
   today: string;
   warehouses: Warehouse[];
   buyerTypes: { key: BuyerType; label: string }[];
-  medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number };
+  medicine: MedicineInput & { id: number; code: string; active: boolean; packSize: number; addedOn?: string | null; addedBy?: string | null };
   /** The low-stock level that counts (1 Dec): the one typed (medicine.reorderLevel), else worked out
    *  from its sales, 45 days of the last 90 days' deliveries; 0 when neither. */
   levelNow?: number;
@@ -232,6 +235,9 @@ export type MedicineDetail = {
     list: { id: number; code: string; customer: string; qty: number; validUntil: string; status: QuotationStatus }[];
   };
   free: number;
+  /** At pharmacies (consignment): still ours, not physically available; each pharmacy's pieces. */
+  consigned?: number;
+  atPharmacies?: { warehouseId: number; name: string; customerId: number | null; qty: number }[];
   expired: number;
   batches: {
     batchId: number;
@@ -242,6 +248,9 @@ export type MedicineDetail = {
     state: "ok" | "soon" | "expired";
     /** What one piece of this batch cost to land (centavos). Null when not known or not yours to see. */
     unitCost: number | null;
+    /** When it first came on the shelf, and who put it there (16 Dec). */
+    receivedOn?: string | null;
+    receivedBy?: string | null;
   }[];
   /** Landed cost of what is on the shelf, per piece (centavos). Null for those who don't see costs. */
   cost: { min: number; max: number; average: number } | null;

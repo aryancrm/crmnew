@@ -352,7 +352,7 @@ function ReorderPanel() {
     return (
       <Panel title="To reorder">
         <EmptyState small title="Nothing to reorder">
-          What is free to sell is above every reorder level.
+          What is physically available is above every reorder level.
         </EmptyState>
       </Panel>
     );

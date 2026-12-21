@@ -183,14 +183,25 @@ export async function actOnOrder(
             "checks_open",
             `Check first: ${[...new Set(open.map((key) => CHECK_LABEL[key]))].join(", ")}. Open the order and approve each.`,
           );
-        const [place] = input.warehouseId
+        // A pharmacy's report of what it sold ships from that pharmacy, whatever is picked; every
+        // other order from one of our own warehouses, never a pharmacy's or stock not for sale.
+        const [pharmacy] = await rows<{ id: number | null }>(
+          tx,
+          sql`select consignment_warehouse_id::int as id from sales_order where id = ${id}`,
+        );
+        const [place] = pharmacy?.id
           ? await rows<{ id: number; name: string }>(
               tx,
-              sql`select id::int as id, name from warehouse where id = ${input.warehouseId} and active`,
+              sql`select id::int as id, name from warehouse where id = ${pharmacy.id}`,
+            )
+          : input.warehouseId
+          ? await rows<{ id: number; name: string }>(
+              tx,
+              sql`select id::int as id, name from warehouse where id = ${input.warehouseId} and active and kind = 'own'`,
             )
           : await rows<{ id: number; name: string }>(
               tx,
-              sql`select id::int as id, name from warehouse where active order by is_default desc, id limit 1`,
+              sql`select id::int as id, name from warehouse where active and kind = 'own' order by is_default desc, id limit 1`,
             );
         if (!place)
           throw new Refusal(400, "invalid", "Pick the warehouse it ships from.", "warehouseId");

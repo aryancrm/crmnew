@@ -422,7 +422,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                           <span className="block text-[11px] text-slate-500">
                             {row.code}
                             {row.generic ? ` · ${row.generic}` : ""}
-                            {row.form ? ` · ${row.form}` : ""} · {count(row.free)} free to sell
+                            {row.form ? ` · ${row.form}` : ""} · {count(row.free)} physically available
                           </span>
                         </span>
                         <span className="shrink-0 text-right">
@@ -449,7 +449,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
                       <th className="px-2 py-2 text-right">Pieces</th>
                       <th className="px-2 py-2 text-right">List price</th>
                       <th className="px-2 py-2 text-right">Our rate</th>
-                      <th className="px-2 py-2 text-right">Free to sell</th>
+                      <th className="px-2 py-2 text-right">Physically available</th>
                       <th className="px-2 py-2 text-right">Amount</th>
                       <th className="w-20" />
                     </tr>
