@@ -50,7 +50,7 @@ export function ApprovalsPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHead
-        title="Approvals"
+        title="Pay Approvals"
         sub={
           data.can.decide
             ? "Salary changes and payrolls HR sent for your yes. Nothing changes until you approve."

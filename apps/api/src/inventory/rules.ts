@@ -10,11 +10,23 @@ export const BUYER_TYPES: { key: BuyerType; label: string }[] = [
   { key: "doctor", label: "Doctor" },
   { key: "distributor", label: "Distributor" },
   { key: "drugstore", label: "Drugstore" },
-  { key: "bidding", label: "Bidding" },
+];
+// No Bidding price (12 Dec, the developer): a bid's price is set for each tender by the bidding
+// team, approved, and the lowest wins; it is the tender's (tender_line), never a list price. The
+// rows kept from the old price sheet stay as history and are offered nowhere.
+
+/** The price lists a medicine keeps: one for each kind of buyer, and the Website list — what the
+ *  company's websites sell it for (Aryan, 13 Dec). The Website list is no kind of buyer: it is
+ *  set with the other prices in Inventory and offered on no order form; a website's order is
+ *  priced from it and the stock link sends it to the website. */
+export const WEBSITE_PRICE = "website" as const;
+export const PRICE_LISTS: { key: BuyerType; label: string }[] = [
+  ...BUYER_TYPES,
+  { key: WEBSITE_PRICE, label: "Website" },
 ];
 
 export const buyerLabel = (key: string) =>
-  BUYER_TYPES.find((type) => type.key === key)?.label ?? key;
+  PRICE_LISTS.find((type) => type.key === key)?.label ?? key;
 
 /** Who receives, moves and counts stock, and posts stock news. */
 export const STOCK_ROLES: readonly Role[] = ["inventory", "dispatch"];
@@ -24,8 +36,9 @@ export const CATALOGUE_ROLES: readonly Role[] = ["inventory"];
 export const PURCHASE_ROLES: readonly Role[] = ["inventory"];
 /** Who sees what a medicine cost to land, and so the margin. Sellers never do. */
 export const COST_ROLES: readonly Role[] = ["inventory", "management", "finance", "ceo", "admin"];
-/** Who changes prices and promos. */
-export const PRICE_ROLES: readonly Role[] = ["management", "ceo"];
+/** Who changes prices, promos and offers (Aryan, 14 Dec: "the Inventory person adds all the
+ *  prices; Management has nothing to do with it"). The CEO keeps it. */
+export const PRICE_ROLES: readonly Role[] = ["inventory", "ceo"];
 /** Who never looks at the stock (26 Nov): HR's work is people, leave and pay, not medicines. */
 export const NO_STOCK_ROLES: readonly Role[] = ["hr"];
 
@@ -66,6 +79,13 @@ export function medicineLabel(name: string, strength: string | null | undefined)
 }
 
 /** Days before expiry at which a batch is flagged. */
+/** Our own warehouses, the only ones stock is sold and shipped from (16 Dec): a pharmacy's stock
+ *  (consignment) and stock not for sale (expired, damaged) are kept apart. `s` is the stock row.
+ *  Use as `and ${OWN_SHELF}` wherever "physically available" is counted. */
+export const OWN_SHELF = sql`s.warehouse_id in (select ow.id from warehouse ow where ow.kind = 'own')`;
+export const WAREHOUSE_KINDS = ["own", "consignment", "held"] as const;
+export type WarehouseKind = (typeof WAREHOUSE_KINDS)[number];
+
 export const EXPIRING_DAYS = 90;
 
 /** Today in Manila, "YYYY-MM-DD": the business's day, whatever the server's clock says. */
@@ -91,9 +111,12 @@ export const levelSql = sql`(case when m.reorder_level > 0 then m.reorder_level
     else ceil(coalesce((select sum(-sm.qty) from stock_move sm where sm.medicine_id = m.id and sm.kind = 'deliver'
       and sm.at >= now() - (${AUTO_SALES_DAYS}::int * interval '1 day')), 0) * ${AUTO_COVER_DAYS}::float8 / ${AUTO_SALES_DAYS}::float8) end)::int`;
 
-export function stockStatus(sellable: number, reorderLevel: number): StockStatus {
+/** Out: nothing sellable on the shelf. Low: what is free to sell (the shelf less the pieces promised
+ *  to placed orders) is at or under its level: the one rule of every page, the purchase board's
+ *  "Buy again" included (14 Dec: the tile read 0 low while "To reorder" listed 3 and "Buy again" 4). */
+export function stockStatus(sellable: number, reorderLevel: number, free: number = sellable): StockStatus {
   if (sellable <= 0) return "out";
-  if (reorderLevel > 0 && sellable <= reorderLevel) return "low";
+  if (reorderLevel > 0 && free <= reorderLevel) return "low";
   return "ok";
 }
 

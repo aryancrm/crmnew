@@ -231,9 +231,9 @@ function Org({ tree }: { tree: OrgTree }) {
           onChange={(key) => set({ tab: key === "chart" ? null : key })}
           tabs={[
             { key: "chart", label: "Chart" },
-            { key: "seats", label: "All seats", count: seats.length },
+            { key: "seats", label: "Seat Assignments", count: seats.length },
             { key: "teams", label: "Teams" },
-            { key: "areas", label: "Areas", count: tree.areas.length },
+            { key: "areas", label: "Sales Areas", count: tree.areas.length },
           ]}
         />
       </div>
@@ -495,8 +495,8 @@ function AllSeats({
           {(
             [
               ["all", `All · ${all.length}`],
-              ["filled", `Someone sits · ${all.length - empty}`],
-              ["empty", `Empty · ${empty}`],
+              ["filled", `Filled · ${all.length - empty}`],
+              ["empty", `Vacant · ${empty}`],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -512,8 +512,8 @@ function AllSeats({
         </div>
         <p className="text-xs text-slate-500">
           {can
-            ? "A seat stays when its person changes: mark who left, then put the new person in the same seat."
-            : "A seat stays when its person changes. HR takes a person out and puts a new one in here; you see it."}
+            ? "When someone leaves, the seat stays: press Mark as left, then assign the new person to the same seat."
+            : "When someone leaves, the seat stays. HR assigns the new person to it."}
         </p>
       </div>
       {(job || place) && (
@@ -1052,7 +1052,7 @@ export function SeatRow({
   const place = seatPlace(seat, holder?.name ?? null);
   const facts = [
     place !== seat.title ? seat.title : null,
-    seat.boss ? `reports to ${seat.boss}` : null,
+    seat.boss ? `Reports to ${seat.boss}` : null,
   ].filter(Boolean);
   return (
     <li
@@ -1106,12 +1106,12 @@ export function SeatRow({
               >
                 {holder.name}
               </span>
-              <span className="text-xs text-slate-500">sits here since {fmtDay(holder.startsOn)}</span>
+              <span className="text-xs text-slate-500">since {fmtDay(holder.startsOn)}</span>
             </>
           ) : (
             <>
-              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Empty</span>
-              <span className="text-xs text-slate-500">nobody sits here{seat.acting ? "" : seat.boss ? `; its work waits with ${seat.boss}` : ""}</span>
+              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Vacant</span>
+              <span className="text-xs text-slate-500">no one assigned{seat.acting ? "" : seat.boss ? `; ${seat.boss} handles its work for now` : ""}</span>
             </>
           )}
           {holder?.newLogin && (
@@ -1129,7 +1129,7 @@ export function SeatRow({
           )}
           {seat.acting && (
             <span className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 ring-1 ring-sky-200">
-              {seat.acting.name} covers until {fmtDay(seat.acting.endsOn ?? "")}
+              Covered by {seat.acting.name} until {fmtDay(seat.acting.endsOn ?? "")}
             </span>
           )}
           {holder?.email && <span className="text-xs text-slate-400">{holder.email}</span>}
@@ -1157,13 +1157,13 @@ export function SeatRow({
       <div className={fixed ? "hidden" : "flex items-center gap-1.5"}>
         {can && !holder && (
           <Button small variant="primary" onClick={() => open({ kind: "add", unit, seat })}>
-            <UserPlus size={14} /> Put a person in
+            <UserPlus size={14} /> Assign a person
           </Button>
         )}
         {/* On the row, not in the menu (7 Dec: "someone leaves, I take them out there"). */}
         {can && holder && seat.module !== "ceo" && seat.module !== "admin" && (
           <Button small onClick={() => open({ kind: "leave", holder })}>
-            <UserMinus size={14} /> Has left
+            <UserMinus size={14} /> Mark as left
           </Button>
         )}
         <Menu
@@ -1175,24 +1175,24 @@ export function SeatRow({
               ? []
               : [
                   {
-                    label: holder ? "Someone covers (leave)" : "Someone covers it meanwhile",
+                    label: holder ? "Assign a cover (while on leave)" : "Assign a temporary cover",
                     onClick: () => open({ kind: "cover", seat }),
                   },
                 ]),
             ...(seat.acting
               ? [
                   {
-                    label: `End ${seat.acting.name}'s cover now`,
+                    label: `End ${seat.acting.name}'s cover`,
                     onClick: () => run(`/api/org/holdings/${seat.acting?.id}/end`),
                   },
                 ]
               : []),
             // Someone in two seats leaves this one and keeps the other (9 Dec: Claire stays the
-            // District Sales Coach, out of CRR – Mindanao). "Has left" is for leaving the company.
+            // District Sales Coach, out of CRR – Mindanao). "Mark as left" is for leaving the company.
             ...(holder && holder.kind === "holder" && holder.otherSeats > 0
               ? [
                   {
-                    label: `Take ${holder.name} out of this seat (keeps ${holder.elsewhere ?? "the other seat"})`,
+                    label: `Remove ${holder.name} from this seat (keeps ${holder.elsewhere ?? "the other seat"})`,
                     onClick: () => {
                       const reason = window.prompt(
                         `Take ${holder.name} out of "${seat.title}"? They keep ${holder.elsewhere ?? "their other seat"}; this seat is left empty. Why?`,
@@ -1204,7 +1204,7 @@ export function SeatRow({
                 ]
               : []),
             {
-              label: "Change the seat (work, boss, area)",
+              label: "Edit seat (role, supervisor, area)",
               onClick: () => open({ kind: "seat", unit, seat }),
             },
             ]),
@@ -1215,7 +1215,7 @@ export function SeatRow({
                   ...(admin
                     ? [
                         {
-                          label: "See their screens (act after your password)",
+                          label: "View as this person",
                           icon: <Eye size={14} />,
                           onClick: () => lookAs(holder.personId),
                         },

@@ -59,13 +59,17 @@ import {
   Dialog,
   PageHead,
   PageState,
+  Pager,
   Problem,
   peso,
   Tabs,
   useAction,
+  usePaged,
 } from "../ui";
+import { findRows } from "../close-match";
 import { EmptyState, NoResults } from "../no-results";
 import { Notice } from "../notice";
+import { PhoneInput } from "../phone-input";
 
 
 const CLASS: Record<Classification, string> = {
@@ -145,7 +149,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const STAGE: Record<HrPersonRow["stage"], { word: string; tone: string }> = {
   active: {
-    word: "Working",
+    word: "Active",
     tone: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   },
   joining: { word: "Joining", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
@@ -169,7 +173,7 @@ function StagePill({
   );
 }
 
-type View = "working" | "joining" | "missing" | "left";
+type View = "all" | "working" | "joining" | "missing" | "left";
 
 // ------------------------------------------------------------------ People (HR's Home)
 
@@ -182,7 +186,9 @@ export function HrPeoplePage() {
   const ownName = useOwnCompanyName();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view = (params.get("view") as View | null) ?? "working";
+  // Everyone first, working or not, as the HR Portal's Employees list (the user, 12 Dec: "have a
+  // general list of employees, do not just put the working ones").
+  const view = (params.get("view") as View | null) ?? "all";
   const stage = view === "working" ? "" : view;
   const query = useQuery({
     queryKey: ["hr", "people", stage],
@@ -193,18 +199,19 @@ export function HrPeoplePage() {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(params.get("new") === "1");
   const data = query.data;
-  if (!data) return <PageState query={query} what="people" />;
   const words = q.trim().toLowerCase();
-  const rows = data.rows.filter(
-    (one) =>
-      !words ||
-      `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`
-        .toLowerCase()
-        .includes(words),
+  // Exact matches first, then names one letter off: "cedric" finds "Cendric" (the user, 12 Dec).
+  const rows = findRows(
+    data?.rows ?? [],
+    words,
+    (one) => `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`,
   );
+  // Twenty at a time, as the HR Portal's Employees list (the user, 12 Dec).
+  const paged = usePaged(rows, `${view}|${words}`);
+  if (!data) return <PageState query={query} what="people" />;
   const setView = (next: View) => {
     const out = new URLSearchParams(params);
-    if (next === "working") out.delete("view");
+    if (next === "all") out.delete("view");
     else out.set("view", next);
     setParams(out, { replace: true });
   };
@@ -214,8 +221,8 @@ export function HrPeoplePage() {
       className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       <PageHead
-        title="People"
-        sub={`${data.counts.active} working · ${ownName}`}
+        title="Employees"
+        sub={`${data.counts.active} active · ${ownName}`}
         actions={
           data.can.add && (
             <>
@@ -237,8 +244,10 @@ export function HrPeoplePage() {
           value={view}
           onChange={setView}
           tabs={[
-            { key: "working", label: "Working", count: data.counts.active },
-            { key: "joining", label: "Joining", count: data.counts.joining },
+            { key: "all", label: "All", count: data.counts.active + data.counts.left },
+            // The HR Portal's word (12 Dec): still employed, whether or not they have signed in yet.
+            { key: "working", label: "Active", count: data.counts.active },
+            { key: "joining", label: "New Hires", count: data.counts.joining },
             {
               key: "missing",
               label: "Details missing",
@@ -263,7 +272,7 @@ export function HrPeoplePage() {
               className="h-9 w-64 max-w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-sm"
             />
           </label>
-          <span className="text-xs text-slate-500">{rows.length} people</span>
+          <span className="text-xs text-slate-500">{paged.total} people</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -278,7 +287,7 @@ export function HrPeoplePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((one) => (
+              {paged.shown.map((one) => (
                 <tr
                   key={one.personId}
                   onClick={() => navigate(`/hr/people/${one.personId}`)}
@@ -352,6 +361,7 @@ export function HrPeoplePage() {
             </tbody>
           </table>
         </div>
+        <Pager paged={paged} />
       </section>
       {adding && data.can.add && (
         <NewJoinerDialog
@@ -466,13 +476,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
               />
             </Label>
             <Label text="Mobile *" error={at("mobile")}>
-              <input
-                value={values.mobile}
-                onChange={(event) => set({ mobile: event.target.value })}
-                className={FIELD}
-                inputMode="tel"
-                placeholder="0917 555 0101"
-              />
+              <PhoneInput aria-label="Mobile" value={values.mobile} onValue={(mobile) => set({ mobile })} className={FIELD} />
             </Label>
           </div>
         </Section>

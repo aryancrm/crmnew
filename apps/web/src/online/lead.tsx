@@ -1464,7 +1464,7 @@ function BuyerPicker({ data, editable }: { data: LeadCase; editable: boolean }) 
         </div>
         <span className="text-[12px] text-slate-500">
           {business
-            ? `${lead.buyerName ?? `New ${business.label.toLowerCase()}: ${lead.name}`} · ${business.price === "bidding" ? "bidding" : business.label.split(" / ")[0]?.toLowerCase()} price · counts as Online's`
+            ? `${lead.buyerName ?? `New ${business.label.toLowerCase()}: ${lead.name}`} · ${business.price} price · counts as Online's`
             : "Patient price"}
         </span>
         {business && editable && !open && (
@@ -1577,7 +1577,7 @@ function QuotationStep({ data, onNext }: { data: LeadCase; onNext: () => void })
   const buyer = data.buyers.find((one) => one.key === lead.buyerKind) ?? null;
   const list = (buyer?.price ?? "patient") as BuyerType;
   const listWord =
-    (buyer ? (list === "bidding" ? "bidding" : buyer.label.split(" / ")[0]?.toLowerCase()) : null) ?? "patient";
+    buyer ? list : "patient";
   // A new buyer prices the lines again from its list (a reason given for the old price goes).
   const pricedFor = useRef(list);
   useEffect(() => {
@@ -2054,6 +2054,13 @@ function GlStep({
         }
       >
         <PapFills data={data} />
+        {/* What the seller said on handing over (12 Dec): cash over the letter, pick up or delivered. */}
+        {(lead.cashAdded != null || lead.fulfilment) && (
+          <p className="mb-3 text-[13px] text-slate-700">
+            {lead.fulfilment ? (lead.fulfilment === "pickup" ? "The patient picks it up." : "Delivered to the patient.") : ""}
+            {lead.cashAdded ? ` The patient adds ${peso(lead.cashAdded)} in cash over the letter.` : ""}
+          </p>
+        )}
         {!quoted && data.can.gl && (
           <Notice className="mb-3" icon={FileText} title="Save the quotation first">
             the patient applies with it.

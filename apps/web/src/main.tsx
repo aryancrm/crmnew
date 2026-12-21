@@ -1,4 +1,8 @@
 import { MedicineRequestsPage } from "./inventory/requests";
+import { CleanUpPage } from "./crm/clean-up";
+import { CrmTodayPage } from "./crm/today";
+import { DealsPage } from "./crm/deals";
+import { hasPap, readsMarketing } from "./menus";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -36,6 +40,8 @@ import { Customers } from "./customers/customers";
 import { FieldCalendarPage } from "./field/calendar";
 import { FieldLivePage } from "./field/live";
 import { FieldReportPage } from "./field/report";
+import { TodayPage } from "./field/today";
+import { FieldDashboardPage } from "./field/dashboard";
 import { Home } from "./home/home";
 import { HrPeoplePage, HrPersonPage } from "./hr/people";
 import { HrPositionsPage } from "./hr/positions";
@@ -68,6 +74,7 @@ import { Medicine } from "./inventory/medicine";
 import { Medicines } from "./inventory/medicines";
 import { MessagesPage } from "./messages/messages";
 import { Moves } from "./inventory/moves";
+import { Pharmacies } from "./inventory/pharmacies";
 import { MyConfirmations } from "./finance/my-confirmations";
 import { MyLeavePage } from "./hr/my-leave";
 import { MyPayslipsPage } from "./hr/my-payslips";
@@ -83,8 +90,14 @@ import { HqEditPage } from "./team/hq-edit";
 import { SalesVsTargetPage } from "./team/sales-target";
 import { DivisionsPage } from "./company/divisions";
 import { StockReportPage } from "./inventory/stock-report";
+import { WebsitePage } from "./inventory/website";
 import { NotBuilt, OnlyFor } from "./home/not-built";
 import { Order } from "./orders/order";
+import { MarketingApproveLink } from "./marketing/approve-link";
+import { MarketingDetail } from "./marketing/detail";
+import { MarketingForm } from "./marketing/form";
+import { MarketingList } from "./marketing/list";
+import { MarketingSettings } from "./marketing/settings";
 import { QuotationPage } from "./quotations/quotation";
 import { QuotationForm } from "./quotations/quotation-form";
 import { QuotationPrintPage } from "./quotations/quotation-print";
@@ -95,6 +108,7 @@ import { OrdersToCheck } from "./orders/board";
 import { OrgPage } from "./org/teams";
 import { OrgChartPage } from "./org/chart-page";
 import { GlMoneyPage } from "./finance/gl";
+import { PromosPage } from "./finance/promos";
 import { FinanceHome } from "./finance/home";
 import { MoneyToCollectPage } from "./finance/collect";
 import { MoneyReceivedPage } from "./finance/received";
@@ -118,6 +132,7 @@ import { Reports } from "./company/reports-centre";
 import { ReportMakerPage } from "./company/report-maker";
 import { LookUpPage } from "./company/look-up";
 import { AppReportsPage } from "./company/app-reports";
+import { OnlineBusinessPage } from "./online/business";
 import { CustomReportPage } from "./company/custom-report";
 import { ByCustomer, oldFinanceRoutes } from "./finance/old-addresses";
 import { RefundsAndReturns } from "./finance/refunds";
@@ -127,6 +142,7 @@ import { SettingsPage } from "./admin/settings";
 import { AppSettingsPage } from "./admin/app-settings";
 import { SecurityPage } from "./admin/security";
 import { AppAccessPage } from "./admin/apps";
+import { CustomerFormPage } from "./admin/customer-form";
 import { OpenApp } from "./account/open-app";
 import { AddressSlip, DeliveryReceipt, Shipments } from "./dispatch/shipments";
 import { SpeedPage } from "./desk/speed";
@@ -182,7 +198,6 @@ import { VisitPlanPage } from "./field/visit-plan";
 import { MrClientPage, MrClientsPage } from "./mr/clients";
 import { MrDayReportPage } from "./mr/day-report";
 import { MrExpensesPage } from "./mr/expenses";
-import { MrHomePage } from "./mr/home";
 import { MrMapPage } from "./mr/map";
 import { MrPlanPage } from "./mr/plan";
 import { MrFollowUpsPage, MrHolidaysPage, MrReportsPage } from "./mr/reports";
@@ -257,6 +272,8 @@ createRoot(root).render(
           <Route path="/hr/print/leave/:id" element={<PrintPage key="leave" of="leave" />} />
           <Route path="/hr/print/form/:id" element={<PrintPage key="form" of="form" />} />
           <Route path="/hr/documents/:id" element={<DocumentPaperPage />} />
+          {/* A marketing activity's emailed approval link: no sign-in, the link is its key. */}
+          <Route path="/approve/mktg/:token" element={<MarketingApproveLink />} />
           <Route element={<Shell />}>
             {/* All Books & BIR screens now render natively inside the CRM Shell (zero dark Zoho sidebar). */}
             <Route path="books" element={<BooksShell />}>
@@ -305,6 +322,8 @@ createRoot(root).render(
               <Route path=":list/:id" element={<BookListPage />} />
             </Route>
             <Route index element={<Home />} />
+            {/* A person's own Home (11 Dec 2026): "/" is the company's home page, for everyone. */}
+            <Route path="home" element={<Home />} />
             <Route path="password" element={<ChangePassword />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="profile/:section?" element={<ProfilePage />} />
@@ -333,6 +352,9 @@ createRoot(root).render(
             <Route path="customers" element={<Customers key="all" />} />
             <Route path="customers/:id" element={<Customer />} />
             <Route path="customers/:id/statement" element={<StatementPage />} />
+            <Route path="crm/clean-up" element={<CleanUpPage />} />
+            <Route path="crm/today" element={<CrmTodayPage />} />
+            <Route path="crm/deals" element={<DealsPage />} />
             <Route path="my/area" element={<Customers key="mine" mine />} />
             <Route path="inbox" element={<OnlyFor allow={readsOnlineDesk}><InboxPage /></OnlyFor>} />
             <Route path="channels" element={<ChannelsPage />} />
@@ -342,9 +364,10 @@ createRoot(root).render(
             <Route path="settings/apps/:app" element={<AppSettingsPage />} />
             <Route path="admin/security" element={<SecurityPage />} />
             <Route path="admin/apps" element={<AppAccessPage />} />
+            <Route path="admin/customer-form" element={<CustomerFormPage />} />
             <Route path="open/:key" element={<OpenApp />} />
             <Route path="leads" element={<OnlyFor allow={readsOnlineDesk}><LeadsDesk /></OnlyFor>} />
-            <Route path="pap" element={<LeadsDesk key="pap" desk="pap" />} />
+            <Route path="pap" element={<OnlyFor allow={hasPap}><LeadsDesk key="pap" desk="pap" /></OnlyFor>} />
             <Route path="leads/:id" element={<LeadPage key="lead" />} />
             <Route path="website-order" element={<WebsiteOrderPage />} />
             <Route path="orders" element={<Orders />} />
@@ -354,6 +377,12 @@ createRoot(root).render(
             <Route path="orders/:id/sales-order" element={<SalesOrderPage />} />
             <Route path="orders/:id/purchase-order" element={<CustomerPoPage />} />
             <Route path="orders/:id" element={<Order />} />
+            {/* Marketing activities (MKTG, from the old Getmeds system): asked, approved up the line, released, liquidated. */}
+            <Route path="marketing" element={<OnlyFor allow={readsMarketing}><MarketingList /></OnlyFor>} />
+            <Route path="marketing/new" element={<OnlyFor allow={readsMarketing}><MarketingForm key="new" /></OnlyFor>} />
+            <Route path="marketing/settings" element={<OnlyFor allow={(me) => me.role === "admin"}><MarketingSettings /></OnlyFor>} />
+            <Route path="marketing/:id" element={<OnlyFor allow={readsMarketing}><MarketingDetail /></OnlyFor>} />
+            <Route path="marketing/:id/resubmit" element={<OnlyFor allow={readsMarketing}><MarketingForm key="resubmit" /></OnlyFor>} />
             {/* A business's quotations (PLAN 38): written, answered, made into a sales order. */}
             <Route path="quotations" element={<OnlyFor allow={readsQuotations}><QuotationsPage /></OnlyFor>} />
             <Route path="quotations/new" element={<OnlyFor allow={placesOrders}><QuotationForm key="new" mode="new" /></OnlyFor>} />
@@ -390,6 +419,7 @@ createRoot(root).render(
             <Route path="desk/team" element={<DeskReportPage />} />
             <Route path="desk/person/:id" element={<DeskPersonPage />} />
             <Route path="finance/gl" element={<GlMoneyPage />} />
+            <Route path="finance/promos" element={<PromosPage />} />
             <Route path="finance/reimbursements" element={<ReimbursementsPage />} />
             <Route path="finance/payroll" element={<PayrollGlPage />} />
             <Route path="finance/mine" element={<MyConfirmations />} />
@@ -452,6 +482,7 @@ createRoot(root).render(
             <Route path="sales-vs-target" element={<SalesVsTargetPage />} />
             <Route path="divisions" element={<DivisionsPage />} />
             <Route path="inventory/stock-report" element={<StockReportPage />} />
+            <Route path="inventory/website" element={<WebsitePage />} />
             <Route path="people" element={<OrgPage />} />
             <Route path="approvers" element={<ApproversPage />} />
             <Route path="approvals" element={<ApprovalsPage />} />
@@ -486,7 +517,8 @@ createRoot(root).render(
             <Route path="visits/plan" element={<VisitPlanPage />} />
             <Route path="visits/calendar" element={<FieldCalendarPage />} />
             <Route path="visits/expenses" element={<MrExpensesPage />} />
-            <Route path="field" element={<MrHomePage />} />
+            <Route path="field" element={<TodayPage />} />
+            <Route path="field/numbers" element={<FieldDashboardPage />} />
             <Route path="field/team" element={<FieldTeamPage />} />
             <Route path="field/plan" element={<MrPlanPage />} />
             <Route path="field/clients" element={<MrClientsPage />} />
@@ -515,10 +547,12 @@ createRoot(root).render(
             <Route path="reports/new" element={<ReportMakerPage />} />
             <Route path="reports/find" element={<LookUpPage />} />
             <Route path="reports/app/:app" element={<AppReportsPage />} />
+            <Route path="reports/online/business" element={<OnlineBusinessPage />} />
             <Route path="reports/saved/:id" element={<ReportMakerPage />} />
             <Route path="reports/channels" element={<ChannelsReport />} />
             <Route path="adjustments" element={<Moves key="adjust" kind="adjust" />} />
             <Route path="transfers" element={<Moves key="transfer" kind="transfer" />} />
+            <Route path="inventory/pharmacies" element={<Pharmacies />} />
             <Route path="receives" element={<Moves key="receive" kind="receive" />} />
             {/* One road for buying (Aryan, 18 Nov): Purchases (vendors, purchase orders, receives,
                 bills, payments, vendor credits), which hold Zoho's history too. The first purchase

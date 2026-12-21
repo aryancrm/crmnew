@@ -1,0 +1,182 @@
+// What the API sends and takes: org. All of them are re-exported by ../types.ts.
+import type { Role } from "../people/roles";
+
+// ---- The company as units and seats (org). A seat is a job that stays when its person leaves. ----
+
+export type OrgUnitKind = "company" | "business" | "line" | "team" | "department";
+
+/** Someone sitting in a seat: its holder, or an acting cover with an end day. */
+export type OrgHolder = {
+  /** The holding's own id (to end a cover). */
+  id: number;
+  personId: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  kind: "holder" | "acting";
+  startsOn: string;
+  endsOn: string | null;
+  /** Holds more than this seat (a second seat, or covering another). */
+  otherSeats: number;
+  /** Those other seats in words: "Covers Area manager · Mindanao". */
+  elsewhere: string | null;
+  /** Has to change the password given to them before working. */
+  newLogin: boolean;
+};
+
+export type OrgSeat = {
+  id: number;
+  unitId: number;
+  /** The seat's login ID without the domain: "hos1". */
+  login: string | null;
+  title: string;
+  module: Role;
+  moduleLabel: string;
+  /** A MedRep seat's kind: office or field. */
+  works: SeatWorks | null;
+  lead: boolean;
+  area: { id: number; name: string; cities: string[] } | null;
+  reportsToSeatId: number | null;
+  /** Whom the seat reports to today (a vacant boss seat is skipped). */
+  boss: string | null;
+  holder: OrgHolder | null;
+  acting: OrgHolder | null;
+  /** Customers in the seat's area. */
+  customers: number;
+  /** Orders sold from this seat that are still open. */
+  openOrders: number;
+};
+
+export type OrgUnit = {
+  id: number;
+  name: string;
+  kind: OrgUnitKind;
+  parentId: number | null;
+  channel: { id: number; code: string; name: string } | null;
+  /** The business line its sales are reported under, when it is not its channel's (CLIDP). */
+  reportChannel: string | null;
+  sort: number;
+  seats: OrgSeat[];
+};
+
+export type OrgTree = {
+  today: string;
+  /** Seat login IDs end in this: "hos1@2mginc.com". */
+  loginDomain: string;
+  units: OrgUnit[];
+  /** People with a login but no seat. */
+  unplaced: {
+    id: number;
+    name: string;
+    email: string | null;
+    role: Role;
+    roleLabel: string;
+    title: string | null;
+  }[];
+  channels: { id: number; code: string; name: string; division: string | null; active: boolean }[];
+  /** Every area, and the seat that holds it. */
+  areas: {
+    id: number;
+    name: string;
+    channelId: number;
+    cities: string[];
+    seatId: number | null;
+    /** Customers in it. */
+    customers: number;
+  }[];
+  modules: { value: Role; label: string }[];
+  can: { change: boolean };
+};
+
+/** Add a new person: their login and the seat they sit in (a new one, or a vacant one). */
+export type OrgPersonInput = {
+  name: string;
+  /** Their own email, to reach them (optional): they sign in with the seat's login ID. */
+  email?: string | null;
+  phone?: string | null;
+  /** Empty: one is made and shown once. */
+  password?: string | null;
+  /** Into this vacant seat; else a new seat with the fields below. */
+  seatId?: number | null;
+  unitId?: number | null;
+  title?: string | null;
+  module?: Role | null;
+  /** The new seat's kind, when it is a MedRep's: office or field. */
+  works?: SeatWorks | null;
+  lead?: boolean;
+  reportsToSeatId?: number | null;
+  areaId?: number | null;
+  newArea?: { name: string; cities: string[] } | null;
+  startsOn?: string | null;
+  /** The company's employee ID ("2MG-0042"), when HR has it. */
+  employeeCode?: string | null;
+};
+
+/** One Division and Sub-division an account orders in, from a seat it holds on the company's tree
+ *  (27 Nov: "each account has its assigned Division and Sub-division, from the tree in the Admin"). */
+export type OrderAssignment = {
+  division: string;
+  subDivision: string;
+  /** The seat's area ("HOS | Pasay"), job title and team, to tell two apart. */
+  area: string | null;
+  seat: string | null;
+  team: string | null;
+};
+
+/** Office: works by phone, Messenger and email. Field: visits doctors and hospitals. */
+export type SeatWorks = "office" | "field";
+
+export type OrgSeatInput = {
+  unitId: number;
+  title: string;
+  module: Role;
+  /** A MedRep seat's kind; left out, it follows how its channel works. */
+  works?: SeatWorks | null;
+  lead?: boolean;
+  reportsToSeatId?: number | null;
+  areaId?: number | null;
+  newArea?: { name: string; cities: string[] } | null;
+};
+
+export type OrgUnitInput = {
+  name: string;
+  kind: Exclude<OrgUnitKind, "company">;
+  parentId: number;
+  channelId?: number | null;
+};
+
+/** What adding a person or resetting a password answers: the password, shown once. */
+export type OrgLogin = {
+  personId: number;
+  seatId: number | null;
+  /** What they type to sign in: the seat's login ID ("hos3@2mginc.com"). */
+  login: string | null;
+  email: string | null;
+  password: string | null;
+};
+
+/** One person's seats now and before, for their page. */
+export type OrgPersonHistory = {
+  person: {
+    id: number;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    active: boolean;
+    role: Role;
+    title: string | null;
+  };
+  holdings: {
+    id: number;
+    seatId: number;
+    seat: string;
+    unit: string;
+    kind: "holder" | "acting";
+    startsOn: string;
+    endsOn: string | null;
+    reason: string | null;
+    by: string | null;
+    endReason: string | null;
+    endedBy: string | null;
+  }[];
+};

@@ -14,7 +14,7 @@ import { migrate } from "../db/migrate";
 import { seedDemoInventory } from "../inventory/seed";
 import { useGraph } from "../online/graph";
 import { seedDemo } from "../seed";
-import { asCompany, loginDomain, ownCompanyCode } from "./context";
+import { asCompany, hasFeature, loginDomain, ownCompanyCode } from "./context";
 import { ownDetailsIfSeeded } from "./start";
 import { companyInfo, letterheadOf } from "../settings/service";
 import { invoiceFromLabel } from "../orders/rules";
@@ -371,6 +371,28 @@ describe("the control panel", () => {
 
     const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
     expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["added", "admin_password", "paused", "resumed", "panel_login_made"]));
+  });
+
+  it("switches PAP on and off per company: ours has it, a new one starts without (11 Dec)", async () => {
+    expect(list.home().ref.features).toEqual(["pap"]);
+    expect(gm.ref.features ?? []).toEqual([]);
+    const papOf = (orgId: string) => asCompany((list.byOrgId(orgId) as Running).ref, () => hasFeature("pap"));
+    expect(papOf(list.home().ref.orgId)).toBe(true);
+    expect(papOf(gm.ref.orgId)).toBe(false);
+    // The first company's people are told it has PAP, with their /api/me.
+    const helen = jar("", await login("helen@2mg.test", PASSWORD));
+    expect(((await (await send("/api/me", { cookie: helen })).json()) as { me: { features: string[] } }).me.features).toEqual(["pap"]);
+
+    const on = await send(`/api/control/companies/${gm.ref.orgId}/features`, { cookie: panelCookie, body: { key: "pap", on: true } });
+    expect(on.status, await on.clone().text()).toBe(200);
+    expect(papOf(gm.ref.orgId)).toBe(true);
+    expect((await send(`/api/control/companies/${gm.ref.orgId}/features`, { cookie: panelCookie, body: { key: "pap", on: false } })).status).toBe(200);
+    expect(papOf(gm.ref.orgId)).toBe(false);
+    expect(await codeOf(await send(`/api/control/companies/${gm.ref.orgId}/features`, { cookie: panelCookie, body: { key: "nope", on: true } }))).toBe("invalid");
+    const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as { companies: { code: string; features: string[] }[] };
+    expect(listed.companies.find((one) => one.code === "2MG")?.features).toEqual(["pap"]);
+    const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
+    expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["feature_on", "feature_off"]));
   });
 
   it("changes a company's login ID: the first company's becomes info@, and signs in with it", async () => {

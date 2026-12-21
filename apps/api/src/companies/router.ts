@@ -30,7 +30,8 @@ const SIGN_IN = new Set(["/api/auth/login", "/api/auth/login/code", "/api/auth/d
 /** Asked by the email it sends: signing in, and asking to join. */
 const BY_EMAIL = new Set(["/api/auth/login", "/api/auth/sign-up"]);
 /** Opened from a link, without signing in: the link names its company. */
-const LINKED = (path: string) => path.startsWith("/api/public/") || path.startsWith("/api/auth/welcome");
+const LINKED = (path: string) =>
+  path.startsWith("/api/public/") || path.startsWith("/api/auth/welcome") || path.startsWith("/api/mktg-link/");
 const ORG_ID = /^[1-9][0-9]{5}$/;
 /** Meta's calls are small; anything bigger isn't read here (the first company's app answers it). */
 const WEBHOOK_MAX = 1024 * 1024;

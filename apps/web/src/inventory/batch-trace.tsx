@@ -135,7 +135,7 @@ export function BatchTracePage() {
                         <div className="text-xs text-slate-500 capitalize">{one.kind}</div>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">{one.phone ?? "—"}</td>
-                      <td className="px-3 py-2">{[one.address, one.city].filter(Boolean).join(", ") || "—"}</td>
+                      <td className="px-3 py-2">{placeLine(one.address, one.city)}</td>
                       <td className="px-3 py-2">{one.orders}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{one.pieces.toLocaleString("en-PH")}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{one.returned ? one.returned.toLocaleString("en-PH") : ""}</td>
@@ -188,4 +188,12 @@ export function BatchTracePage() {
       )}
     </div>
   );
+}
+
+/** The address, and the city after it only when the address doesn't say it already (14 Dec: "…City
+ *  of Cebu, Cebu, City of Cebu, Cebu"). */
+function placeLine(address: string | null, city: string | null): string {
+  if (!address) return city || "—";
+  if (!city || address.toLowerCase().includes(city.toLowerCase())) return address;
+  return `${address}, ${city}`;
 }

@@ -280,6 +280,7 @@ export async function bookDoc(db: Database, me: Me, kind: BookKind, id: number):
 // ------------------------------------------------------------------ vendors
 
 const vendorSelect = sql`select s.id::int as id, s.name, s.company_name as company, s.email, coalesce(s.phone, s.mobile) as phone, s.active,
+    s.opening_payables::bigint::float8 as "fromBefore",
     (s.opening_payables + coalesce((select sum(round(d.balance * d.fx_rate)) from book_doc d where d.supplier_id = s.id and d.kind = 'bill' and d.status not in ('void', 'draft', 'pending_approval')), 0))::bigint::float8 as payables,
     (s.opening_credits + coalesce((select sum(round(d.balance * d.fx_rate)) from book_doc d where d.supplier_id = s.id and d.kind in ('vendor_credit', 'vendor_payment') and d.status not in ('void', 'draft', 'pending_approval')), 0))::bigint::float8 as credits
   from supplier s`;

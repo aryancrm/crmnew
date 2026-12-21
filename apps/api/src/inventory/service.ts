@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
+import { runningBundles } from "./bundles";
 import { offersOf, runningOffers } from "./offers";
 import type {
   BuyerType,
@@ -25,19 +26,23 @@ import type {
 import {
   addDays,
   BUYER_TYPES,
+  PRICE_LISTS,
   batchState,
   buyerLabel,
   EXPIRING_DAYS,
   inventoryCan,
   levelSql,
+  OWN_SHELF,
   stockStatus,
   todayManila,
 } from "./rules";
 
 /** An order (alias `o`) whose pieces are sold but still on the shelf: placed, not packed yet
  *  (held ones too, unless held from a later step). */
-export const PROMISED_ORDER = sql`(o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')
-  or (o.status in ('on_hold', 'exception') and coalesce(o.held_from, 'pending_approval') in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')))`;
+// A pharmacy's report of what it sold (consignment) ships from the pharmacy's own stock: it holds
+// nothing on our shelves.
+export const PROMISED_ORDER = sql`(o.consignment_warehouse_id is null and (o.status in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch')
+  or (o.status in ('on_hold', 'exception') and coalesce(o.held_from, 'pending_approval') in ('pending_approval', 'finance_check', 'ready_for_invoice', 'ready_for_dispatch'))))`;
 export type Runner = Pick<Database, "execute">;
 
 export const iso = (column: string): SQL =>
@@ -51,7 +56,8 @@ export const clean = (value: string | null | undefined) => {
 export async function warehouses(db: Runner): Promise<Warehouse[]> {
   return rows<Warehouse>(
     db,
-    sql`select id::int as id, code, name from warehouse where active order by is_default desc, name`,
+    sql`select id::int as id, code, name, kind, customer_id::int as "customerId" from warehouse where active
+        order by (kind = 'own') desc, is_default desc, name`,
   );
 }
 
@@ -69,7 +75,7 @@ function newsQuery(where: SQL): SQL {
       -- 23 Nov: 6,000 received and the news still read "only 35 boxes left"). Nothing is erased.
       and not (n.kind in ('out', 'low') and (
         select coalesce(sum(s.qty), 0) from stock s join batch b on b.id = s.batch_id
-        where b.medicine_id = n.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date
+        where b.medicine_id = n.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}
       ) > case n.kind when 'out' then 0 else ${levelSql} end)
     order by n.created_at desc
     limit 30`;
@@ -86,6 +92,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     rows<{
       id: number;
       code: string;
+      sku: string | null;
       name: string;
       strength: string | null;
       pack: string | null;
@@ -95,7 +102,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       reorder: number;
     }>(
       db,
-      sql`select m.id::int as id, m.code, m.name, m.strength, m.pack, m.unit, m.pack_size::int as "packSize", m.rx, ${levelSql} as reorder
+      sql`select m.id::int as id, m.code, m.sku, m.name, m.strength, m.pack, m.unit, m.pack_size::int as "packSize", m.rx, ${levelSql} as reorder
           from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{
@@ -154,6 +161,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
   );
   const promisedBy = new Map(promisedRows.map((row) => [row.medicine, row]));
 
+  const kindOf = new Map(places.map((place) => [place.id, place.kind]));
   const list: MedicineRow[] = medicines.map((medicine) => {
     const lines = byMedicine.get(medicine.id) ?? [];
     const perWarehouse: Record<number, number> = {};
@@ -161,9 +169,13 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     let total = 0;
     let expired = 0;
     let nearest: string | null = null;
+    let consigned = 0;
     for (const line of lines) {
       perWarehouse[line.warehouse] = line.sellable;
-      total += line.sellable;
+      // Physically available is our own shelves'; a pharmacy's pieces are shown apart.
+      const kind = kindOf.get(line.warehouse) ?? "own";
+      if (kind === "own") total += line.sellable;
+      else if (kind === "consignment") consigned += line.sellable;
       expired += line.expired;
       if (line.expired) expiredAt[line.warehouse] = line.expired;
       if (line.nearest && (!nearest || line.nearest < nearest)) nearest = line.nearest;
@@ -171,6 +183,7 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
     return {
       id: medicine.id,
       code: medicine.code,
+      sku: medicine.sku,
       name: medicine.name,
       strength: medicine.strength,
       pack: medicine.pack,
@@ -183,12 +196,13 @@ export async function listInventory(db: Database, me: Me): Promise<InventoryList
       promised: promisedBy.get(medicine.id)?.qty ?? 0,
       promisedOrders: promisedBy.get(medicine.id)?.orders ?? 0,
       free: Math.max(0, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
+      consigned,
       expired,
       expiredAt,
       coming: comingBy.get(medicine.id) ?? null,
       nearestExpiry: nearest,
       expiringSoon: nearest !== null && nearest <= soon,
-      status: stockStatus(total, medicine.reorder),
+      status: stockStatus(total, medicine.reorder, total - (promisedBy.get(medicine.id)?.qty ?? 0)),
     };
   });
 
@@ -222,7 +236,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
     >(
       db,
       sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
-            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", ${levelSql} as reorder
+            m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", m.srp::int as srp, m.srp_pack::int as "srpPack", ${levelSql} as reorder
           from medicine m where m.active order by lower(m.name), lower(coalesce(m.strength, ''))`,
     ),
     rows<{ medicine: number; buyer: BuyerType; amount: number; pack: number | null }>(
@@ -239,7 +253,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
     rows<{ medicine: number; sellable: number; costed: number; costSum: number }>(
       db,
       sql`select b.medicine_id::int as medicine,
-            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date), 0)::int as sellable,
+            coalesce(sum(s.qty) filter (where b.expires_on >= ${today}::date and ${OWN_SHELF}), 0)::int as sellable,
             coalesce(sum(s.qty) filter (where b.unit_cost is not null), 0)::int as costed,
             coalesce(sum(s.qty::bigint * b.unit_cost) filter (where b.unit_cost is not null), 0)::float8 as "costSum"
           from stock s join batch b on b.id = s.batch_id
@@ -282,7 +296,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
       total,
       promised: held,
       free: Math.max(0, total - held),
-      status: stockStatus(total, reorder),
+      status: stockStatus(total, reorder, total - held),
       cost:
         can.cost && onShelf && onShelf.costed > 0
           ? Math.round(onShelf.costSum / onShelf.costed)
@@ -292,7 +306,7 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
   const categories = [
     ...new Set(list.map((row) => row.category).filter((value): value is string => Boolean(value))),
   ].sort();
-  return { can, today, buyerTypes: BUYER_TYPES, categories, rows: list };
+  return { can, today, buyerTypes: BUYER_TYPES, categories, rows: list, bundles: await runningBundles(db, today) };
 }
 
 // ---------------------------------------------------------------- one medicine
@@ -305,7 +319,8 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
       db,
       sql`select m.id::int as id, m.code, m.sku, m.name, m.generic, m.strength, m.form, m.pack, m.unit, m.pack_size::int as "packSize",
             m.category, m.manufacturer, m.brand, m.rx, m.vat, m.cold_chain as "coldChain", m.cold_box as "coldBox", m.no_samples as "noSamples", m.reorder_level::int as reorder,
-            ${levelSql} as "levelNow", m.active
+            ${levelSql} as "levelNow", m.active,
+            to_char(m.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "addedOn", (select name from person where id = m.created_by) as "addedBy"
           from medicine m where m.id = ${id}`,
     ),
     rows<{
@@ -315,11 +330,17 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
       warehouseId: number;
       qty: number;
       unitCost: number | null;
+      receivedOn: string | null;
+      receivedBy: string | null;
     }>(
       db,
       sql`select b.id::int as "batchId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
-            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::int as "unitCost"
+            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::int as "unitCost",
+            r.on as "receivedOn", r.by as "receivedBy"
           from batch b join stock s on s.batch_id = b.id
+            left join lateral (select to_char(sm.at at time zone 'Asia/Manila', 'YYYY-MM-DD') as on, p.name as by
+              from stock_move sm left join person p on p.id = sm.by_person
+              where sm.batch_id = b.id and sm.kind = 'receive' order by sm.at, sm.id limit 1) r on true
           where b.medicine_id = ${id} and s.qty > 0
           order by b.expires_on, b.batch_no, s.warehouse_id`,
     ),
@@ -394,10 +415,21 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
   let costSum = 0;
   let min = Number.POSITIVE_INFINITY;
   let max = 0;
+  const kindAt = new Map(places.map((place) => [place.id, place]));
+  const atPharmacies = new Map<number, { warehouseId: number; name: string; customerId: number | null; qty: number }>();
+  let consigned = 0;
   const lines = batches.map((batch) => {
     const state = batchState(batch.expiresOn, today);
+    const place = kindAt.get(batch.warehouseId);
     if (state === "expired") expired += batch.qty;
-    else total += batch.qty;
+    // Physically available is our own shelves'; a pharmacy's pieces are shown apart, by pharmacy.
+    else if (!place || place.kind === "own") total += batch.qty;
+    else if (place.kind === "consignment") {
+      consigned += batch.qty;
+      const one = atPharmacies.get(place.id) ?? { warehouseId: place.id, name: place.name, customerId: place.customerId ?? null, qty: 0 };
+      one.qty += batch.qty;
+      atPharmacies.set(place.id, one);
+    }
     if (batch.unitCost !== null) {
       costed += batch.qty;
       costSum += batch.qty * batch.unitCost;
@@ -425,14 +457,17 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     can,
     today,
     warehouses: places,
-    buyerTypes: BUYER_TYPES,
+    // The medicine's own page shows and sets every price list, the Website one with them.
+    buyerTypes: PRICE_LISTS,
     medicine: { ...facts, reorderLevel: reorder },
     levelNow,
-    status: stockStatus(total, levelNow),
+    status: stockStatus(total, levelNow, total - held.qty),
     total,
     promised: held.qty,
     promisedOrders: held.orders,
     promisedTo: seesOrders ? holding : [],
+    consigned,
+    atPharmacies: [...atPharmacies.values()].sort((a, b) => b.qty - a.qty),
     // On quotations customers still hold or have accepted, no sales order yet (docs/PLAN.md 38):
     // not held, but what may be asked of the shelf soon.
     quoted: await quotedOf(db, id, seesOrders),
@@ -533,6 +568,8 @@ export async function saveMedicine(
   db: Database,
   id: number | null,
   input: MedicineInput,
+  /** Who adds it (kept on a new one); none for seed data. */
+  by: number | null = null,
 ): Promise<number> {
   const name = input.name.trim();
   const strength = clean(input.strength);
@@ -565,10 +602,10 @@ export async function saveMedicine(
     if (id === null) {
       const [made] = await rows<{ id: number }>(
         tx,
-        sql`insert into medicine (name, sku, generic, strength, form, pack, unit, pack_size, category, manufacturer, brand, rx, vat, reorder_level, cold_chain, cold_box)
+        sql`insert into medicine (name, sku, generic, strength, form, pack, unit, pack_size, category, manufacturer, brand, rx, vat, reorder_level, cold_chain, cold_box, created_by)
             values (${name}, ${sku}, ${clean(input.generic)}, ${strength}, ${clean(input.form)}, ${clean(input.pack)},
                     ${clean(input.unit)}, ${input.packSize ?? 1}, ${clean(input.category)}, ${clean(input.manufacturer)}, ${clean(input.brand)},
-                    ${input.rx}, ${input.vat}, ${input.reorderLevel}, ${input.coldChain ?? false}, ${input.coldBox ?? false})
+                    ${input.rx}, ${input.vat}, ${input.reorderLevel}, ${input.coldChain ?? false}, ${input.coldBox ?? false}, ${by})
             returning id::int as id`,
       );
       const madeId = made?.id as number;
@@ -636,7 +673,7 @@ export async function setPrices(
             values (${medicineId}, ${what}, ${old}, ${next}, ${me.id})`,
       );
 
-    for (const { key } of BUYER_TYPES) {
+    for (const { key } of PRICE_LISTS) {
       const old = now.get(key);
       const oldPiece = old?.amount ?? null;
       const oldPack = old?.pack ?? null;
@@ -855,6 +892,8 @@ export async function moveStock(
     toWarehouseId: number;
     qty: number;
     note?: string | null;
+    /** One transfer of several lines shares one reference (14 Dec). */
+    ref?: string;
   },
 ): Promise<void> {
   if (input.fromWarehouseId === input.toWarehouseId)
@@ -863,7 +902,7 @@ export async function moveStock(
     const batch = await batchOf(tx, input.batchId);
     await activeWarehouse(tx, input.fromWarehouseId, "fromWarehouseId");
     await activeWarehouse(tx, input.toWarehouseId, "toWarehouseId");
-    const ref = `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const ref = input.ref ?? `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
     const shared = {
       medicineId: batch.medicineId,
       batchId: batch.id,
@@ -919,6 +958,55 @@ export async function countStock(
     });
     return { difference };
   });
+}
+
+/** Several lines saved as one, as Zoho files an adjustment or a transfer (14 Dec: one medicine at
+ *  a time, picked from a list of 248): every line or none. A refused line says which one it is. */
+async function eachLine<T>(lines: T[], work: (line: T) => Promise<unknown>): Promise<void> {
+  for (const [at, line] of lines.entries()) {
+    try {
+      await work(line);
+    } catch (error) {
+      if (error instanceof Refusal && lines.length > 1)
+        throw new Refusal(error.status, error.code, `Line ${at + 1}: ${error.message}`, `lines.${at}.${error.field ?? "qty"}`);
+      throw error;
+    }
+  }
+}
+
+/** A transfer of several medicines from one warehouse to another, under one reference. */
+export async function moveMany(
+  db: Database,
+  me: Me,
+  input: { fromWarehouseId: number; toWarehouseId: number; note?: string | null; lines: { batchId: number; qty: number }[] },
+): Promise<{ ref: string }> {
+  const ref = `MOVE-${randomUUID().slice(0, 8).toUpperCase()}`;
+  await db.transaction(async (tx) => {
+    const inner = tx as unknown as Database;
+    await eachLine(input.lines, (line) =>
+      moveStock(inner, me, { ...line, fromWarehouseId: input.fromWarehouseId, toWarehouseId: input.toWarehouseId, note: input.note, ref }),
+    );
+  });
+  return { ref };
+}
+
+/** An adjustment of several batches counted in one warehouse; one reason for the differences. */
+export async function countMany(
+  db: Database,
+  me: Me,
+  input: { warehouseId: number; reason?: string | null; lines: { batchId: number; counted: number }[] },
+): Promise<{ changed: number; added: boolean }> {
+  let changed = 0;
+  let added = false;
+  await db.transaction(async (tx) => {
+    const inner = tx as unknown as Database;
+    await eachLine(input.lines, async (line) => {
+      const { difference } = await countStock(inner, me, { ...line, warehouseId: input.warehouseId, reason: input.reason });
+      if (difference !== 0) changed += 1;
+      if (difference > 0) added = true;
+    });
+  });
+  return { changed, added };
 }
 
 // ---------------------------------------------------------------- stock news

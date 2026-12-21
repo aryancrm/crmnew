@@ -10,7 +10,7 @@ import { Check, Copy, KeyRound, UserMinus } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
 import { Notice } from "../notice";
-import { Button, Dialog, Problem, useAction } from "../ui";
+import { Button, Dialog, Problem, useAction, Label } from "../ui";
 
 export const FIELD =
   "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500";
@@ -128,17 +128,6 @@ export function defaultBoss(tree: OrgTree, unitId: number, lead: boolean): OrgSe
     if (seat) return seat;
   }
   return null;
-}
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className={LABEL}>{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -505,7 +494,7 @@ export function AddPersonDialog({
     <Dialog
       title={
         seat
-          ? `Put a person in: ${seatWords(seat)}`
+          ? `Assign a person: ${seatWords(seat)}`
           : `Add to ${unit.name}`
       }
       sub={
@@ -839,8 +828,8 @@ export function LeaveDialog({
   }
   return (
     <Dialog
-      title={`${holder.name} leaves`}
-      sub="Their login stops now. Nothing they worked on is lost."
+      title={`Mark ${holder.name} as left`}
+      sub="Their login stops working now. Their records and work are kept."
       onClose={onClose}
       busy={action.busy}
     >
@@ -849,18 +838,18 @@ export function LeaveDialog({
           icon={UserMinus}
           title={seats.map((one) => (
             <span key={one.id} className="block">
-              {seatWords(one)} <span className="font-normal">stays, empty{one.boss ? `; its work waits with ${one.boss}` : ""}.</span>
+              {seatWords(one)} <span className="font-normal">becomes vacant{one.boss ? `; ${one.boss} handles its work for now` : ""}.</span>
             </span>
           ))}
         >
           {(customers > 0 || orders > 0) && (
             <>
-              {customers} {customers === 1 ? "customer" : "customers"} and {orders} open {orders === 1 ? "order" : "orders"} stay with the seat for whoever sits there next.
+              {customers} {customers === 1 ? "customer" : "customers"} and {orders} open {orders === 1 ? "order" : "orders"} stay with the seat for the next person assigned to it.
             </>
           )}
         </Notice>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label text="Why">
+          <Label text="Reason">
             <select
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -872,7 +861,7 @@ export function LeaveDialog({
             </select>
           </Label>
           {reason === "Other" && (
-            <Label text="In a few words">
+            <Label text="Please specify">
               <input
                 value={other}
                 onChange={(event) => setOther(event.target.value)}
@@ -887,7 +876,7 @@ export function LeaveDialog({
             Cancel
           </Button>
           <Button type="submit" variant="danger" disabled={action.busy}>
-            {action.busy ? "Saving…" : `${holder.name} has left`}
+            {action.busy ? "Saving…" : "Mark as left"}
           </Button>
         </div>
       </form>

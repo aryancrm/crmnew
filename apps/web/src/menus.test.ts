@@ -4,7 +4,7 @@
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, appsFor, folderOpen, type MenuItem, type Space, spaceFor, workspaceApps } from "./menus";
+import { allItems, appsFor, folderOpen, type MenuItem, portalSpace, sellerSectionOf, type Space, spaceFor, wholeSellerMenu, workspaceApps } from "./menus";
 
 type Seat = { channel: string | null; title: string; business?: string | null };
 
@@ -64,7 +64,13 @@ const plain = (space: Space) => ({
 describe("each MedRep's menu", () => {
   for (const [kind, seat] of Object.entries(MEDREPS))
     it(`${kind} sees the same menu`, () => {
+      // Sales Hub (PLAN 47): the selling, and PAP for PAP's people.
       expect(plain(spaceFor(medrep(seat), "/"))).toMatchSnapshot();
+    });
+  for (const [kind, seat] of Object.entries(MEDREPS))
+    it(`${kind} sees the same CRM menu`, () => {
+      // The CRM (PLAN 49): Today, the customers and the work around them, the deals and the clean-up.
+      expect(plain(spaceFor({ ...medrep(seat), workspace: "crm" } as Me, "/home"))).toMatchSnapshot();
     });
 });
 
@@ -95,14 +101,15 @@ describe("Aljean's Bidding menu (the bidding team, 3 Dec 2026)", () => {
     expect(pages(spaceFor(hazel, "/bidding"))).not.toContain("/tenders/finder");
   });
 
-  it("her portal lists Bidding alone, opening on Bid Match; an Associate's lists MedReps and Bidding", () => {
+  it("her portal lists Bidding alone, opening on Bid Match; an Associate's lists her seller apps and Bidding", () => {
     const own = { ...aljean, workspace: "sales", apps: ["bidding"] } as Me;
     expect(workspaceApps(own).map((one) => [one.label, one.to])).toEqual([["Bidding", "/open/bidding?to=%2Ftenders%2Ffinder"]]);
     expect(workspaceApps({ ...aljean, apps: ["bidding"] } as Me).map((one) => one.to)).toEqual(["/tenders/finder"]);
     const hazel = { ...medrep(MEDREPS["Any other MedRep"] as Seat), title: "Government Bidding Associate", workspace: "bidding", apps: ["bidding"] } as Me;
-    // Signed in at Bidding: MedReps moves her sign-in back to MedReps, Bidding stays on its Home.
+    // Signed in at Bidding: Sales Hub and the CRM move her sign-in there, Bidding stays on its Home.
     expect(workspaceApps(hazel).map((one) => [one.label, one.to])).toEqual([
-      ["MedReps", "/open/sales"],
+      ["Sales Hub", "/open/saleshub"],
+      ["CRM", "/open/crm"],
       ["Bidding", "/bidding"],
     ]);
   });
@@ -136,7 +143,7 @@ describe("office or field (docs/PLAN.md 29)", () => {
   });
 
   it("a field seat in a channel that sells by phone gets the visits folder", () => {
-    const space = as(MEDREPS["B2B NBD"] as Seat, "field");
+    const space = wholeSellerMenu({ ...medrep(MEDREPS["B2B NBD"] as Seat), works: "field" } as Me);
     expect(pages(space)).toEqual(expect.arrayContaining(["/visits", "/field/plan", "/visits/expenses"]));
     const labels = space.groups[0]?.items.map((one) => one.label) ?? [];
     expect(labels.indexOf("Visits")).toBe(labels.indexOf("My numbers") - 1);
@@ -144,7 +151,8 @@ describe("office or field (docs/PLAN.md 29)", () => {
 });
 
 describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
-  const space = spaceFor(medrep(MEDREPS["Rx CHC"] as Seat), "/");
+  // His whole menu, before Sales Hub and CRM share it out (PLAN 47).
+  const space = wholeSellerMenu(medrep(MEDREPS["Rx CHC"] as Seat));
   const items = space.groups[0]?.items ?? [];
 
   it("has his doctors and all his customers in Doctors, and no My prescriptions link", () => {
@@ -169,8 +177,10 @@ describe("the Rx CHC's menu (Aryan, 29 Nov)", () => {
   });
 
   it("names the field's reports visit reports on the heads' and the CEO's menus too", () => {
-    const as = (role: "team_lead" | "manager" | "ceo") =>
-      spaceFor({ ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me, "/");
+    const as = (role: "team_lead" | "manager" | "ceo") => {
+      const me = { ...medrep({ channel: "RX", title: role, business: "RX" }), role, roleLabel: role } as unknown as Me;
+      return role === "ceo" ? spaceFor(me, "/") : wholeSellerMenu(me);
+    };
     for (const role of ["team_lead", "manager", "ceo"] as const) {
       const links = allItems(as(role).groups.flatMap((group) => group.items));
       // The Country Mentor's field folder is three pages (PLAN 270): his reports open from Team today.
@@ -255,7 +265,7 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
   const mentor = head("manager", { channel: "RX", title: "PH Country Mentor", business: "RX" });
 
   it("has his team's patients' refills beside his customers, with no count of another list", () => {
-    const lookUp = spaceFor(mentor, "/").groups.find((group) => group.title === "Look up");
+    const lookUp = wholeSellerMenu(mentor).groups.find((group) => group.title === "Look up");
     // Named as the page and his Home's card name them (29 Nov, the full check).
     // The Directory's Doctors first (30 Nov), then his customers and the refills.
     expect(lookUp?.items.slice(0, 4).map((one) => [one.label, one.to])).toEqual([
@@ -266,15 +276,15 @@ describe("the Country Mentor's menu (28 Nov, the flow)", () => {
     ]);
     // The menu's refills count is the doctors' and businesses' list: not beside the patients' link.
     // The Territory Map right after Home (30 Nov), not under Look up.
-    expect(spaceFor(mentor, "/").groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
+    expect(wholeSellerMenu(mentor).groups[0]?.items[1]).toMatchObject({ label: "Territory Map", to: "/places" });
     expect(lookUp?.items[3]?.badge).toBeUndefined();
     // That list right after it, with its count, named as its page (29 Nov, the re-check: it had no link).
     expect(lookUp?.items[4]).toMatchObject({ label: "Doctors to call", to: "/to-call", badge: "refills" });
   });
 
   it("leaves the phone's tabs and every other lead's call list where they were", () => {
-    expect(spaceFor(mentor, "/").tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
-    const coach = spaceFor(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }), "/");
+    expect(wholeSellerMenu(mentor).tabs?.slice(0, 4).map((one) => one.label)).toEqual(["Home", "Headquarters", "Whole business", "Sales vs target"]);
+    const coach = wholeSellerMenu(head("team_lead", { channel: "TS", title: "Sales Coach", business: "RX" }));
     expect(coach.groups[0]?.items.some((one) => one.to === "/to-call" && one.label === "Refills due")).toBe(true);
     // And the coach over the Online desk has her teams' patients' refills beside her customers, as he
     // has (29 Nov, the full check: only typing the address opened them).
@@ -387,7 +397,7 @@ describe("Quotations in the menus (docs/PLAN.md 38)", () => {
 
   it("leaves the phone's bottom tabs as they were", () => {
     const tabs = (me: Me) => {
-      const space = spaceFor(me, "/");
+      const space = wholeSellerMenu(me);
       return (space.tabs ?? space.groups.flatMap((group) => group.items)).slice(0, space.cta ? 4 : 5).map((one) => one.short ?? one.label);
     };
     expect(tabs(medrep(MEDREPS["B2B NBD"] as Seat))).toEqual(["Home", "Prospects", "Orders", "Numbers"]);
@@ -452,5 +462,115 @@ describe("the CEO's menu: Reports in one place, nothing an app holds lost", () =
         if (page.to) expect(reached.has(page.to), `${app.key}: ${page.label} (${page.to})`).toBe(true);
       }
     }
+  });
+});
+
+describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
+  const pagesOf = (space: Space) => allItems(space.groups.flatMap((group) => group.items)).map((one) => one.to);
+  const lead = (seat: Seat, role: "team_lead" | "manager"): Me => ({ ...medrep(seat), role, roleLabel: role }) as unknown as Me;
+  const sellers: Me[] = [
+    ...Object.values(MEDREPS).map(medrep),
+    lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager"),
+    lead({ channel: "TS", title: "Sales Coach", business: "RX" }, "team_lead"),
+    lead({ channel: "HOSP", title: "Team Lead" }, "team_lead"),
+    lead({ channel: "B2B", title: "B2B Head" }, "manager"),
+  ];
+  const titled = (space: Space, title: string) => space.groups.find((group) => group.title === title);
+
+  it("loses no page: each one of a seller's menu is in Sales Hub, the CRM or the portal", () => {
+    for (const me of sellers) {
+      const shown = new Set([
+        ...pagesOf(spaceFor(me, "/")),
+        ...pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/")),
+        ...pagesOf(portalSpace(me)),
+      ]);
+      for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
+    }
+  });
+
+  it("gives Field its own app (PLAN 50): the field's pages leave Sales Hub and the CRM, no page lost", () => {
+    for (const plain of sellers) {
+      const me = { ...plain, field: true } as Me;
+      const field = spaceFor({ ...me, workspace: "field" } as Me, "/");
+      const shown = new Set([
+        ...pagesOf(spaceFor({ ...me, workspace: "saleshub" } as Me, "/")),
+        ...(me.role === "medrep" ? [] : pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/"))),
+        ...pagesOf(field),
+        ...pagesOf(portalSpace(me)),
+        // A field MedRep's Home is Today (15 Dec 2026), so My day (/field) is the Home itself.
+        ...(me.role === "medrep" ? ["/field"] : []),
+      ]);
+      for (const page of pagesOf(wholeSellerMenu(me))) expect(shown.has(page), `${me.title}: ${page}`).toBe(true);
+      expect(field.label, String(me.title)).toBe("Field");
+      expect(allItems(field.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: me.role === "medrep" ? "Today" : "Dashboard" });
+      if (me.role === "medrep") expect(pagesOf(field), String(me.title)).toContain("/field/numbers");
+      const hub = pagesOf(spaceFor({ ...me, workspace: "saleshub" } as Me, "/"));
+      expect(hub.some((to) => sellerSectionOf(me, to) === "field"), String(me.title)).toBe(false);
+      expect(spaceFor({ ...me, workspace: "field" } as Me, "/field/plan").label).toBe("Field");
+    }
+    const rep = { ...medrep(MEDREPS["Hospital CHC"] as Seat), field: true } as Me;
+    expect(workspaceApps(rep).map((one) => one.key).slice(0, 2)).toEqual(["field", "saleshub"]);
+    expect(workspaceApps(rep).some((one) => one.key === "crm")).toBe(false);
+    // Their plain sign-in opens Field.
+    expect(spaceFor(rep, "/").label).toBe("Field");
+    // A field MedRep's customers open in Field, and the CRM's Visit button is Field's.
+    expect(pagesOf(spaceFor({ ...rep, workspace: "field" } as Me, "/")).some((to) => sellerSectionOf(rep, to) === "customers")).toBe(true);
+    const mentor = { ...lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager"), field: true } as Me;
+    expect(workspaceApps(mentor).map((one) => one.key)).toEqual(expect.arrayContaining(["saleshub", "crm", "field"]));
+    // Without field people, nothing changes.
+    expect(workspaceApps(medrep(MEDREPS["Hospital CHC"] as Seat)).some((one) => one.key === "field")).toBe(false);
+  });
+
+  it("has no PAP page in a company without PAP (our control panel's switch, 11 Dec)", () => {
+    for (const me of sellers) {
+      const without = { ...me, features: [] } as Me;
+      expect(pagesOf(spaceFor(without, "/")).some((to) => to.startsWith("/pap")), String(me.title)).toBe(false);
+      expect(spaceFor(without, "/").cta?.to.startsWith("/pap") ?? false).toBe(false);
+    }
+    const pap = Object.values(MEDREPS).map(medrep).find((one) => one.channel?.code === "PAP");
+    if (pap) {
+      expect(pagesOf(spaceFor(pap, "/")).some((to) => to.startsWith("/pap"))).toBe(true);
+      expect(titled(spaceFor({ ...pap, features: [] } as Me, "/"), "PAP")).toBeUndefined();
+    }
+  });
+
+  it("shows the app of the page: an order in Sales Hub, a customer in the CRM, Home in the app opened (PLAN 49)", () => {
+    for (const me of sellers)
+      for (const workspace of [null, "saleshub", "crm", "pap"]) {
+        const at = (page: string) => spaceFor({ ...me, workspace } as Me, page).label;
+        expect(at("/orders"), String(me.title)).toBe("Sales Hub");
+        const theirCustomers = pagesOf(spaceFor({ ...me, workspace: "crm" } as Me, "/")).find((to) => to !== "/home" && !to.startsWith("/crm") && !to.startsWith("/messages"));
+        if (theirCustomers) expect(at(theirCustomers.split("?")[0] ?? ""), `${me.title}: ${theirCustomers}`).toBe("CRM");
+        expect(at("/home"), String(me.title)).toBe(workspace === "crm" ? "CRM" : "Sales Hub");
+      }
+  });
+
+  it("keeps the selling in Sales Hub and the customers, doctors and visits in the CRM (PLAN 49)", () => {
+    const chcMe = medrep(MEDREPS["Hospital CHC"] as Seat);
+    const chc = spaceFor(chcMe, "/");
+    const work = allItems(chc.groups[0]?.items ?? []).map((one) => one.to);
+    expect(work.slice(0, 2)).toEqual(["/home", "/orders"]);
+    expect(pagesOf(chc).some((to) => sellerSectionOf(chcMe, to) === "customers")).toBe(false);
+    expect(chc.cta?.to).toBe("/orders/new");
+    const crm = spaceFor({ ...chcMe, workspace: "crm" } as Me, "/");
+    expect(crm.label).toBe("CRM");
+    expect(pagesOf(crm)).toContain("/field/clients");
+    expect(pagesOf(crm)).toContain("/crm/deals");
+    expect(pagesOf(crm).some((to) => to.startsWith("/orders"))).toBe(false);
+    expect(allItems(crm.groups[0]?.items ?? [])[0]).toMatchObject({ to: "/home", label: "Dashboard" });
+  });
+
+  it("gives PAP's people a PAP section, and the others their patients with PAP among their work", () => {
+    const pap = spaceFor(medrep(MEDREPS["PAP MedRep"] as Seat), "/");
+    expect(pagesOf({ ...pap, groups: [titled(pap, "PAP") as never] }).some((to) => to.startsWith("/pap"))).toBe(true);
+    const rx = spaceFor(medrep(MEDREPS["Rx CHC"] as Seat), "/");
+    expect(titled(rx, "PAP")).toBeUndefined();
+    expect(pagesOf(rx).some((to) => to.startsWith("/pap"))).toBe(true);
+  });
+
+  it("names the team links My team, and leaves the team's leave to the portal", () => {
+    const mentor = lead({ channel: "RX", title: "PH Country Mentor", business: "RX" }, "manager");
+    expect(spaceFor(mentor, "/").groups.map((group) => group.title)).not.toContain("Team");
+    expect(pagesOf(spaceFor(mentor, "/")).some((to) => to.startsWith("/hr/leave") || to.startsWith("/hr/attendance"))).toBe(false);
   });
 });

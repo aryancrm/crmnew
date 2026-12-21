@@ -101,7 +101,7 @@ export async function companyFlow(db: Database, me: Me): Promise<CompanyFlow> {
       ? [{ label: "Seats here", count: of.length, to: base }, empty]
       : [
           { label: "Seats", count: of.length, to: base },
-          { label: "Someone sits there", count: of.filter((seat) => seat.holder).length, to: `${base}&only=filled` },
+          { label: "Filled", count: of.filter((seat) => seat.holder).length, to: `${base}&only=filled` },
           empty,
         ];
   };
@@ -141,7 +141,7 @@ export async function companyFlow(db: Database, me: Me): Promise<CompanyFlow> {
   nodes.seats = tree
     ? node(seats.filter((seat) => seat.holder).length, "seats someone sits in", [
         { label: "Every seat", count: seats.length, to: "/people?tab=seats" },
-        { label: "Someone sits there", count: seats.filter((seat) => seat.holder).length, to: "/people?tab=seats&only=filled" },
+        { label: "Filled", count: seats.filter((seat) => seat.holder).length, to: "/people?tab=seats&only=filled" },
         { label: "Empty", count: seats.filter((seat) => !seat.holder).length, to: "/people?tab=seats&only=empty", tone: "warn" },
       ])
     : hidden();
@@ -277,7 +277,7 @@ export async function companyFlow(db: Database, me: Me): Promise<CompanyFlow> {
         sub: `${sitting} of ${all.length} seats filled`,
         lines: [
           { label: "Seats", count: all.length, to: base },
-          { label: "Someone sits there", count: sitting, to: `${base}&only=filled` },
+          { label: "Filled", count: sitting, to: `${base}&only=filled` },
           { label: "Empty", count: all.length - sitting, to: `${base}&only=empty`, tone: "warn" },
           ...jobLine("manager", "Head seats"),
           ...jobLine("team_lead", "Team lead seats"),

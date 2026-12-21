@@ -55,7 +55,7 @@ beforeAll(async () => {
   await seedFixture(db);
   expect(await seedPapRep(db, PASSWORD)).toBe(true);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["paula", "pia", "jane", "sarla", "fiona", "marco", "ryan", "naresh"]) {
+  for (const name of ["paula", "pia", "jane", "sarla", "fiona", "marco", "ryan", "naresh", "irene"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -319,13 +319,13 @@ describe("PAP cases", () => {
   it("PCSO gets three quotations, filled from each medicine's other vendors' prices; a sister company's on its own letterhead", async () => {
     // Whoever sets prices types the two other vendors' price for one piece, once (Aryan, 26 Nov, as the old CRM).
     expect((await post("ryan", `/api/inventory/medicines/${medicine.id}/canvass`, { 2: { vendor: "X", amount: 1 } })).status).toBe(403);
-    const priced = await post("sarla", `/api/inventory/medicines/${medicine.id}/canvass`, {
+    const priced = await post("irene", `/api/inventory/medicines/${medicine.id}/canvass`, {
       2: { vendor: "Getmeds Philippines Inc.", amount: medicine.price + 1500 },
       3: { vendor: "Rose Pharmacy", amount: medicine.price + 2500 },
     });
     expect(priced.status, await priced.clone().text()).toBe(200);
     const page = await read<{ canvass: { slot: number; vendor: string; amount: number }[]; priceChanges: { what: string }[] }>(
-      "sarla",
+      "irene",
       `/api/inventory/medicines/${medicine.id}`,
     );
     expect(page.canvass.map((one) => one.vendor)).toEqual(["Getmeds Philippines Inc.", "Rose Pharmacy"]);
@@ -345,7 +345,7 @@ describe("PAP cases", () => {
     expect(pdf.getPageCount()).toBe(3);
 
     // A medicine without the other vendors' prices: they are typed by hand.
-    await post("sarla", `/api/inventory/medicines/${medicine.id}/canvass`, { 3: null });
+    await post("irene", `/api/inventory/medicines/${medicine.id}/canvass`, { 3: null });
     expect((await lead("paula", id)).canvassAuto).toBeNull();
     expect(
       (await post("paula", `/api/leads/${id}/canvass`, { lines: [{ vendor: "MedExpress", amount: 900000 }, { vendor: "Rose Pharmacy", amount: 950000 }] })).status,
@@ -453,6 +453,37 @@ describe("PAP cases", () => {
     // Not Finance's to hand over, and PAP starts its own case.
     expect((await post("fiona", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(403);
     expect((await post("paula", "/api/leads/hand-to-pap", { name: "X", agency: "pcso" })).status).toBe(400);
+  });
+
+  it("the whole form goes with the hand-over: the letter's number, date and amount, the cash added, pick up or deliver, and the medicines (12 Dec)", async () => {
+    const handed = await post("ryan", "/api/leads/hand-to-pap", {
+      name: "Rosa Lim",
+      phone: "0918 333 4444",
+      agency: "pcso",
+      glNumber: "PCSO-777",
+      glDate: todayManila(),
+      glAmount: 250000,
+      cashAdded: 50000,
+      fulfilment: "deliver",
+      address: "12 Mabini St",
+      items: [{ medicineId: medicine.id, qty: 2 }],
+      handoff: { receiver: "Rosa Lim", note: "Call before coming" },
+    });
+    expect(handed.status, await handed.clone().text()).toBe(200);
+    const id = ((await handed.json()) as { id: number }).id;
+    const seen = await lead("paula", id);
+    expect(seen.lead).toMatchObject({ cashAdded: 50000, fulfilment: "deliver" });
+    const [row] = await rows<{ no: string; on: string; amount: number; asked: string; handoff: { items: unknown[]; receiver: string } }>(
+      db,
+      sql`select gl_letter_no as no, gl_letter_on::text as on, gl_amount::int as amount, request as asked, handoff from lead where id = ${id}`,
+    );
+    expect(row).toMatchObject({ no: "PCSO-777", on: todayManila(), amount: 250000 });
+    expect(row?.handoff.items).toEqual([{ medicineId: medicine.id, qty: 2 }]);
+    expect(row?.handoff.receiver).toBe("Rosa Lim");
+    expect(row?.asked.length).toBeGreaterThan(0);
+    // Pick up or deliver is one of the two; the cash added is never below nothing.
+    expect((await post("ryan", "/api/leads/hand-to-pap", { name: "Y", agency: "pcso", fulfilment: "ship" })).status).toBe(400);
+    expect((await post("ryan", "/api/leads/hand-to-pap", { name: "Y", agency: "pcso", cashAdded: -1 })).status).toBe(400);
   });
 
   it("a guarantee-letter case that lands on the desk: the desk reads the letter's boxes and it goes to PAP by itself, nobody hands it over (6 Dec)", async () => {

@@ -73,8 +73,9 @@ export function useCustomerWork(me: Me | undefined, page: CustomerPage | undefin
     /** Directions to them, shown by their address (proximity), not among the buttons on top. */
     directionsHref: can.directions && where ? directions(where) : null,
     dialogs,
-    actions: actionsFor(seller, can),
-    steps: page ? nextSteps(page, field, can, manilaToday()) : [],
+    // A switched-off customer opens to read only: no buttons, no next steps (15 Dec).
+    actions: page?.customer.active === false ? [] : actionsFor(seller, can),
+    steps: page && page.customer.active !== false ? nextSteps(page, field, can, manilaToday()) : [],
   };
 }
 

@@ -13,7 +13,7 @@ import { medicineLabel } from "./names";
 type MedicineChoice = { id: number; name: string; strength: string | null };
 
 /** Saves, refreshes inventory everywhere, closes. */
-function useSave(onClose: () => void) {
+export function useSave(onClose: () => void) {
   const queries = useQueryClient();
   const action = useAction();
   const save = (work: () => Promise<unknown>) => async (event: FormEvent) => {
@@ -28,7 +28,7 @@ function useSave(onClose: () => void) {
   return { ...action, save };
 }
 
-function Form({
+export function Form({
   title,
   action,
   fields,
@@ -404,14 +404,17 @@ export function MedicineDialog({
   onClose,
   onSaved,
   tabs,
+  startName,
 }: {
   medicine?: MedicineDetail["medicine"];
   onClose: () => void;
-  onSaved?: (id: number) => void;
+  onSaved?: (id: number, name: string) => void;
   tabs?: ReactNode;
+  /** A new one from a purchase order's line: the name typed there. */
+  startName?: string;
 }) {
   const action = useSave(onClose);
-  const [name, setName] = useState(medicine?.name ?? "");
+  const [name, setName] = useState(medicine?.name ?? startName ?? "");
   const [generic, setGeneric] = useState(medicine?.generic ?? "");
   const [strength, setStrength] = useState(medicine?.strength ?? "");
   const [form, setForm] = useState(medicine?.form ?? "");
@@ -463,7 +466,7 @@ export function MedicineDialog({
             },
           },
         );
-        onSaved?.(saved.id);
+        onSaved?.(saved.id, name);
       })}
     >
       <Row>
@@ -695,7 +698,7 @@ export function PricesDialog({
 
   return (
     <Form
-      title="Edit medicine"
+      title={`Prices: ${medicineLabel(detail.medicine.name, detail.medicine.strength)}`}
       tabs={tabs}
       action={action}
       fields={fields}
@@ -787,7 +790,7 @@ export function PromoDialog({
 
   return (
     <Form
-      title={tabs ? "Edit medicine" : "Add a promo price"}
+      title={tabs ? "Add a promo or offer" : "Add a promo price"}
       tabs={tabs}
       action={action}
       fields={["name", "amount", "startsOn", "endsOn"]}
@@ -878,7 +881,7 @@ export function OfferDialog({
   const free = Math.max(0, Number(take) || 0);
   return (
     <Form
-      title={tabs ? "Edit medicine" : "Add an offer"}
+      title={tabs ? "Add a promo or offer" : "Add an offer"}
       tabs={tabs}
       action={action}
       fields={["buyerKind", "buy", "take", "price", "name", "startsOn", "endsOn"]}
@@ -915,6 +918,7 @@ export function OfferDialog({
               <option value="distributor">Distributors</option>
               <option value="patient">Patients</option>
               <option value="government">Government buyers</option>
+              <option value="website">Website orders (shown on the website)</option>
             </select>
           )}
         </Field>

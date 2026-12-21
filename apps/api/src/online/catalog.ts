@@ -11,7 +11,10 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
+import { todayManila, OWN_SHELF } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
+import { activeOffers } from "../orders/offers";
+import { promoPrice } from "../orders/promo-price";
 import type { Me } from "../types";
 import { CHANNEL_ROLES } from "./messenger";
 import { unseal } from "./secrets";
@@ -45,6 +48,9 @@ export type CatalogProduct = {
   packLabel: string | null;
   packUnits: number;
   active: boolean;
+  /** The Buy X Take Y running for website orders (Inventory → the medicine → Offers, "Website
+   *  orders"): the website shows it, and the CRM adds the free pieces to the order. */
+  offer: { name: string; buy: number; take: number; endsOn: string | null } | null;
 };
 
 const BATCH = 200;
@@ -52,9 +58,13 @@ const pesos = (centavos: number | null | undefined) => Math.round(Number(centavo
 const textOr = (value: string | null | undefined) => (value?.trim() ? value.trim() : null);
 
 /** Every medicine as the website receives it, with its id there. */
-export async function catalogProducts(db: Runner): Promise<{ medicineId: number; product: CatalogProduct }[]> {
-  // A medicine without the website's id yet (one new here) gets one.
-  await db.execute(sql`update medicine set web_id = gen_random_uuid() where web_id is null`);
+export async function catalogProducts(
+  db: Runner,
+  options: { readOnly?: boolean } = {},
+): Promise<{ medicineId: number; product: CatalogProduct }[]> {
+  // A medicine without the website's id yet (one new here) gets one; a screen only reading
+  // leaves it for the send (its id there is then "").
+  if (!options.readOnly) await db.execute(sql`update medicine set web_id = gen_random_uuid() where web_id is null`);
   const list = await rows<{
     medicineId: number;
     webId: string;
@@ -74,19 +84,70 @@ export async function catalogProducts(db: Runner): Promise<{ medicineId: number;
     active: boolean;
     patient: number | null;
     patientPack: number | null;
+    website: number | null;
+    websitePack: number | null;
     onHand: number;
   }>(
     db,
-    sql`select m.id::int as "medicineId", m.web_id::text as "webId", coalesce(m.sku, m.code) as code, m.name, m.strength,
+    sql`select m.id::int as "medicineId", coalesce(m.web_id::text, '') as "webId", coalesce(m.sku, m.code) as code, m.name, m.strength,
         m.generic, m.form, m.category, m.unit, m.rx, m.vat, m.srp::int as srp, m.srp_pack::int as "srpPack", m.pack,
         m.pack_size::int as "packSize", m.active, p.amount::int as patient, p.pack_amount::int as "patientPack",
+        w.amount::int as website, w.pack_amount::int as "websitePack",
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)::int as "onHand"
+          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}), 0)::int as "onHand"
       from medicine m left join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'patient'
+        left join medicine_price w on w.medicine_id = m.id and w.buyer_type = 'website'
       order by m.name, m.id`,
+  );
+  // The offers running for website orders: a price offer is the website's sale price, a Buy X
+  // Take Y is shown there by name (13 Dec).
+  const offers = await activeOffers(
+    db,
+    list.map((m) => m.medicineId),
+    "website",
+    todayManila(),
   );
   return list.map((m) => {
     const units = Math.max(1, m.packSize || 1);
+    const offer = offers.get(m.medicineId) ?? null;
+    const freeGoods = offer && offer.take > 0 ? { name: offer.name, buy: offer.buy, take: offer.take, endsOn: offer.endsOn } : null;
+    // A medicine on the Website price list (Aryan, 13 Dec: "give the website its own price list
+    // in the CRM"): that is what the website sells it for, a piece and a pack; a price offer for
+    // website orders is its sale price. One not on the list goes as before (the SRP, the
+    // patient's price below it).
+    if (m.website !== null) {
+      const piece = m.website;
+      const pack = m.websitePack ?? piece * units;
+      const sale = offer ? promoPrice(offer, piece) : null;
+      const onSale = sale !== null && sale < piece;
+      const patient = m.patient ?? 0;
+      return {
+        medicineId: m.medicineId,
+        product: {
+          id: m.webId,
+          code: textOr(m.code),
+          name: m.name.trim(),
+          strength: textOr(m.strength),
+          genericName: textOr(m.generic),
+          dosageForm: textOr(m.form),
+          category: textOr(m.category),
+          unit: textOr(m.unit),
+          prescription: m.rx,
+          vatRate: m.vat === "vat12" ? 12 : 0,
+          price: pesos(piece),
+          patientPrice: onSale ? pesos(sale) : null,
+          glPrice: patient > 0 ? pesos(patient) : null,
+          packPrice: pesos(pack),
+          packPatientPrice: onSale ? pesos(sale * units) : null,
+          packGlPrice: patient > 0 ? pesos(m.patientPack ?? patient * units) : null,
+          onHand: Math.max(0, m.onHand),
+          packLabel: textOr(m.pack),
+          packUnits: units,
+          active: m.active,
+          offer: freeGoods,
+        },
+      };
+    }
     // Each price per piece and per pack, the one not kept worked out from the other.
     const srp = m.srp ?? (m.srpPack !== null ? Math.round(m.srpPack / units) : (m.patient ?? 0));
     const srpPack = m.srpPack ?? srp * units;
@@ -117,6 +178,7 @@ export async function catalogProducts(db: Runner): Promise<{ medicineId: number;
         packLabel: textOr(m.pack),
         packUnits: units,
         active: m.active,
+        offer: freeGoods,
       },
     };
   });
@@ -204,6 +266,7 @@ export async function pushCatalog(
             packLabel: null,
             packUnits: 1,
             active: false,
+            offer: null,
           }),
         ),
       });
@@ -225,6 +288,141 @@ export async function pushCatalog(
     })}::jsonb where id = ${accountId}`,
   );
   return { sent, failed, off: false };
+}
+
+// ---------------------------------------------------------------- at once, after a save
+// Aryan's boss, 14 Dec: "map with our 2MG website and keep it real time sync". A save that may
+// change a medicine, its price, an offer or the stock (any change made through the CRM) sends
+// what changed a few seconds later, gathered into one send; the ten-minute pass stays as the
+// net. Only on a server whose channel jobs run (never in tests or a local copy).
+
+const watched = new WeakSet<Database>();
+const state = new WeakMap<Database, { timer: ReturnType<typeof setTimeout> | null; running: boolean; again: boolean }>();
+
+/** This database's websites are sent to (startChannelJobs). */
+export function watchCatalog(db: Database): void {
+  watched.add(db);
+}
+
+/** One send at a time for a database; one asked for meanwhile runs right after. */
+export async function sendCatalogsOnce(db: Database): Promise<number> {
+  const one = state.get(db) ?? { timer: null, running: false, again: false };
+  state.set(db, one);
+  if (one.running) {
+    one.again = true;
+    return 0;
+  }
+  one.running = true;
+  let sent = 0;
+  try {
+    do {
+      one.again = false;
+      sent += await pushCatalogs(db);
+    } while (one.again);
+  } finally {
+    one.running = false;
+  }
+  return sent;
+}
+
+/** A change was saved: the websites get it in a few seconds. */
+export function nudgeCatalog(db: Database, delayMs = 3000): void {
+  if (!watched.has(db)) return;
+  const one = state.get(db) ?? { timer: null, running: false, again: false };
+  state.set(db, one);
+  if (one.timer) clearTimeout(one.timer);
+  one.timer = setTimeout(() => {
+    one.timer = null;
+    sendCatalogsOnce(db).catch((error) =>
+      console.warn("channels: the stock link didn't send:", error instanceof Error ? error.message : error),
+    );
+  }, delayMs);
+  one.timer.unref?.();
+}
+
+// ---------------------------------------------------------------- what the website has
+export type WebsiteMedicine = {
+  medicineId: number;
+  name: string;
+  strength: string | null;
+  code: string | null;
+  /** Pesos, as the website shows them: a piece and a pack. */
+  price: number;
+  packPrice: number;
+  /** The sale price for website orders, when an offer runs. */
+  salePrice: number | null;
+  packUnits: number;
+  packLabel: string | null;
+  onHand: number;
+  active: boolean;
+  /** Its price is from the Website price list; else the SRP or the patient's price. */
+  priceFrom: "website" | "srp" | "none";
+  /** sent: the website has it as it is now; waiting: changed since, goes in seconds; new: never sent. */
+  sync: "sent" | "waiting" | "new";
+  sentAt: string | null;
+};
+export type WebsiteBoard = {
+  site: { id: number; name: string; linkOn: boolean; sentAt: string | null; checkedAt: string | null; error: string | null } | null;
+  rows: WebsiteMedicine[];
+};
+
+/** Every medicine as the company's website has it (Inventory → Medicines & stock → On the website). */
+export async function websiteBoard(db: Runner, me: Me): Promise<WebsiteBoard> {
+  allow(me, ["inventory", "management", "ceo", "admin"], "see what the website shows");
+  const [site] = await rows<{ id: number; name: string; url: string | null; sentAt: string | null; checkedAt: string | null; error: string | null }>(
+    db,
+    sql`select id::int as id, name, config->>'catalogUrl' as url, config->>'catalogSentAt' as "sentAt",
+          config->>'catalogCheckedAt' as "checkedAt", config->>'catalogError' as error
+        from channel_account where kind = 'website' and active
+        order by (coalesce(config->>'catalogUrl', '') <> '') desc, id limit 1`,
+  );
+  const products = await catalogProducts(db, { readOnly: true });
+  const sent = site
+    ? new Map(
+        (
+          await rows<{ medicineId: number; hash: string; at: string }>(
+            db,
+            sql`select medicine_id::int as "medicineId", hash, sent_at::text as at from web_catalog_sent where account_id = ${site.id}`,
+          )
+        ).map((row) => [row.medicineId, row]),
+      )
+    : new Map<number, { hash: string; at: string }>();
+  const lists = new Map(
+    (
+      await rows<{ medicineId: number; website: boolean; srp: boolean }>(
+        db,
+        sql`select m.id::int as "medicineId",
+              exists (select 1 from medicine_price w where w.medicine_id = m.id and w.buyer_type = 'website') as website,
+              (m.srp is not null or m.srp_pack is not null) as srp
+            from medicine m`,
+      )
+    ).map((row) => [row.medicineId, row]),
+  );
+  return {
+    site: site
+      ? { id: site.id, name: site.name, linkOn: Boolean(allowedUrl(site.url)), sentAt: site.sentAt, checkedAt: site.checkedAt, error: site.error }
+      : null,
+    rows: products.map(({ medicineId, product }) => {
+      const last = sent.get(medicineId);
+      const from = lists.get(medicineId);
+      return {
+        medicineId,
+        name: product.name,
+        strength: product.strength,
+        code: product.code,
+        price: product.price,
+        packPrice: product.packPrice,
+        salePrice: from?.website ? product.patientPrice : null,
+        packUnits: product.packUnits,
+        packLabel: product.packLabel,
+        onHand: product.onHand,
+        active: product.active,
+        priceFrom: from?.website ? "website" : product.price > 0 ? "srp" : "none",
+        sync: !last ? "new" : product.id && last.hash === hashOf(product) ? "sent" : "waiting",
+        sentAt: last?.at ?? null,
+      };
+    }),
+  };
 }
 
 /** Every website with a stock link: what changed goes (the timer's, every few minutes). */

@@ -12,6 +12,9 @@ import { useMe } from "../auth";
 import { allItems, spaceFor } from "../menus";
 import { Dialog, HEAD_ACTIONS } from "../ui";
 
+// The label around a field now lives in the shared kit (15 Dec 2026).
+export { Label } from "../ui";
+
 export { FIELD } from "../org/dialogs";
 
 /** The phone's place as "lat,lng" (and how sure), or nulls when it isn't shared in eight seconds. */
@@ -169,18 +172,6 @@ export function PlaceLink({ place, label = "Map" }: { place: string | null; labe
     <a href={mapLink(place)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sky-700 hover:underline">
       <MapPin size={12} /> {label}
     </a>
-  );
-}
-
-/** A labelled field. */
-export function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
   );
 }
 

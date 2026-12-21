@@ -11,7 +11,6 @@ import {
   ArrowLeftRight,
   FilePlus2,
   BadgeCheck,
-  BookOpen,
   Briefcase,
   LayoutDashboard,
   FileBarChart,
@@ -42,6 +41,7 @@ import {
   Gift,
   ShieldAlert,
   HandCoins,
+  Handshake,
   HeartHandshake,
   House,
   Inbox,
@@ -68,6 +68,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
+  Store,
   Stethoscope,
   UserRound,
   Target,
@@ -78,6 +79,7 @@ import {
   User,
   UserCheck,
   UserPlus,
+  Sparkles,
   Users,
   UserX,
   Wallet,
@@ -120,6 +122,9 @@ export type Badge =
   | "important"
   | "updates"
   | "leave"
+  // HR's Leave Requests (leave and attendance days to put right) and Form Requests, apart (10 Dec).
+  | "leaveRequests"
+  | "formRequests"
   | "decisions"
   | "refills"
   | "latePayments"
@@ -132,7 +137,9 @@ export type Badge =
   | "returnsToApprove"
   | "returnsToCredit"
   // A business's quotations waiting on the seller (docs/PLAN.md 38): the page's "To do" tab.
-  | "quotations";
+  | "quotations"
+  // Marketing activities waiting on the person (approvals, Finance's queue, their own to fix).
+  | "marketing";
 export type MenuItem = {
   to: string;
   label: string;
@@ -145,6 +152,9 @@ export type MenuItem = {
   children?: MenuItem[];
   /** The company's teams (or the lead's) are listed under this link, each opening its page. */
   teams?: boolean;
+  /** Other addresses that are this same page seen another way (Medicines & stock: by warehouse, by
+   *  batch): the link stays lit on them. Exact addresses only. */
+  also?: string[];
   /** One short line saying what the page is for, shown on hover and read out with the label
    *  (9 Dec: a new Admin didn't know what "Data access" or "Access reviews" were). */
   hint?: string;
@@ -224,7 +234,10 @@ const INVENTORY_PATHS = [
 const under = (pathname: string, paths: string[]) =>
   paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
-const home: MenuItem = { to: "/", label: "Home", icon: House };
+/** The app's own Home (11 Dec 2026: the address "/" is the company's home page for everyone, signed
+ *  in or not; a person's dashboard is here). */
+export const APP_HOME = "/home";
+const home: MenuItem = { to: APP_HOME, label: "Home", icon: House };
 const customers: MenuItem = { to: "/customers", label: "Customers", icon: Users };
 /** The masters (2 Dec, the map revamp's phase 5; Aryan, 1 Dec: "I don't see the hospital, doctor and
  *  patient masters"): every hospital in the country, our hospitals, doctors and patients, all customers. */
@@ -281,6 +294,24 @@ const quotes = (me: Me) =>
   !officeMedrep(me) &&
   !["RX", "PAP", "ONLINE"].includes(me.channel?.code ?? "") &&
   !(me.channel?.code === "TS" && me.business === "RX");
+/** Marketing activities (MKTG, from the old Getmeds system): breakfasts, dine outs and
+ *  sponsorships asked for by the sellers, approved up the line, released and posted by Finance;
+ *  Management and the Admin see all of them. The count is what waits on this person. */
+const marketingLink: MenuItem = { to: "/marketing", label: "Marketing activities", icon: HandCoins, badge: "marketing", short: "Marketing" };
+const MARKETING_ROLES: Role[] = ["medrep", "team_lead", "manager", "management", "admin", "finance", "ceo"];
+export const readsMarketing = (me: Pick<Me, "role">): boolean => MARKETING_ROLES.includes(me.role);
+/** The Marketing activities link in the person's own desk: after Quotations (or the orders), else
+ *  at the end of the first group. */
+function withMarketing(me: Me, space: Space): Space {
+  if (!readsMarketing(me) || space.groups.some((group) => allItems(group.items).some((item) => item.to === marketingLink.to))) return space;
+  const [first, ...rest] = space.groups;
+  if (!first) return space;
+  const items = first.items;
+  const after = [quotationsLink.to, "/orders"].map((to) => items.findIndex((item) => item.to === to || Boolean(item.children?.some((child) => child.to === to)))).find((at) => at >= 0);
+  const placed = after === undefined ? [...items, marketingLink] : [...items.slice(0, after + 1), marketingLink, ...items.slice(after + 1)];
+  return { ...space, groups: [{ ...first, items: placed }, ...rest] };
+}
+
 /** The Quotations link right after the orders link (or the orders folder), where there is one. */
 function withQuotations(me: Me, items: MenuItem[]): MenuItem[] {
   if (!quotes(me) || allItems(items).some((item) => item.to === quotationsLink.to)) return items;
@@ -391,7 +422,14 @@ function inventoryApp(me: Me): Space {
       {
         title: "Items",
         items: [
-          { to: "/medicines", label: "Medicines & prices", icon: Pill },
+          // One list, three ways to see it: prices & details, by warehouse, by batch (14 Dec: three
+          // menu items listed the same 248 medicines). The page's own switch picks the view.
+          {
+            to: "/medicines",
+            label: "Medicines & stock",
+            icon: Pill,
+            also: ["/inventory", "/inventory/stock-report", "/inventory/website"],
+          },
           {
             to: "/inventory/requests",
             label: "Medicine requests",
@@ -403,16 +441,16 @@ function inventoryApp(me: Me): Space {
       {
         title: "Inventory",
         items: [
-          { to: "/inventory", label: "Stock by warehouse", icon: Boxes },
-          // Every batch, as Zoho's batch report and more, downloadable as Excel (Aryan, 19 Nov).
-          { to: "/inventory/stock-report", label: "Stock report", icon: FileBarChart },
-          // The app's own reports and Look it up (Aryan, 9 Dec: "every app its reports beside it", PLAN 46).
-          ...(me.role === "regulatory" ? [] : [{ to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3 }]),
           { to: "/adjustments", label: "Adjustments", icon: SlidersHorizontal },
           { to: "/transfers", label: "Transfers", icon: ArrowLeftRight },
-          // Where a batch went, for a recall (ERP phase 3).
-          { to: "/inventory/trace", label: "Batch trace", icon: ScanSearch },
+          // Our stock at pharmacies, billed on their report of what sold (16 Dec).
+          { to: "/inventory/pharmacies", label: "Stock at pharmacies", icon: Store },
           { to: "/field/samples", label: "Samples to reps", icon: Gift, badge: "samplesToIssue" },
+          // The app's own reports, the stock report and the batch trace among them (Aryan, 9 Dec:
+          // "every app its reports beside it", PLAN 46; 14 Dec: one menu item for them all).
+          me.role === "regulatory"
+            ? { to: "/inventory/trace", label: "Batch trace", icon: ScanSearch }
+            : { to: "/reports/app/inventory", label: "Inventory reports", icon: BarChart3, also: ["/inventory/trace"] },
         ],
       },
       // Purchases in this CRM's own look (Aryan, 18 Nov): the same records as Zoho's screens,
@@ -438,8 +476,8 @@ function inventoryApp(me: Me): Space {
             ? [
                 { to: "/purchases/bills", label: "Bills", icon: ReceiptText },
                 { to: "/purchases/payments", label: "Payments made", icon: Banknote },
+                // The Books app has the same records in its own look; no second way in here (14 Dec).
                 { to: "/purchases/credits", label: "Vendor credits", icon: Undo2 },
-                { to: "/books/purchaseorders", label: "Books view", icon: BookOpen },
               ]
             : []),
         ],
@@ -514,6 +552,7 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
       { to: "/invoices", label: "Invoices", icon: FileText },
       { to: "/books/creditnotes", label: "Credit notes", icon: FileText },
       { to: "/finance/gl", label: "Guarantee letters", icon: HeartHandshake, short: "Letters" },
+      { to: "/finance/promos", label: "Promos & bundles", icon: Gift, short: "Promos" },
       { to: "/returns", label: "Refunds & returns", icon: Undo2, badge: "refunds", short: "Refunds" },
       { to: "/customers", label: "Customers", icon: Users },
     ],
@@ -538,6 +577,8 @@ const financeClusters = (dashboardTo: string, late = false): MenuItem[] => [
     [
       { to: "/books/expenses", label: "Operating expenses", icon: Receipt },
       { to: "/finance/reimbursements", label: "MedRep reimbursements", icon: HandCoins, short: "Reimburse" },
+      // Marketing activities to release and liquidations to post (MKTG).
+      marketingLink,
       { to: "/finance/payroll", label: "Payroll to Books", icon: BookOpenCheck, short: "Payroll GL" },
     ],
     "Expenses",
@@ -624,7 +665,7 @@ const onlineApp: Space = {
         { to: "/points", label: "Points", icon: Gift },
         { to: "/channels", label: "Channels", icon: Radio },
         { to: "/settings", label: "Company details", icon: Building2 },
-        { to: "/reports/app/online", label: "Online reports", icon: BarChart3 },
+        { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
       ],
     },
   ],
@@ -710,12 +751,12 @@ const hrApp: Space = {
   groups: [
     {
       items: [
-        { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
+        { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },
         { to: "/hr/leave?view=approved", label: "Leave", icon: CalendarDays },
         { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
-        { to: "/hr/people", label: "People", icon: Users },
-        { to: "/reports/app/hr", label: "HR reports", icon: FileBarChart },
+        { to: "/hr/people", label: "Employees", icon: Users },
+        { to: "/reports/app/hr", label: "Custom Reports", icon: FileBarChart },
       ],
     },
   ],
@@ -760,7 +801,7 @@ export const appsFor = (me: Me): Space[] =>
         me.role === "admin"
           ? onlineApp
           : { ...onlineApp, groups: onlineApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => !ADMIN_ONLY_PAGES.includes(item.to)) })) },
-        papApp,
+        ...(hasPap(me) ? [papApp] : []),
         financeApp,
         dispatchApp,
         inventoryApp(me),
@@ -849,7 +890,7 @@ function deskFor(me: Me): Space {
       ? [me.role === "medrep" ? { ...placesLink, label: "My territory" } : placesLink]
       : [];
   // The Territory Map right after Home (Aryan, 30 Nov: "most things will be managed from here").
-  const homeAt = work.findIndex((item) => item.to === "/");
+  const homeAt = work.findIndex((item) => item.to === APP_HOME);
   const withMap = map.length ? [...work.slice(0, homeAt + 1), ...map, ...work.slice(homeAt + 1)] : work;
   // Quotations right under the orders (PLAN 38); the phone's bottom bar keeps the links it had.
   const workWithMap = withQuotations(me, withMap);
@@ -871,6 +912,253 @@ function deskFor(me: Me): Space {
       ...(personal.length && !onTop ? [{ divider: true, items: personal }] : []),
     ],
   };
+}
+
+// ------------------------------------------------------------------ Sales Hub
+
+/** The seller roles: they all open Sales Hub, in place of the MedReps, Team leads and Heads doors
+ *  (PLAN 47, 10 Dec 2026). */
+export const SELLER_ROLES: Role[] = ["medrep", "team_lead", "manager"];
+/** Whether the company has PAP (our control panel's switch, 11 Dec 2026: PAP is ours, not every
+ *  company's). An older answer without the list: it has. */
+export const hasPap = (me: Pick<Me, "features"> | null | undefined): boolean => (me?.features ?? ["pap"]).includes("pap");
+/** The PAP channel's people: the PAP section of Sales Hub is theirs. */
+export const papPerson = (me: Pick<Me, "channel" | "features">): boolean => me.channel?.code === "PAP" && hasPap(me);
+
+/** PAP's own pages: off every menu in a company without PAP. */
+const PAP_ONLY = ["/pap", "/reports/app/pap"];
+/** A menu without PAP's own pages (an empty folder goes too). */
+export function withoutPap(space: Space): Space {
+  const keep = (item: MenuItem): MenuItem[] => {
+    if (item.children) {
+      const children = item.children.flatMap(keep);
+      if (!children.length) return [];
+      return [{ ...item, to: children.some((kid) => kid.to === item.to) ? item.to : (children[0]?.to ?? item.to), children }];
+    }
+    return underAny(item.to, PAP_ONLY) ? [] : [item];
+  };
+  const { cta, ...rest } = space;
+  return {
+    ...rest,
+    ...(cta && !underAny(cta.to, PAP_ONLY) ? { cta } : {}),
+    groups: space.groups.map((group) => ({ ...group, items: group.items.flatMap(keep) })).filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(keep) } : {}),
+  };
+}
+
+/** The Customers section: the customers, doctors, hospitals, visits, the map, leads and enquiries,
+ *  calls (what was CRM's own app for a day, 10 Dec 2026). */
+const CUSTOMER_PATHS = [
+  "/customers",
+  "/my/area",
+  "/hospital-board",
+  "/hospitals/country",
+  "/to-call",
+  "/rx/doctors",
+  "/field",
+  "/visits",
+  "/places",
+  "/b2b/prospects",
+  "/b2b/accounts",
+  "/clidp/road",
+  "/clidp/listings",
+  "/mt/chains",
+  "/mt/listings",
+  "/leads",
+  "/inbox",
+  "/calls",
+  "/headquarters",
+  "/huddle",
+];
+/** Field's pages (PLAN 50, 14 Dec 2026): the day, the visits, the tour plan, expenses, samples and
+ *  the evening huddle, for whoever opens Field (a field MedRep, a lead or head with field people). */
+const FIELD_PATHS = ["/field", "/visits", "/me/samples", "/huddle"];
+/** The PAP section: the cases and the guarantee letters' money. */
+const PAP_PATHS = ["/pap", "/finance/gl"];
+/** A lead's team attendance and leave: their approvals sit in the portal (PLAN 47, step 5). */
+const TEAM_PORTAL_PATHS = ["/hr/attendance", "/hr/leave"];
+
+const pathOf = (to: string) => to.split("?")[0] ?? "";
+const underAny = (to: string, paths: string[]) => {
+  const path = pathOf(to);
+  return paths.some((one) => path === one || path.startsWith(`${one}/`));
+};
+
+export type SellerSection = "sell" | "customers" | "pap" | "field";
+/** Where a seller's page sits: Sell, Customers or PAP in Sales Hub, or the portal; Home and the
+ *  messages where they always were. */
+export function sellerSectionOf(me: Pick<Me, "channel" | "features" | "field">, to: string): SellerSection | "portal" | "all" {
+  const path = pathOf(to);
+  if (path === APP_HOME || path === "/messages") return "all";
+  if (underAny(to, TEAM_PORTAL_PATHS)) return "portal";
+  // PAP's people work the cases in their own section; any other seller follows their patients with
+  // PAP from Sell (read only, the order form's "Hand to PAP").
+  if (underAny(to, PAP_PATHS)) return papPerson(me) ? "pap" : "sell";
+  // Who opens Field works the field there (PLAN 50); everyone else keeps those pages in the CRM.
+  if (me.field && underAny(to, FIELD_PATHS)) return "field";
+  if (underAny(to, CUSTOMER_PATHS)) return "customers";
+  return "sell";
+}
+
+/** A seller's whole menu, as their role and channel make it: Sales Hub puts it in sections (the
+ *  tests check no page is lost). */
+export const wholeSellerMenu = (me: Me): Space => deskFor(me);
+
+/** A seller's menu cut to the pages of some sections (a folder left with one page is that page). */
+function sellerPick(me: Me, wanted: (of: SellerSection | "portal" | "all") => boolean) {
+  const keep = (item: MenuItem): MenuItem[] => {
+    if (item.children) {
+      const children = item.children.flatMap(keep);
+      if (!children.length) return [];
+      if (children.length === 1 && item.children.length > 1) return children;
+      return [{ ...item, to: children[0]?.to ?? item.to, children }];
+    }
+    return wanted(sellerSectionOf(me, item.to)) ? [item] : [];
+  };
+  return keep;
+}
+
+/** Sales Hub (PLAN 47; 14 Dec 2026, PLAN 49: the customers went back to the CRM): the seller's own
+ *  menu, its selling first (orders, quotations, collections, the numbers), then PAP for PAP's
+ *  people. My team (leads and heads) and Look up keep their selling pages; a lead's team leave and
+ *  attendance are in the portal instead. */
+export function salesHub(me: Me, space: Space): Space {
+  const sell = sellerPick(me, (of) => of === "sell" || of === "all");
+  const pap = sellerPick(me, (of) => of === "pap");
+  const rest = sellerPick(me, (of) => of !== "portal" && of !== "customers" && of !== "field");
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: group.items.flatMap(sell) });
+      groups.push({ title: "PAP", items: group.items.flatMap(pap) });
+      return;
+    }
+    groups.push({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(rest) });
+  });
+  const { cta2: _visit, ...plain } = space;
+  return {
+    ...plain,
+    key: "saleshub",
+    label: "Sales Hub",
+    icon: ClipboardList,
+    groups: groups.filter((group) => group.items.length > 0),
+    ...(space.tabs ? { tabs: space.tabs.flatMap(rest).slice(0, 5) } : {}),
+  };
+}
+
+/** The CRM (PLAN 49, 14 Dec 2026: its own app again): its Dashboard first, Today (who needs action), the customers,
+ *  doctors, hospitals, prospects and accounts, leads, calls and refills, the visits and the field,
+ *  the deals and the clean-up; My team's customer pages for leads and heads. Its own action is the
+ *  visit; an order is Sales Hub's. */
+export function crmApp(me: Me, space: Space): Space {
+  const dashboard: MenuItem = { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
+  const today: MenuItem = { to: "/crm/today", label: "Today", icon: BellRing };
+  const own = sellerPick(me, (of) => of === "customers");
+  const messages = sellerPick(me, (of) => of === "all");
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: [dashboard, today, ...group.items.flatMap(own), ...CRM_OWN] });
+      return;
+    }
+    groups.push({
+      ...group,
+      ...(group.title === "Team" ? { title: "My team" } : {}),
+      items: group.items.flatMap(own).concat(group.items.flatMap(messages).filter((item) => pathOf(item.to) !== APP_HOME)),
+    });
+  });
+  const tabs = [dashboard, today, ...(space.tabs ?? []).flatMap(own)].slice(0, 5);
+  return {
+    ...space,
+    key: "crm",
+    label: "CRM",
+    icon: Users,
+    tone: "bg-emerald-600 text-white",
+    groups: groups.filter((group) => group.items.length > 0),
+    tabs,
+    cta: space.cta2 && !me.field ? { to: space.cta2.to, label: space.cta2.label, short: "Visit" } : undefined,
+    cta2: undefined,
+  };
+}
+
+/** Field (PLAN 50, 14 Dec 2026), an app of its own for the field: its Dashboard (the field's four
+ *  KPIs), the day, the tour plan, visits, expenses and samples; for a lead or head, the team's
+ *  field work (Team today, approvals, reports, People today). A field MedRep's customers are here
+ *  too (they open no CRM); a lead's stay in the CRM. Its own action is the visit. */
+export function fieldAppOf(me: Me, space: Space): Space {
+  const rep = me.role === "medrep";
+  // A field MedRep's Home is Today (15 Dec 2026: one Today page; the KPIs on My numbers).
+  const dashboard: MenuItem = rep
+    ? { to: APP_HOME, label: "Today", icon: Smartphone, short: "Today" }
+    : { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" };
+  const picked = sellerPick(me, (of) => of === "field" || (rep && of === "customers"));
+  // Today is the Home, so My day (/field) is not listed again.
+  const withoutDay = (item: MenuItem): MenuItem | null => {
+    if (!item.children) return pathOf(item.to) === "/field" ? null : item;
+    const children = item.children.filter((child) => pathOf(child.to) !== "/field");
+    return children.length ? { ...item, to: children[0]?.to ?? item.to, children } : null;
+  };
+  const own = (item: MenuItem): MenuItem[] => {
+    const kept = rep ? withoutDay(item) : item;
+    return kept ? picked(kept) : [];
+  };
+  const numbers: MenuItem[] = rep ? [{ to: "/field/numbers", label: "My numbers", icon: Gauge }] : [];
+  const messages = sellerPick(me, (of) => of === "all");
+  const groups: MenuGroup[] = [];
+  space.groups.forEach((group, at) => {
+    if (at === 0 && !group.title && !group.divider) {
+      groups.push({ items: [dashboard, ...group.items.flatMap(own), ...numbers] });
+      return;
+    }
+    groups.push({
+      ...group,
+      ...(group.title === "Team" ? { title: "My team" } : {}),
+      items: group.items.flatMap(own).concat(group.items.flatMap(messages).filter((item) => pathOf(item.to) !== APP_HOME)),
+    });
+  });
+  const tabs = [dashboard, ...(space.tabs ?? []).flatMap(own)].slice(0, 5);
+  return {
+    ...space,
+    key: "field",
+    label: "Field",
+    icon: MapPin,
+    tone: "bg-sky-600 text-white",
+    groups: groups.filter((group) => group.items.length > 0),
+    tabs,
+    cta: space.cta2 ? { to: space.cta2.to, label: space.cta2.label, short: "Visit" } : undefined,
+    cta2: undefined,
+  };
+}
+
+/** The CRM's own pages (PLAN 49): the deals and the clean-up of the customer list. */
+const CRM_OWN: MenuItem[] = [
+  { to: "/crm/deals", label: "Deals", icon: Handshake },
+  { to: "/crm/clean-up", label: "Clean-up", icon: Sparkles },
+];
+
+/** Whether a menu lists the page open (its own path or one under it; Home only on Home). */
+const listsPage = (space: Space, pathname: string) =>
+  space.groups.some((group) =>
+    allItems(group.items).some((item) => {
+      const path = pathOf(item.to);
+      return path === APP_HOME ? pathname === APP_HOME : pathname === path || pathname.startsWith(`${path}/`);
+    }),
+  );
+
+/** A seller's menu on a page: the app this sign-in opened, unless the page is the other one's (an
+ *  order's customer opened from Sales Hub shows the CRM's menu): the menu always names the page. */
+export function sellerSpaceAt(me: Me, pathname: string): Space {
+  const desk = withMarketing(me, deskFor(me));
+  const hub = salesHub(me, desk);
+  const crm = crmApp(me, desk);
+  const field = me.field ? fieldAppOf(me, desk) : undefined;
+  // A field MedRep's plain sign-in (no app named) opens Field, their own app (PLAN 50).
+  const inField = field && (me.workspace === "field" || (!me.workspace && me.role === "medrep"));
+  const now = me.workspace === "crm" ? crm : inField ? field : hub;
+  if (listsPage(now, pathname)) return now;
+  // A field MedRep opens no CRM: a page of the CRM's shows Field's menu (PLAN 50).
+  const order = me.role === "medrep" && field ? [field, hub, crm] : [hub, crm, ...(field ? [field] : [])];
+  return order.find((one) => one !== now && listsPage(one, pathname)) ?? now;
 }
 
 /** What a seller only looks things up in. */
@@ -1206,7 +1494,7 @@ function ownDesk(me: Me): Space {
           cta2: { to: "/field", label: "Visit a doctor" },
         };
       // A PAP MedRep's patients come as cases (the guarantee letter's road), not plain orders.
-      const pap = me.channel?.code === "PAP";
+      const pap = papPerson(me);
       return {
         ...desk([
           home,
@@ -1354,8 +1642,11 @@ function ownDesk(me: Me): Space {
               Users,
               [
                 { to: "/my-team", label: "Whole team", icon: Users, teams: true, short: "Team" },
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Team",
             ),
@@ -1385,8 +1676,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1421,8 +1715,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1459,8 +1756,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1509,8 +1809,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1561,8 +1864,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1610,8 +1916,11 @@ function ownDesk(me: Me): Space {
               "Team attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1658,8 +1967,11 @@ function ownDesk(me: Me): Space {
               "Attendance",
               CalendarClock,
               [
-                { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-                { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+                { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+                // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+                // Requests, each with its own count, as on HR's menu.
+                { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               ],
               "Attendance",
             ),
@@ -1702,8 +2014,11 @@ function ownDesk(me: Me): Space {
             "Team attendance",
             CalendarClock,
             [
-              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
+              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              // The HR Portal's names, which the supervisors already know (11 Dec): Leave Requests and Form
+              // Requests, each with its own count, as on HR's menu.
+              { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+              { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
             ],
             "Attendance",
           ),
@@ -1737,6 +2052,8 @@ function ownDesk(me: Me): Space {
               "Patients",
             ),
             { to: "/my/score", label: "My score", icon: Gauge, short: "Score" },
+            // Where the desk's business came from: each website, each page, what was typed in (15 Dec).
+            { to: "/reports/app/online", label: "Online reports", icon: BarChart3, also: ["/reports/online/business"] },
           ],
           Inbox,
         ),
@@ -1751,7 +2068,7 @@ function ownDesk(me: Me): Space {
         icon: HandCoins,
         tone: "bg-brand text-white",
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard, short: "Home" },
           { to: "/finance", label: "Orders to check", icon: ClipboardCheck, badge: "finance", short: "To check" },
           { to: "/finance/collect", label: "Money to collect", icon: Wallet, badge: "latePayments", short: "To collect" },
           { to: "/books/bills?view=unpaid", label: "Bills & EWT", icon: Receipt, short: "Bills" },
@@ -1760,7 +2077,7 @@ function ownDesk(me: Me): Space {
         groups: [
           {
             items: [
-              ...financeClusters("/", true),
+              ...financeClusters(APP_HOME, true),
               { to: "/desk/team", label: "Team figures", icon: BarChart3, short: "Team" },
             ],
           },
@@ -1788,8 +2105,8 @@ function ownDesk(me: Me): Space {
             // then the holds and the returns. Home holds the three, one tab each.
             items: [
               { ...home, label: "To pack & ship", icon: PackageCheck, badge: "dispatch", short: "Pack" },
-              { to: "/?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
-              { to: "/?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
+              { to: "/home?tab=road", label: "On the road", icon: Truck, badge: "onTheWay", short: "Road" },
+              { to: "/home?tab=done", label: "Delivered", icon: CheckCheck, short: "Done" },
               {
                 to: "/dispatch/hold",
                 label: "On hold",
@@ -1822,69 +2139,85 @@ function ownDesk(me: Me): Space {
         label: seatWords(me).desk,
         tone: "bg-brand text-white",
         // A phone's bottom bar: HR's daily pages.
+        // The names are the HR Portal's (hr.getmeds.ph), which HR already knows (10 Dec 2026,
+        // docs/HR-PLAN.md step 7): HR Dashboard, Employees, DTR, Leave Requests, Form Requests.
         tabs: [
-          { to: "/", label: "Dashboard", icon: LayoutDashboard, short: "Home" },
-          { to: "/hr/people", label: "People", icon: Users },
-          { to: "/hr/attendance", label: "Who's working", icon: CalendarClock, short: "Today" },
-          { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave", short: "Leave" },
+          { to: APP_HOME, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" },
+          { to: "/hr/people", label: "Employees", icon: Users },
+          { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock, short: "Today" },
+          { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leave", short: "Requests" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         ],
         groups: [
-          { items: [{ ...home, label: "Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          { items: [{ ...home, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" }] },
+          // HR are employees too: their own pages on top of the same sidebar, as the HR Portal's admins
+          // have them (the user, 12 Dec 2026: "the sidebar of admin were like this"). My Attendance
+          // and My DTR join here as each is built (docs/HR-PLAN.md step 7.5).
+          {
+            title: "My Workspace",
+            items: [
+              { to: PORTAL, label: "My Dashboard", icon: House },
+              { to: "/me/payslips", label: "My Payslips", icon: ReceiptText },
+              { to: "/me/leave", label: "My Leave", icon: CalendarDays },
+              { to: "/me/leave?of=forms", label: "Request a Form", icon: ClipboardList },
+              { to: "/me/documents", label: "My Documents", icon: FileText },
+            ],
+          },
+          // The HR Portal's groups and names, which HR already knows (the user, 11 Dec 2026: "the same
+          // naming of HR portal admin"): People, Payroll and Documents, each page where the HR Portal
+          // keeps it. Pages the HR Portal never had get plain names, in their own Company Structure group.
           {
             title: "People",
             items: [
-              { to: "/hr/people", label: "People", icon: Users },
-              { to: "/hr/people?view=joining", label: "Joining", icon: UserPlus },
-              // People who asked to join on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
-              { to: "/hr/sign-ups", label: "Sign-ups", icon: UserPlus, badge: "signUps" },
-            ],
-          },
-          {
-            title: "Time & leave",
-            items: [
-              { to: "/hr/attendance", label: "Who's working", icon: CalendarClock },
-              { to: "/hr/leave", label: "Leave & forms", icon: CalendarDays, badge: "leave" },
-              { to: "/hr/timekeeping", label: "Timekeeping", icon: FileSpreadsheet },
-              { to: "/hr/report", label: "Attendance report", icon: BarChart3 },
-              { to: "/hr/schedules", label: "Schedules", icon: Timer },
+              { to: "/hr/people", label: "Employees", icon: Users },
+              { to: "/hr/people?view=joining", label: "New Hires", icon: UserPlus },
+              // People who asked for an account on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
+              { to: "/hr/sign-ups", label: "Account Requests", icon: UserPlus, badge: "signUps" },
+              // One page, opened on leave (with the attendance days to put right) or on forms.
+              { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
+              { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
               { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
             ],
           },
           {
-            title: "Pay",
+            title: "Payroll",
             items: [
               { to: "/hr/payroll", label: "Payroll", icon: Wallet },
+              { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
+              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
+              { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },
+              { to: "/hr/schedules", label: "Work Schedules", icon: Timer },
               // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
-              { to: "/approvals", label: "Approvals", icon: BadgeCheck },
+              { to: "/approvals", label: "Pay Approvals", icon: BadgeCheck },
             ],
           },
           {
-            title: "Organisation",
+            title: "Company Structure",
             items: [
               // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
-              { to: "/people", label: "Org chart", icon: Network },
+              { to: "/people", label: "Org Chart", icon: Network },
               // Every seat in one list, the place first: who left is taken out and the new person put
               // in here (7 Dec).
-              { to: "/people?tab=seats", label: "Seats & who sits there", icon: Armchair },
-              { to: "/hr/positions", label: "Positions", icon: Briefcase },
+              { to: "/people?tab=seats", label: "Seat Assignments", icon: Armchair },
+              { to: "/vacant-seats", label: "Vacant Seats", icon: UserX },
+              { to: "/hr/positions", label: "Job Titles", icon: Briefcase },
               // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
-              { to: "/hr/channels", label: "Channels", icon: Radio },
-              { to: "/people?tab=areas", label: "Areas", icon: MapPin },
+              { to: "/hr/channels", label: "Sales Channels", icon: Radio },
+              { to: "/people?tab=areas", label: "Sales Areas", icon: MapPin },
               // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
-              { to: "/approvers", label: "Who approves what", icon: ShieldCheck },
-              { to: "/vacant-seats", label: "Vacant seats", icon: UserX },
+              { to: "/approvers", label: "Order Approvers", icon: ShieldCheck },
             ],
           },
           {
-            // Papers in and out (26 Nov): HR's documents, its reports, and its imports and exports.
-            title: "Documents & reports",
+            // Papers in and out (26 Nov). "HR Reports", not the HR Portal's "Reports": there that word
+            // means incident reports, which are a form here (Form Requests).
+            title: "Documents",
             items: [
-              { to: "/hr/documents", label: "Documents", icon: FileText },
-              { to: "/hr/reports", label: "Reports", icon: BarChart3 },
+              { to: "/hr/documents", label: "HR Documents", icon: FileText },
+              { to: "/hr/reports", label: "HR Reports", icon: BarChart3 },
               // Make one's own and look a person up (PLAN 46).
-              { to: "/reports/app/hr", label: "Make & look up reports", icon: FileBarChart },
-              { to: "/hr/import-export", label: "Import & export", icon: FileSpreadsheet },
+              { to: "/reports/app/hr", label: "Custom Reports", icon: FileBarChart },
+              { to: "/hr/import-export", label: "Import & Export", icon: FileSpreadsheet },
             ],
           },
         ],
@@ -2115,7 +2448,7 @@ function adminPanel(me: Me): Space {
       {
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
-          { to: "/", label: "Overview", icon: LayoutDashboard },
+          { to: APP_HOME, label: "Overview", icon: LayoutDashboard },
           // Users: each login and its sign-in security.
           { to: "/admin/accounts", label: "Users", icon: KeyRound },
           // The structure is HR's to build; here it is read (the org chart).
@@ -2167,6 +2500,7 @@ function adminPanel(me: Me): Space {
           { to: "/settings", label: "Company details", icon: Building2 },
           // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
           { to: "/settings/apps/orders", label: "Orders settings", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
+          { to: "/admin/customer-form", label: "Customer form", icon: SlidersHorizontal, permission: "crm.customer_form.update", hint: "The questions each Customer Type is asked" },
           { to: "/channels", label: "Online pages & mail", icon: Radio },
           // The data checked against itself: every bill, payment, return and shelf adds up.
           { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
@@ -2260,8 +2594,13 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && inPortal(pathname)) return portalSpace(me);
-  return withPortalBack(me, appSpaceFor(me, pathname));
+  if (hasPortal(me) && inPortal(pathname)) {
+    // HR's own pages keep HR's sidebar, with its My Workspace on top, as in the HR Portal (12 Dec).
+    if (me.role === "hr" && me.workspace !== "bidding") return withPortalBack(me, deskFor(me));
+    return portalSpace(me);
+  }
+  const space = withPortalBack(me, appSpaceFor(me, pathname));
+  return hasPap(me) ? space : withoutPap(space);
 }
 
 // ------------------------------------------------------------------ the employee portal
@@ -2278,7 +2617,7 @@ export const inPortal = (path: string): boolean =>
 export const hasPortal = (me: Pick<Me, "role">): boolean => me.role !== "admin";
 
 /** Where a sign-in opens: the person's portal; the Admin, their app. */
-export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : "/");
+export const startOf = (me: Pick<Me, "role">): string => (hasPortal(me) ? PORTAL : APP_HOME);
 
 /** HR keeps the CEO's and the Admin's leave and pay: they ask for none here. */
 export const ownsHrSelf = (me: Pick<Me, "role">): boolean => me.role !== "ceo" && me.role !== "admin";
@@ -2288,7 +2627,11 @@ const BOOKS_ROLES: Role[] = ["finance", "ceo", "admin", "inventory", "management
 
 /** An app's own logo where a menu draws an icon (4 Dec 2026: the Workspace links show each app's
  *  official logo, as the portal's cards do). */
-const LOGO_ICONS = new Map<string, LucideIcon>();
+// The CRM and Field have no drawn logo yet: an icon of their own.
+const LOGO_ICONS = new Map<string, LucideIcon>([
+  ["crm", Users],
+  ["field", MapPin],
+]);
 function logoIcon(key: string): LucideIcon {
   const known = LOGO_ICONS.get(key);
   if (known) return known;
@@ -2317,24 +2660,48 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
   const own = WORKSPACES.find((one) => one.roles.includes(seatRole)) ?? workspaceOf(me);
   const here = workspaceOf(me).key;
   const roleApps = me.roleApps ?? [];
-  const given = [...new Set(me.apps ?? [])].filter((key) => key !== own.key && (key !== "books" || roleApps.includes(key)));
   const tile = (key: string) => WORKSPACES.find((one) => one.key === key);
+  // A seller's own apps are Sales Hub and the CRM (PLAN 49), and Field for whoever works the field
+  // or leads field people (PLAN 50): a field MedRep's are Field and Sales Hub (their customers are
+  // in Field). Each opens this sign-in there, the one open now goes home.
+  const ownKeys = !SELLER_ROLES.includes(seatRole)
+    ? [own.key]
+    : me.field
+      ? seatRole === "medrep"
+        ? ["field", "saleshub"]
+        : ["saleshub", "crm", "field"]
+      : ["saleshub", "crm"];
+  const given = [...new Set(me.apps ?? [])].filter((key) => !ownKeys.includes(key) && (key !== "books" || roleApps.includes(key)));
   // Government Bidding's Sales Admin works in Bidding alone (the bidding team, 10 Dec 2026): her
-  // seat's own app (MedReps, since she left the Management desk) isn't hers to work in.
+  // seat's own apps (a seller's, since she left the Management desk) aren't hers to work in.
   const biddingOnly = /sales admin/i.test(me.title ?? "") && given.includes("bidding");
+  const owned = biddingOnly
+    ? []
+    : SELLER_ROLES.includes(seatRole)
+      ? ownKeys.flatMap((key) => {
+          const one = tile(key);
+          return one ? [{ key, to: key === here && !me.seatRole ? APP_HOME : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }] : [];
+        })
+      : [
+          {
+            key: own.key,
+            // Signed in at another app (Bidding), it takes them back to their own.
+            to: me.seatRole || here !== own.key ? `/open/${own.key}` : APP_HOME,
+            label: own.label,
+            icon: logoIcon(own.key),
+            about: own.about || "Your daily work",
+          },
+        ];
   return [
-    // Their own desk; from an app worked in another role, or signed in at another app (Bidding),
-    // it takes them back to their seat's.
-    ...(biddingOnly
-      ? []
-      : [{ key: own.key, to: me.seatRole || here !== own.key ? `/open/${own.key}` : "/", label: own.label, icon: logoIcon(own.key), about: own.about || "Your daily work" }]),
+    // Their own desk; from an app worked in another role, it takes them back to their seat's.
+    ...owned,
     ...((BOOKS_ROLES.includes(seatRole) || (me.apps?.includes("books") && !roleApps.includes("books"))) && own.key !== "books"
       ? [{ key: "books", to: "/books", label: "Books", icon: logoIcon("books"), about: "Accounts, banking, purchases, reports" }]
       : []),
     ...given.flatMap((key) => {
       const one = tile(key);
       if (!one) return [];
-      if (roleApps.includes(key)) return [{ key, to: key === here ? "/" : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
+      if (roleApps.includes(key)) return [{ key, to: key === here ? APP_HOME : `/open/${key}`, label: one.label, icon: logoIcon(key), about: one.about }];
       // Bidding (its team's, or given): this sign-in moves into the Bidding app, on its first page
       // (Aljean's Bid Match, the others' Bidding Home).
       if (key === "bidding") {
@@ -2350,24 +2717,37 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
 
 export function portalSpace(me: Me): Space {
   const self = ownsHrSelf(me);
+  // The HR Portal's My Workspace, its names and order, which the employees already know (the user,
+  // 14 Dec 2026). My Attendance and My DTR join as each is built (docs/HR-PLAN.md step 7.5); My Profile
+  // the HR Portal never had in its sidebar, kept last.
   const mine: MenuItem[] = [
-    { to: PORTAL, label: "Home", icon: House },
-    { to: "/profile", label: "My profile", icon: UserRound, short: "Profile" },
+    { to: PORTAL, label: "My Dashboard", icon: House, short: "Home" },
     ...(self
       ? [
-          { to: "/me/leave", label: "Leave & forms", icon: CalendarDays, short: "Leave" },
-          { to: "/me/payslips", label: "Payslips", icon: ReceiptText },
-          { to: "/me/documents", label: "My documents", icon: FileText, short: "Papers" },
+          { to: "/me/payslips", label: "My Payslips", icon: ReceiptText, short: "Payslips" },
+          { to: "/me/leave", label: "My Leave", icon: CalendarDays, short: "Leave" },
+          { to: "/me/leave?of=forms", label: "Request a Form", icon: ClipboardList, short: "Forms" },
+          { to: "/me/documents", label: "My Documents", icon: FileText, short: "Papers" },
         ]
       : []),
+    { to: "/profile", label: "My Profile", icon: UserRound, short: "Profile" },
   ];
   const apps = workspaceApps(me).map(({ key: _key, about: _about, ...item }) => item);
+  // A lead's or head's team leave and attendance approvals sit here, not in Sales Hub or CRM
+  // (PLAN 47, step 5): the links their seller menu had, once each.
+  const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
+  const teamLinks = seller
+    ? allItems(deskFor(me).groups.flatMap((group) => group.items))
+        .filter((item) => !item.children && sellerSectionOf(me, item.to) === "portal")
+        .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
+    : [];
   return {
     key: "portal",
     label: "Employee portal",
     icon: User,
     tone: "bg-brand text-white",
-    groups: [{ items: mine }, { title: "Workspace", items: apps }],
+    // "My Team" as the HR Portal names a supervisor's section (its sidebar's names, 11 Dec).
+    groups: [{ title: "My Workspace", items: mine }, ...(teamLinks.length ? [{ title: "My Team", items: teamLinks }] : []), { title: "Workspace", items: apps }],
     tabs: [...mine.slice(0, 4), { ...(apps[0] as MenuItem), short: "Work" }],
   };
 }
@@ -2384,7 +2764,9 @@ function appSpaceFor(me: Me, pathname: string): Space {
   if (me.workspace === "bidding") return biddingSpace(me);
   // Bidding given on top by the Admin (PLAN 45): its own menu on its pages.
   if (me.apps?.includes("bidding") && under(pathname, ["/bidding"])) return biddingSpace(me);
-  const desk = deskFor(me);
+  // A seller's Sales Hub or CRM, the one this sign-in opened (PLAN 47, 49); a page of the other one
+  // shows its own app's menu.
+  const desk = SELLER_ROLES.includes(me.role) ? sellerSpaceAt(me, pathname) : withMarketing(me, deskFor(me));
   // The CEO's and the Admin's sidebar holds every app as a folder: it never swaps for another,
   // but for the Admin panel, which is its own place.
   if (me.role === "admin") return desk;
@@ -2395,12 +2777,12 @@ function appSpaceFor(me: Me, pathname: string): Space {
   const listed = desk.groups.some((group) =>
     allItems(group.items).some((item) => {
       const path = item.to.split("?")[0] ?? "";
-      return path !== "/" && (pathname === path || pathname.startsWith(`${path}/`));
+      return path !== APP_HOME && (pathname === path || pathname.startsWith(`${path}/`));
     }),
   );
   if (listed) return desk;
   if (me.role === "management" && under(pathname, INVENTORY_PATHS))
-    return { ...inventoryApp(me), back: { to: "/", label: `Back to ${me.roleLabel}` } };
+    return { ...inventoryApp(me), back: { to: APP_HOME, label: `Back to ${me.roleLabel}` } };
   return desk;
 }
 
@@ -2436,7 +2818,7 @@ export function folderOpen(
     });
   return allItems(item.children ?? [item]).some((one) => {
     const [path = "", query] = one.to.split("?");
-    if (path === "/") return false;
+    if (path === APP_HOME) return false;
     if (query) return location.pathname === path && asked(query);
     if (location.pathname === path) return !filteredElsewhere(path);
     return location.pathname.startsWith(`${path}/`) && !deeperElsewhere(path);

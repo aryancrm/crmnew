@@ -4,6 +4,7 @@
 // often and for whom it is wanted, and answers it once: ordered from a supplier, added to the
 // list, or can't be had. Whoever asked sees the answer beside their ask.
 
+import { OWN_SHELF } from "./rules";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
@@ -89,7 +90,7 @@ export async function medicineRequests(
           r.qty::int as qty, r.status, ${iso("r.asked_at")} as "askedAt", ${iso("r.last_asked_at")} as "lastAskedAt",
           r.answer, p.name as "answeredBy", ${iso("r.answered_at")} as "answeredAt",
           coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-            where b.medicine_id = r.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)::int as "inStock"
+            where b.medicine_id = r.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}), 0)::int as "inStock"
         from medicine_request r left join person p on p.id = r.answered_by
         where ${mine} and ${show === "open" ? sql`r.status = 'open'` : sql`r.status <> 'open'`}
         order by ${show === "open" ? sql`r.times desc, r.last_asked_at desc` : sql`r.answered_at desc`}, r.id desc
@@ -143,9 +144,9 @@ export async function answerRequest(
   );
   if (!done) throw new Refusal(409, "not_now", "That request was already answered. Reload it.");
   // Everyone who asked hears the answer.
-  const [request] = await rows<{ name: string; strength: string | null }>(
+  const [request] = await rows<{ name: string; strength: string | null; medicineId: number | null }>(
     db,
-    sql`select name, strength from medicine_request where id = ${id}`,
+    sql`select name, strength, medicine_id::int as "medicineId" from medicine_request where id = ${id}`,
   );
   const askers = await rows<{ id: number }>(
     db,
@@ -159,7 +160,9 @@ export async function answerRequest(
     kind: "request_answered",
     title: `${word}: ${request?.name ?? "the medicine you asked for"}${request?.strength ? ` ${request.strength}` : ""}`,
     body: `${me.name}${answer ? `: ${answer}` : ""}`,
-    link: "/medicines",
+    // The medicine's own page when the request names one; else the message says it all (14 Dec: it
+    // opened the whole medicines list, 248 rows, for a medicine not on it).
+    link: request?.medicineId ? `/medicines/${request.medicineId}` : null,
     key: `request_answered:${id}`,
   });
 }

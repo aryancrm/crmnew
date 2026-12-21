@@ -1,18 +1,19 @@
 // Opening another of one's apps (PLAN 45): /open/<app> moves this sign-in there and starts it
 // afresh. In an app that came with a role given on top (Heads for a MedRep given Head), the session
 // works in that role; their own app's tile brings them back to their seat's role. ?to= names the
-// app's first page when it isn't the root (Bidding: Bid Match or Bidding's Home), a page of ours only.
+// app's first page when it isn't its Home (Bidding: Bid Match or Bidding's Home), a page of ours only.
 
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { Problem } from "../ui";
+import { APP_HOME } from "../menus";
 
 export function OpenApp() {
   const { key } = useParams();
   const [search] = useSearchParams();
   const asked = search.get("to") ?? "";
-  const to = asked.startsWith("/") && !asked.startsWith("//") ? asked : "/";
+  const to = asked.startsWith("/") && !asked.startsWith("//") ? asked : APP_HOME;
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     api("/api/auth/workspace", { body: { workspace: key } })

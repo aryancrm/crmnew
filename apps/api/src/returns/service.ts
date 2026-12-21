@@ -512,7 +512,7 @@ export async function receiveReturn(
               tx,
               sql`select b.id::int as "batchId",
                   coalesce((select o.warehouse_id from sales_order o where o.id = ${found.orderId}),
-                    (select w.id from warehouse w where w.active order by w.is_default desc, w.id limit 1))::int as "warehouseId"
+                    (select w.id from warehouse w where w.active and w.kind = 'own' order by w.is_default desc, w.id limit 1))::int as "warehouseId"
                 from batch b where b.medicine_id = ${line.medicineId} order by b.expires_on desc, b.id desc limit 1`,
             );
         if (!fallback?.warehouseId)

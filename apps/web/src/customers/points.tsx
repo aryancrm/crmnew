@@ -22,6 +22,7 @@ import {
   timeLabel,
   useAction,
 } from "../ui";
+import { PhoneInput } from "../phone-input";
 
 export function PointsPage() {
   const [params, setParams] = useSearchParams();
@@ -305,14 +306,7 @@ function AddPoints() {
     >
       <Field label="Mobile number" error={action.at("phone")}>
         {(field) => (
-          <input
-            {...field}
-            className={INPUT}
-            inputMode="tel"
-            placeholder="0917 123 4567"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-          />
+          <PhoneInput {...field} className={INPUT} value={phone} onValue={setPhone} />
         )}
       </Field>
       <Field label="Points" error={action.at("points")}>

@@ -164,7 +164,7 @@ async function ceoMorning(db: Database, day: string, hour: number): Promise<numb
     kind: "morning_summary",
     title: `Yesterday: ${peso(figures.sold)} sold, ${peso(figures.collected)} collected`,
     body: `Customers owe ${peso(figures.owed)} (${peso(figures.late)} past due). ${figures.stuck ? `${figures.stuck} orders stuck over two working days.` : "No order stuck."}`,
-    link: "/",
+    link: "/home",
     key: `auto:morning:${day}`,
   });
   return 1;

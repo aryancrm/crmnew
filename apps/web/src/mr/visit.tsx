@@ -44,7 +44,8 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Check, Gift, MapPin, Navigation, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { VisitNow } from "../field/visit-now";
 import { api } from "../api";
 import { GiveSamplesDialog } from "../inventory/samples";
 import { useHqNames } from "../team/hq-name";
@@ -75,11 +76,15 @@ export function MrVisitPage() {
   const query = useQuery({ queryKey: ["mr", "visit", id], queryFn: () => api<VisitPage>(`/api/mr/visits/${id}`) });
   // Whose visit, after their HQ (Aryan's phase 5, PLAN 269).
   const { named } = useHqNames();
+  // The short visit screen (15 Dec 2026) for one's own open visit; the full report one tap away.
+  const [params, setParams] = useSearchParams();
   const data = query.data;
   if (!data) return <PageState query={query} what="the visit" />;
   const v = data.visit;
   const c = data.client;
   const planned = v.status === "planned";
+  if (planned && data.can.work && params.get("full") !== "1")
+    return <VisitNow data={data} onFullReport={() => setParams({ full: "1" })} />;
   return (
     <div className="mx-auto flex max-w-screen-2xl flex-col gap-4 pb-10">
       <MrHead

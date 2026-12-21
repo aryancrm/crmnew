@@ -94,7 +94,7 @@ describe("the inventory list", () => {
 describe("one medicine", () => {
   it("shows its batches, every price, the running promo and its history", async () => {
     const { medicine } = await named("Anastrozole");
-    const response = await get("sarla", `/api/inventory/medicines/${medicine.id}`);
+    const response = await get("irene", `/api/inventory/medicines/${medicine.id}`);
     // With one for its offers, one for what placed orders have promised (Free to sell), and one
     // for PCSO's other two vendors' prices (26 Nov), and one for the pieces on open quotations
     // (7 Dec, PLAN 38).
@@ -211,43 +211,88 @@ describe("moving and counting", () => {
     const same = await post("marco", "/api/inventory/count", count);
     expect(await same.json()).toEqual({ difference: 0 });
   });
+
+  it("moves several medicines in one transfer, all or none, under one reference (14 Dec)", async () => {
+    const one = await named("Bortezomib");
+    const two = await named("Imatinib");
+    const batchOf = async (id: number) => (await detail(id)).batches.find((row) => row.warehouseId === one.main)?.batchId;
+    const lines = [
+      { batchId: await batchOf(one.medicine.id), qty: 10 },
+      { batchId: await batchOf(two.medicine.id), qty: 5 },
+    ];
+    const body = { fromWarehouseId: one.main, toWarehouseId: one.cebu, lines };
+    expect((await post("fiona", "/api/inventory/move-many", body)).status).toBe(403);
+
+    // The second line wants more than the shelf has: nothing moves, and it says which line.
+    const tooMany = await post("marco", "/api/inventory/move-many", { ...body, lines: [lines[0], { ...lines[1], qty: 99_999 }] });
+    expect(tooMany.status).toBe(409);
+    const refused = (await tooMany.json()).error;
+    expect(refused.message).toMatch(/^Line 2: /);
+    expect(refused.field).toBe("lines.1.qty");
+    expect((await named("Bortezomib")).medicine.stock[one.main]).toBe(one.medicine.stock[one.main]);
+
+    const done = await post("marco", "/api/inventory/move-many", body);
+    expect(done.status).toBe(200);
+    const { ref } = (await done.json()) as { ref: string };
+    expect((await named("Bortezomib")).medicine.stock[one.cebu]).toBe((one.medicine.stock[one.cebu] ?? 0) + 10);
+    expect((await named("Imatinib")).medicine.stock[one.cebu]).toBe((two.medicine.stock[one.cebu] ?? 0) + 5);
+    expect((await detail(two.medicine.id)).moves[0]?.ref).toBe(ref);
+  });
+
+  it("counts several batches in one adjustment, with one reason for the differences", async () => {
+    const one = await named("Bortezomib");
+    const two = await named("Imatinib");
+    const shelf = async (id: number) => (await detail(id)).batches.find((row) => row.warehouseId === one.main);
+    const a = await shelf(one.medicine.id);
+    const b = await shelf(two.medicine.id);
+    const lines = [
+      { batchId: a?.batchId, counted: (a?.qty ?? 0) - 1 },
+      { batchId: b?.batchId, counted: b?.qty },
+    ];
+    const noReason = await post("marco", "/api/inventory/count-many", { warehouseId: one.main, lines });
+    expect((await noReason.json()).error.field).toBe("lines.0.reason");
+    const done = await post("marco", "/api/inventory/count-many", { warehouseId: one.main, reason: "Monthly count", lines });
+    expect(await done.json()).toEqual({ changed: 1, added: false });
+    expect((await shelf(one.medicine.id))?.qty).toBe((a?.qty ?? 0) - 1);
+  });
 });
 
 describe("prices and promos", () => {
-  it("are changed only by Management, the CEO and Admin, and every change is kept", async () => {
+  it("are changed only by Inventory and the CEO (Aryan, 14 Dec: not Management), and every change is kept", async () => {
     const { medicine } = await named("Letrozole");
     const path = `/api/inventory/medicines/${medicine.id}/prices`;
     expect((await post("ryan", path, { prices: { hospital: 100 } })).status).toBe(403);
     expect((await post("marco", path, { prices: { hospital: 100 } })).status).toBe(403);
-    const negative = await post("sarla", path, { prices: { hospital: -5 } });
+    // Management approves orders; the prices are Inventory's.
+    expect((await post("sarla", path, { prices: { hospital: 100 } })).status).toBe(403);
+    const negative = await post("irene", path, { prices: { hospital: -5 } });
     expect(negative.status).toBe(400);
 
     expect(
-      (await post("sarla", path, { prices: { hospital: 126000, bidding: 119000, doctor: null } }))
+      (await post("irene", path, { prices: { hospital: 126000, doctor: null } }))
         .status,
     ).toBe(200);
-    const page = await detail(medicine.id, "sarla");
-    expect(page.prices).toEqual({ patient: 140000, hospital: 126000, bidding: 119000 });
+    const page = await detail(medicine.id, "irene");
+    expect(page.prices).toEqual({ patient: 140000, hospital: 126000 });
     expect(
       page.priceChanges
-        .slice(0, 3)
+        .slice(0, 2)
         .map((row) => `${row.what}: ${row.old} -> ${row.new}`)
         .sort(),
     ).toEqual([
-      "Bidding price: null -> 119000",
       "Doctor price: 125000 -> null",
       "Hospital price: 128000 -> 126000",
     ]);
     // Saving the same prices again changes nothing and logs nothing.
     await post("naresh", path, { prices: { hospital: 126000 } });
-    expect((await detail(medicine.id, "sarla")).priceChanges.length).toBe(page.priceChanges.length);
+    expect((await detail(medicine.id, "irene")).priceChanges.length).toBe(page.priceChanges.length);
   });
 
   it("run a dated promo and end it", async () => {
     const { medicine } = await named("Imatinib");
     const path = `/api/inventory/medicines/${medicine.id}/promos`;
     const today = todayManila();
-    const backwards = await post("sarla", path, {
+    const backwards = await post("irene", path, {
       name: "Launch",
       amount: 350000,
       startsOn: today,
@@ -256,7 +301,7 @@ describe("prices and promos", () => {
     expect((await backwards.json()).error.field).toBe("endsOn");
     expect(
       (
-        await post("sarla", path, {
+        await post("irene", path, {
           name: "Launch",
           amount: 350000,
           startsOn: today,
@@ -266,7 +311,7 @@ describe("prices and promos", () => {
     ).toBe(200);
     const [promo] = (await detail(medicine.id)).promos;
     expect(promo).toMatchObject({ name: "Launch", state: "now" });
-    expect((await post("sarla", `/api/inventory/promos/${promo?.id}/end`)).status).toBe(200);
+    expect((await post("irene", `/api/inventory/promos/${promo?.id}/end`)).status).toBe(200);
     expect((await detail(medicine.id)).promos[0]?.state).toBe("ended");
   });
 });
@@ -335,8 +380,9 @@ describe("all medicines", () => {
   it("lists every medicine with its details, every price, the promo and its stock", async () => {
     const response = await get("ryan", "/api/inventory/medicines");
     expect(response.status).toBe(200);
-    // The catalogue's reads, plus one of what placed orders have promised and one of the offers.
-    expect(queries(response)).toBe(7);
+    // The catalogue's reads, plus one of what placed orders have promised, one of the offers and
+    // one of the bundles running.
+    expect(queries(response)).toBe(8);
     const page = (await response.json()) as import("../types").Catalogue;
     const anastrozole = page.rows.find((row) => row.name === "Anastrozole");
     expect(anastrozole).toMatchObject({
@@ -408,23 +454,23 @@ describe("pieces and packs", () => {
     expect((await detail(id)).medicine).toMatchObject({ unit: "capsule", packSize: 30 });
 
     // ₱12 a capsule to a patient, ₱330 for the whole box (cheaper than 30 x ₱12); hospitals by the piece only.
-    await post("sarla", path, {
+    await post("irene", path, {
       prices: { patient: 1200, hospital: 1000 },
       packPrices: { patient: 33000 },
     });
-    let page = await detail(id, "sarla");
+    let page = await detail(id, "irene");
     expect(page.prices).toEqual({ patient: 1200, hospital: 1000 });
     expect(page.packPrices).toEqual({ patient: 33000 });
 
     // A box price alone sets the piece price from it: ₱270 a box of 30 is ₱9 a capsule.
-    await post("sarla", path, { prices: {}, packPrices: { doctor: 27000 } });
-    page = await detail(id, "sarla");
+    await post("irene", path, { prices: {}, packPrices: { doctor: 27000 } });
+    page = await detail(id, "irene");
     expect(page.prices.doctor).toBe(900);
     expect(page.packPrices.doctor).toBe(27000);
 
     // Taking the piece price off takes the pack price with it.
-    await post("sarla", path, { prices: { patient: null }, packPrices: {} });
-    page = await detail(id, "sarla");
+    await post("irene", path, { prices: { patient: null }, packPrices: {} });
+    page = await detail(id, "irene");
     expect(page.prices.patient).toBeUndefined();
     expect(page.packPrices.patient).toBeUndefined();
     expect(page.priceChanges.map((row) => row.what)).toContain("Patient price, whole pack");

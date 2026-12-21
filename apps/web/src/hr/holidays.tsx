@@ -14,7 +14,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useTowns } from "../mr/towns";
 import { FIELD } from "../org/dialogs";
-import { Button, CARD, Dialog, PageHead, PageState, Pill, Problem, useAction } from "../ui";
+import { Button, CARD, Dialog, Label, PagedList, PageHead, PageState, Pill, Problem, useAction } from "../ui";
 import { type WorkTown, WorkTownPicker } from "./work-town";
 
 const dayWords = (day: string) =>
@@ -26,17 +26,6 @@ const dayWords = (day: string) =>
   });
 const monthWords = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", { month: "long", timeZone: "UTC" });
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
-}
 
 const where = (one: HolidayRow) =>
   one.scope === "national" ? "Nationwide" : one.town ? `${one.town}, ${one.province}` : `All of ${one.province}`;
@@ -438,7 +427,8 @@ export function HrHolidaysPage() {
             <h2 className="border-b border-slate-100 px-4 py-2 text-sm font-semibold text-slate-900">
               {monthWords(`${key}-01`)} ({list.length})
             </h2>
-            <ul className="divide-y divide-slate-100">{list.map((one) => row(one))}</ul>
+            {/* Twenty at a time (the user, 12 Dec: no long lists). */}
+            <PagedList rows={list.map((one) => row(one))} resetKey={String(year)} />
           </section>
         ))}
         </>
@@ -455,7 +445,9 @@ export function HrHolidaysPage() {
           >
             {showArchived ? "Hide" : "Show"} {archived.length} archived
           </button>
-          {showArchived && <ul className="divide-y divide-slate-100 bg-slate-50/60">{archived.map((one) => row(one))}</ul>}
+          {showArchived && (
+            <PagedList rows={archived.map((one) => row(one))} resetKey={String(year)} className="divide-y divide-slate-100 bg-slate-50/60" />
+          )}
         </section>
       )}
       {adding && <AddHoliday year={year} onClose={() => setAdding(false)} />}

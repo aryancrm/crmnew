@@ -250,29 +250,30 @@ describe("adding a customer", () => {
     expect(taken.status).toBe(409);
   });
 
-  it("takes a hospital from the field only with its licence, then its three papers (the hub's form)", async () => {
-    const bare = await post("ryan", "/api/customers", {
-      kind: "hospital",
-      name: "Pasay Licensed Hospital",
-      city: "Pasay",
-      phone: "0918 777 1212",
-    });
-    expect(bare.status).toBe(400);
-    expect((await bare.json()).error.message).toContain("TIN, licence owner, LTO number");
+  it("takes a hospital with what is known; its licence and three papers are filled after, onto its file (12 Dec)", async () => {
     const made = await post("ryan", "/api/customers", {
       kind: "hospital",
       name: "Pasay Licensed Hospital",
       city: "Pasay",
       phone: "0918 777 1212",
-      tin: "123-456-789-000",
-      licenceOwner: "Dr. Ana Cruz",
-      licenceNo: "LTO-3000-001",
-      ltoType: "Hospital",
-      licenceIssued: "2025-01-10",
-      licenceExpires: "2028-01-10",
     });
     expect(made.status).toBe(200);
     const id = (await made.json()).id as number;
+    expect((await page("sarla", id)).missing).toContain("TIN");
+    // The order form fills what is missing; nothing already on file is wiped.
+    expect(
+      (
+        await post("ryan", `/api/customers/${id}/complete`, {
+          tin: "123-456-789-000",
+          licenceOwner: "Dr. Ana Cruz",
+          licenceNo: "LTO-3000-001",
+          ltoType: "Hospital",
+          licenceIssued: "2025-01-10",
+          licenceExpires: "2028-01-10",
+        })
+      ).status,
+    ).toBe(200);
+    expect((await post("ryan", `/api/customers/${id}/complete`, { tin: "" })).status).toBe(200);
     const first = await page("sarla", id);
     expect(first.customer).toMatchObject({ licenceOwner: "Dr. Ana Cruz", ltoType: "Hospital", review: "to_review" });
     expect(first.missing).toEqual(["BIR 2303", "LTO permit", "Business permit"]);
@@ -357,10 +358,17 @@ describe("adding a customer", () => {
       { name: "Rosario Santos", kind: "patient", why: "phone", phone: "•••• 0142", mine: true },
     ]);
     // Davao isn't Ryan's: he learns it exists, not its details, and can't open it.
-    expect(await check("ryan", "name=davao%20doc")).toMatchObject([
+    expect(await check("ryan", "name=davao%20doctors%20hosp")).toMatchObject([
       { name: "Davao Doctors Hospital", why: "name", mine: false },
     ]);
     expect(await check("ryan", "name=da")).toEqual([]);
+    // Spelled a little wrong: still found, so a typo isn't added as someone new (12 Dec).
+    expect(await check("ryan", "name=Davao%20Doctrs%20Hospitl")).toMatchObject([{ name: "Davao Doctors Hospital" }]);
+    expect(await check("ryan", "name=Rosaro%20Santos")).toMatchObject([{ name: "Rosario Santos", why: "name" }]);
+    expect(await check("ryan", "name=Zzyzx%20Qwerty")).toEqual([]);
+    // A title or a first name alone isn't a match: no list of every doctor (12 Dec).
+    expect(await check("ryan", "name=Dr.%20Ros")).toEqual([]);
+    expect(await check("ryan", "name=Dr.%20Rosario%20Santos")).toMatchObject([{ name: "Rosario Santos" }]);
   });
 });
 

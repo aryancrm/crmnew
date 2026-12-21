@@ -329,8 +329,9 @@ function WaitingPanel() {
   );
 }
 
-/** What to buy: medicines whose free stock and what is already coming fall short of their
- *  reorder level, the furthest short first, with a way to start the purchase order. */
+/** What to buy: medicines whose free stock is at or under their reorder level (the same rule as the
+ *  Low stock count and Purchases' "Buy again", 14 Dec), the furthest short first; what is already
+ *  coming is shown beside it. */
 function ReorderPanel() {
   const query = useQuery({
     queryKey: ["inventory", "list"],
@@ -342,16 +343,16 @@ function ReorderPanel() {
   const rows = (query.data?.medicines ?? [])
     .map((row) => {
       const left = row.total - row.promised;
-      return { row, left, short: row.reorderLevel - (left + (row.coming?.qty ?? 0)) };
+      return { row, left, short: Math.max(0, row.reorderLevel - (left + (row.coming?.qty ?? 0))) };
     })
-    .filter(({ row, short }) => row.reorderLevel > 0 && short > 0)
+    .filter(({ row, left }) => row.reorderLevel > 0 && left <= row.reorderLevel)
     .sort((a, b) => b.short / b.row.reorderLevel - a.short / a.row.reorderLevel);
   if (!query.data) return null;
   if (rows.length === 0)
     return (
       <Panel title="To reorder">
         <EmptyState small title="Nothing to reorder">
-          What is free and what is coming covers every reorder level.
+          What is physically available is above every reorder level.
         </EmptyState>
       </Panel>
     );
@@ -371,8 +372,8 @@ function ReorderPanel() {
               </span>
             </Link>
             <span className="shrink-0 text-right">
-              <span className="block text-[13px] font-semibold text-bad tabular-nums">
-                {count(short)} short
+              <span className={`block text-[13px] font-semibold tabular-nums ${short > 0 ? "text-bad" : "text-ink-2"}`}>
+                {short > 0 ? `${count(short)} short` : row.coming ? "Coming covers it" : "At its level"}
               </span>
               <span className="block h-1.5 w-20 overflow-hidden rounded-full bg-slate-100">
                 <span

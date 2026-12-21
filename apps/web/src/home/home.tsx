@@ -26,6 +26,9 @@ import { MyKpis } from "../kpis/my-kpis";
 import { FieldDayCard } from "../mr/home";
 import { FinanceHome } from "../finance/home";
 import { TeamSalesPage } from "../team/team";
+import { CrmDashboardPage } from "../crm/dashboard";
+import { FieldDashboardPage } from "../field/dashboard";
+import { TodayPage } from "../field/today";
 
 export function greeting(): string {
   const hour = Number(
@@ -52,6 +55,15 @@ export function Home() {
   // The Admin login's Home is its Overview: users, sign-ins, security and the system (30 Nov).
   if (me.role === "admin") return <AdminDashboardPage />;
   if (me.role === "ceo") return <CeoHomePage />;
+  // The CRM's Home is Today (PLAN 49): who needs the seller today.
+  if (me.workspace === "crm" && ["medrep", "team_lead", "manager"].includes(me.role)) return <CrmDashboardPage />;
+  // Field's Home is its Dashboard (PLAN 50): the field's KPIs, the day's route.
+  if (
+    (me.workspace === "field" && ["medrep", "team_lead", "manager"].includes(me.role)) ||
+    (!me.workspace && me.role === "medrep" && me.field)
+  )
+    // A field MedRep's Home is Today (15 Dec 2026); their KPIs are on My numbers (/field/numbers).
+    return me.role === "medrep" ? <TodayPage /> : <FieldDashboardPage />;
   if (me.role === "team_lead" || me.role === "manager") return <TeamSalesPage />;
   if (me.role === "inventory") return <Navigate to="/inventory/overview" replace />;
   if (me.role === "management") return <ManagementHome />;

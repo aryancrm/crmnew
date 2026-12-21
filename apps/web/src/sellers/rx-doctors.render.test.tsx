@@ -442,6 +442,7 @@ describe("visits a month, never Tier (the doctor master, 29 Nov)", () => {
   it("says My day's picker line as visits a month and done", () => {
     const row = { city: "Manila", specialty: null, detail: null, visitsThisMonth: 0, assignedTo: null } as unknown as Parameters<typeof pickLine>[0];
     expect(pickLine(row, day({}), 603, "2026-11-29")).toBe("2 a month · 0 done · refill 14 Dec · Manila");
-    expect(pickLine(row, day({ tier: null, due: 0 }), 603, "2026-11-29")).toBe("Not on my list · Manila");
+    expect(pickLine(row, day({ tier: null, due: 0 }), 603, "2026-11-29")).toBe("Manila");
+    expect(pickLine({ ...row, specialty: "Cardiology" } as typeof row, day({ tier: null, due: 0 }), 603, "2026-11-29")).toBe("Cardiology · Manila");
   });
 });

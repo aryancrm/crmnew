@@ -11,6 +11,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Card, count, dayLabel, inPacks, PageHead, PageState, Pill, peso, Tile } from "../ui";
 import { EmptyState, NoResults } from "../no-results";
+import { StockViews } from "./views";
 
 // The API's answer (StockReport in apps/api/src/inventory/stock-report.ts), written out here: the
 // web reads the API's types only through @2mg/api/types.
@@ -90,7 +91,7 @@ const signed = (value: number) =>
   value > 0 ? `+${count(value)}` : value < 0 ? `−${count(-value)}` : "—";
 
 export function StockReportPage({
-  title = "Stock report",
+  title = "Medicines & stock",
   sub,
 }: {
   /** Another page's own name for it (Dispatch's Medicines & stock, 29 Nov). */
@@ -162,6 +163,7 @@ export function StockReportPage({
           </a>
         }
       />
+      <StockViews />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[16rem] flex-[1_1_18rem]">
@@ -237,7 +239,7 @@ export function StockReportPage({
         />
         <Tile
           // Orders promise a medicine, not a shelf: with one warehouse picked this stays the company's figure, and says so.
-          label={warehouse ? "Free to sell · all warehouses" : "Free to sell"}
+          label={warehouse ? "Physically available · all warehouses" : "Physically available"}
           value={count(totals.free)}
           sub={
             totals.promised > 0
@@ -427,7 +429,7 @@ export function StockReportPage({
       <p className="text-[13px] text-ink-2">
         Received: bought, opening stock or added. Moved: to and from other warehouses. Went out:
         packed for orders (less what came back) and samples. Counted: what a stock count found over
-        or short. Promised and free to sell are for the whole medicine, in all warehouses.
+        or short. Promised and physically available are for the whole medicine, in all warehouses.
       </p>
     </div>
   );
@@ -452,7 +454,7 @@ function MedicineHead({
               {line.medicine}
             </Link>
             <span className="ml-2 text-xs text-ink-2">
-              {[line.sku, line.code].filter(Boolean).join(" · ")}
+              {line.sku ?? line.code}
             </span>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-ink-2">
@@ -467,7 +469,7 @@ function MedicineHead({
               </span>
             )}
             <span className={`font-semibold ${line.free === 0 ? "text-bad" : "text-ink"}`}>
-              {count(line.free)} free to sell
+              {count(line.free)} physically available
               {inPacks(line.free, line.packSize) ? ` (${inPacks(line.free, line.packSize)})` : ""}
             </span>
           </div>

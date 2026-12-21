@@ -4,6 +4,7 @@
 // Online channel's MedRep. Where a case stands is read from all of that every time, in the old
 // CRM's road steps, so it can never disagree with its papers or its order.
 
+import { hasFeature } from "../companies/context";
 import { bytesOf, keepFile } from "../files/store";
 import { type SQL, sql } from "drizzle-orm";
 import { refillOf, setRefill } from "../customers/reorders";
@@ -116,6 +117,8 @@ type LeadRow = {
   quoteSentAt: string | null;
   glAppliedOn: string | null;
   glLetterNo: string | null;
+  cashAdded: number | null;
+  fulfilment: "pickup" | "deliver" | null;
   glAmount: number | null;
   glLetterOn: string | null;
   glVerifiedAt: string | null;
@@ -178,6 +181,7 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
      from customer bc where bc.id = l.customer_id and bc.kind <> 'patient') as "buyerTerms",
   l.quote_lines as "quoteLines", l.quote_road as "quoteRoad", l.quote_agency as "quoteAgency", ${iso("l.quote_saved_at")} as "quoteSavedAt",
   l.quote_sent_via as "quoteSentVia", ${iso("l.quote_sent_at")} as "quoteSentAt", ${day("l.gl_applied_on")} as "glAppliedOn",
+  l.cash_added::int as "cashAdded", l.fulfilment,
   l.gl_letter_no as "glLetterNo", l.gl_amount::int as "glAmount", ${day("l.gl_letter_on")} as "glLetterOn", ${iso("l.gl_verified_at")} as "glVerifiedAt",
   ${day("l.gl_expires_on")} as "glExpiresOn", ${day("l.claim_sent_on")} as "claimSentOn", l.claim_ref as "claimRef", l.canvass, l.desk,
   -- Who the case came to PAP from, and the channel their sale counts in (their main seat's, on the target sheet).
@@ -221,13 +225,13 @@ const quotedFor = (row: LeadRow) =>
   (row.road !== "gl" || row.quoteAgency === row.agency);
 
 /** The kinds of business that may buy through the desk, and the price list each buys from (the
- *  order form's own: a government buyer at the bidding price). */
+ *  order form's own: a government buyer at the Hospital price, as there is no Bidding list price). */
 export const BUYER_BUSINESSES: { key: BuyerBusiness; label: string; price: string }[] = [
   { key: "drugstore", label: "Drugstore / pharmacy", price: "drugstore" },
   { key: "hospital", label: "Hospital", price: "hospital" },
   { key: "doctor", label: "Doctor / clinic", price: "doctor" },
   { key: "distributor", label: "Distributor", price: "distributor" },
-  { key: "government", label: "Government", price: "bidding" },
+  { key: "government", label: "Government", price: "hospital" },
 ];
 /** The price list a case's buyer buys from: the patient price, or the business kind's own. */
 const priceListOf = (buyer: BuyerBusiness | null) =>
@@ -256,7 +260,17 @@ function factsOf(row: LeadRow): CaseFacts {
     // A prescription is asked for whenever a patient buys (Aryan, 17 Nov), over the counter or not:
     // Management approves the order only with it. A business buying (a drugstore through the
     // desk) is not a patient's purchase: the order line checks its licence instead.
-    rxNeeded: !row.buyerKind,
+    // An order placed on a website is the exception (Aryan, 13 Dec: "see what the website already
+    // took; don't check it again"): the website sells a prescription medicine only with its
+    // prescription, so an order of over-the-counter medicines alone asks for none here either.
+    rxNeeded:
+      !row.buyerKind &&
+      !(
+        row.caseType === "website_order" &&
+        row.quoteLines.length > 0 &&
+        row.quoteLines.every((line) => !line.rx)
+      ),
+    website: row.caseType === "website_order" && row.road === "regular",
     files: new Set(row.kinds),
     glApplied: Boolean(row.glAppliedOn),
     glLetter: Boolean(row.glLetterNo) || row.kinds.includes("gl_letter"),
@@ -291,7 +305,7 @@ function cardOf(row: LeadRow): LeadCard {
   const facts = factsOf(row);
   const step = roadStepOf(facts);
   const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
-  const needed = papersFor(row.road, facts.rxNeeded);
+  const needed = papersFor(row.road, facts.rxNeeded, facts.website);
   return {
     id: row.id,
     code: row.code,
@@ -915,7 +929,7 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
   const facts = factsOf(row);
   const step = roadStepOf(facts);
   const { steps, index, words } = stepsOf(row.road, step, facts.order?.letGo ?? 0);
-  const needed = papersFor(row.road, facts.rxNeeded);
+  const needed = papersFor(row.road, facts.rxNeeded, facts.website);
   // Senior / PWD is one road with one ID (18 Nov): its slot holds either card, each file saying
   // which it is; the PWD ID's own slot is left out there.
   const oneId = discountRoad(row.road);
@@ -996,6 +1010,8 @@ export async function leadCase(db: Database, me: Me, id: number): Promise<LeadCa
       quoteSentAt: row.quoteSentAt,
       glAppliedOn: row.glAppliedOn,
       glLetterNo: row.glLetterNo,
+      cashAdded: row.cashAdded,
+      fulfilment: row.fulfilment,
       glAmount: row.glAmount,
       glLetterOn: row.glLetterOn,
       glVerifiedAt: row.glVerifiedAt,
@@ -1321,6 +1337,9 @@ export const HAND_OVER_ROLES: readonly Role[] = ["medrep", "team_lead", "manager
 
 /** The PAP person a guarantee-letter case goes to: the PAP MedRep with the fewest open cases. */
 async function papPerson(tx: Runner): Promise<{ id: number; name: string } | null> {
+  // A company without PAP (our control panel's switch, 11 Dec 2026) has nobody on it: its
+  // guarantee-letter cases stay where they are, as with nobody seated on PAP.
+  if (!hasFeature("pap")) return null;
   const [found] = await rows<{ id: number; name: string }>(
     tx,
     sql`select p.id::int as id, p.name from person p
@@ -1413,9 +1432,18 @@ export async function handToPap(
     city?: string | null;
     address?: string | null;
     doctorId?: number | null;
+    customerId?: number | null;
+    glNumber?: string | null;
+    glDate?: string | null;
+    glAmount?: number | null;
+    cashAdded?: number | null;
+    fulfilment?: "pickup" | "deliver" | null;
+    items?: { medicineId: number; qty: number }[] | null;
+    handoff?: Record<string, unknown> | null;
   },
 ): Promise<number> {
   allow(me, HAND_OVER_ROLES, "hand a patient to PAP");
+  if (!hasFeature("pap")) throw new Refusal(403, "no_pap", "This company has no PAP: place the guarantee-letter order yourself.");
   if (isPapRep(me)) throw new Refusal(400, "invalid", "You are PAP: start the PAP case yourself.");
   const name = input.name.trim();
   if (!name) throw new Refusal(400, "invalid", "Type the patient's name.", "name");
@@ -1433,14 +1461,39 @@ export async function handToPap(
     if (doctorId && !doctor) throw new Refusal(400, "invalid", "Pick a doctor from your doctors.", "doctorId");
     const pap = await papPerson(tx);
     if (!pap) throw new Refusal(409, "not_now", "Nobody is on PAP yet. Ask the Admin to seat the PAP person.");
+    if (input.customerId) {
+      const [patient] = await rows(tx, sql`select 1 from customer where id = ${input.customerId} and active`);
+      if (!patient) throw new Refusal(400, "invalid", "Pick the patient from your customers.", "customerId");
+    }
+    // The medicines asked, in words for the case's card, from the form's lines when it sent them.
+    const items = input.items ?? [];
+    const named = items.length
+      ? await rows<{ id: number; name: string }>(
+          tx,
+          sql`select id::int as id, name || coalesce(' ' || strength, '') as name from medicine where id in ${sql.raw(`(${items.map((one) => Number(one.medicineId)).join(",")})`)}`,
+        )
+      : [];
+    const asked =
+      clean(input.request) ??
+      (items.length
+        ? items.map((one) => `${named.find((row) => row.id === one.medicineId)?.name ?? "A medicine"} × ${one.qty}`).join("\n")
+        : null);
     const [made] = await rows<{ id: number }>(
       tx,
       sql`insert into lead (desk, source, name, patient_name, phone, phone_key, city, address, road, agency, request, assigned_to, origin_person_id, created_by, opened_at, doctor_id)
         values ('pap', 'referral', ${name}, ${clean(input.patientName) ?? name}, ${formatPhone(input.phone ?? "")}, ${phoneKey(input.phone ?? "")},
-          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${clean(input.request)}, ${pap.id}, ${me.id}, ${me.id}, null, ${doctorId})
+          ${clean(input.city)}, ${clean(input.address)}, 'gl', ${input.agency}, ${asked}, ${pap.id}, ${me.id}, ${me.id}, null, ${doctorId})
         returning id::int as id`,
     );
     const id = made?.id as number;
+    if (input.customerId || input.glNumber || input.glDate || input.glAmount != null || input.fulfilment || input.handoff || items.length)
+      await tx.execute(
+        sql`update lead set customer_id = ${input.customerId ?? null}, gl_letter_no = ${clean(input.glNumber)},
+              gl_letter_on = ${clean(input.glDate)}::date, gl_amount = ${input.glAmount ?? null},
+              cash_added = ${input.cashAdded ?? null}, fulfilment = ${input.fulfilment ?? null},
+              handoff = ${JSON.stringify({ ...(input.handoff ?? {}), items })}::jsonb
+            where id = ${id}`,
+      );
     await tx.execute(
       sql`with next as (update counter set value = value + 1 where name = 'lead' returning value)
         update lead set code = 'ENQ-' || lpad(next.value::text, 5, '0') from next where lead.id = ${id}`,
@@ -1613,12 +1666,14 @@ export async function saveQuote(
       "lines",
     );
   // Priced from the buyer's own list: the patient price, or a business's (a drugstore's).
-  const [buying] = await rows<{ buyer: BuyerBusiness | null }>(
+  const [buying] = await rows<{ buyer: BuyerBusiness | null; website: boolean }>(
     db,
-    sql`select buyer_kind as buyer from lead where id = ${id}`,
+    sql`select buyer_kind as buyer, (case_type = 'website_order' and road = 'regular') as website from lead where id = ${id}`,
   );
   const buyer = buying?.buyer ?? null;
   const list = priceListOf(buyer);
+  // A plain website order's case is priced from the Website list where the medicine has one (13 Dec).
+  const website = Boolean(buying?.website) && !buyer;
   const medicines = await rows<{
     id: number;
     name: string;
@@ -1630,7 +1685,8 @@ export async function saveQuote(
     db,
     // The medicine said once (medicine_label, the full check: "AnnaGet 1mg 1mg" on the quotation).
     sql`select m.id::int as id, medicine_label(m.name, m.strength) as name, m.vat, m.rx, m.pack_size::int as "packSize",
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list}) as price
+        coalesce(${website ? sql`(select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website')` : sql`null::int`},
+          (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list})) as price
       from medicine m where m.active and m.id in (${sql.join(
         ids.map((value) => sql`${value}`),
         sql`, `,
@@ -1649,7 +1705,7 @@ export async function saveQuote(
       throw new Refusal(
         400,
         "invalid",
-        `${medicine.name} has no ${list === "bidding" ? "bidding" : buyerWord(buyer).split(" / ")[0]} price yet. Ask Inventory to set one.`,
+        `${medicine.name} has no ${buyerWord(buyer).split(" / ")[0]} price yet. Ask Inventory to set one.`,
         `lines.${index}.medicineId`,
       );
     if (!Number.isInteger(line.qty) || line.qty <= 0)
@@ -2218,6 +2274,22 @@ export async function orderFromLead(
         ? "senior"
         : row.road;
   const relief = discountRoad(row.road) ? { kind: reliefKind as "senior" | "pwd" } : null;
+  // A website order's lines are read against the Website list where the medicine has a price on
+  // it (Aryan, 13 Dec: the website's price is the CRM's own, so it is no price above the list).
+  const siteOrder = row.caseType === "website_order" && !row.buyerKind;
+  const onWebsiteList = new Set(
+    siteOrder && row.road === "regular" && row.quoteLines.length
+      ? (
+          await rows<{ id: number }>(
+            db,
+            sql`select medicine_id::int as id from medicine_price where buyer_type = 'website' and medicine_id in (${sql.join(
+              row.quoteLines.map((line) => sql`${line.medicineId}`),
+              sql`, `,
+            )})`,
+          )
+        ).map((one) => one.id)
+      : [],
+  );
   return placeOrder(
     db,
     me,
@@ -2233,7 +2305,7 @@ export async function orderFromLead(
       items: row.quoteLines.map((line) => ({
         medicineId: line.medicineId,
         qty: line.qty,
-        priceKind: priceListOf(row.buyerKind),
+        priceKind: onWebsiteList.has(line.medicineId) ? "website" : priceListOf(row.buyerKind),
         unitPrice: line.unitPrice,
         reason: line.reason ?? (line.unitPrice !== line.listPrice ? `As quoted on ${row.code}` : null),
       })),
@@ -2257,6 +2329,7 @@ export async function orderFromLead(
             : { terms: paying === "cod" ? "cod" : "advance", days: null },
       deliveryFee: website?.deliveryFee ?? 0,
       reliefFromCase: true,
+      website: siteOrder,
       leadId: pap ? undefined : id,
       // A case that came to PAP from someone: the sale is theirs (their channel, seat and target).
       creditTo: pap ? (row.originPersonId ?? undefined) : undefined,

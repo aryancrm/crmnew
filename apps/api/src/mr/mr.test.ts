@@ -198,10 +198,19 @@ describe("customers on the field's lists", () => {
     expect((await read<ClientPage>("naresh", `/api/mr/clients/${customers.doctor2}`)).client.name).toBe("Dr. Ana Lim");
     expect((await send("naresh", `/api/mr/clients/${customers.doctor2}/profile`, { prefTime: "x" })).status).toBe(403);
   });
+  it("pins a customer's place on the map: the MedRep's first pin, then only their lead moves it (15 Dec)", async () => {
+    const at = `/api/mr/clients/${customers.doctor2}/pin`;
+    expect((await send("ryan", at, { place: "51.5,-0.1" })).status).toBe(400);
+    expect((await send("naresh", at, { place: "14.55,121.02" })).status).toBe(403);
+    await ok("ryan", at, { place: "14.55,121.02" });
+    expect((await send("ryan", at, { place: "14.56,121.03" })).status).toBe(409);
+    await ok("daniel", at, { place: "14.56,121.03" });
+    expect((await read<ClientPage>("ryan", `/api/mr/clients/${customers.doctor2}`)).client.pin).toBe("14.560000,121.030000");
+  });
 });
 
 describe("the MedRep's day", () => {
-  it("plans today's visits, starts working (attendance and the day's allowances with it), and wants an objective before I'm here", async () => {
+  it("plans today's visits, starts working (attendance and the day's allowances with it), and checks in before the purpose is picked", async () => {
     const planned = await ok("ryan", "/api/mr/visits", {
       day: today(),
       customerIds: [customers.hospital, customers.doctor, customers.firm, customers.doctor2],
@@ -233,7 +242,6 @@ describe("the MedRep's day", () => {
     expect(attendance?.n).toBe(1);
     const [lines] = await rows<{ n: number }>(db, sql`select count(*)::int as n from field_expense where person_id = ${ids.ryan} and auto`);
     expect(lines?.n).toBe(2);
-    expect((await send("ryan", `/api/mr/visits/${visits.hospital}/check-in`, { place: "14.5545,120.9960" })).status).toBe(400);
     await ok("ryan", `/api/mr/visits/${visits.hospital}/plan`, { objectives: ["business_call", "payment"] });
     await ok("ryan", `/api/mr/visits/${visits.hospital}/check-in`, { place: "14.5545,120.9960" });
     // One place at a time.

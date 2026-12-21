@@ -17,16 +17,18 @@ import type {
   FormDetails,
   FormKind,
   IncidentDetails,
+  LeaveDay,
   LeaveKind,
   Me,
   MySignature,
   OtType,
   Printout,
 } from "../types";
-import { leaveDays, schedulesOf } from "./attendance";
+import { schedulesOf } from "./attendance";
+import { countDays, leaveDatesSql } from "./leave-days";
 import { holidayNamesOf } from "./holidays";
 import { mayReadForm } from "./forms";
-import { KIND_WORDS, mayReadLeave } from "./leave";
+import { datesWords, KIND_WORDS, mayReadLeave } from "./leave";
 import { OT_TYPES } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
 
@@ -160,6 +162,7 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
       from: string;
       to: string;
       halfDay: boolean;
+      dates: LeaveDay[];
       reason: string | null;
       status: string;
       note: string | null;
@@ -171,7 +174,7 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
         l.second_approver_id::int as "secondApproverId", l.decided_by::int as "decidedById", d.name as "decidedBy",
         d.role as "decidedRole", ${iso("l.decided_at")} as "decidedAt", l.made_by::int as "madeById", ${iso("l.made_at")} as "madeAt",
         l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from", to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay",
-        l.reason, l.status, l.decision_note as note,
+        ${leaveDatesSql("l")} as dates, l.reason, l.status, l.decision_note as note,
         (select count(*)::int from leave_file f where f.leave_id = l.id) + case when l.file_name is null then 0 else 1 end as files
       from person_leave l join person p on p.id = l.person_id left join employee e on e.person_id = p.id
         left join person a on a.id = l.approver_id left join person d on d.id = l.decided_by
@@ -186,13 +189,12 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
     schedulesOf(db, [line.personId]),
     holidayNamesOf(db, line.personId, line.from, line.to),
   ]);
-  const days = leaveDays(
-    line.from,
-    line.to,
-    line.halfDay,
+  const counted = countDays(
+    line.dates,
     schedules.get(line.personId) ?? DEFAULT_SCHEDULE,
     new Set(holidays.keys()),
   );
+  const days = counted.days;
   // Decided by whom it went to (first or second approver): the superior's box; by HR: HR's.
   const byApprover =
     line.decidedById !== null &&
@@ -212,9 +214,10 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
       { label: "Kind of leave", value: KIND_WORDS[line.kind].replace(/^./, (c) => c.toUpperCase()) },
       {
         label: "Dates",
-        value: line.from === line.to ? dayWords(line.from) : `${dayWords(line.from)} to ${dayWords(line.to)}`,
+        value: datesWords(line.dates) || (line.from === line.to ? dayWords(line.from) : `${dayWords(line.from)} to ${dayWords(line.to)}`),
       },
-      { label: "Working days", value: line.halfDay ? "Half a day" : String(days) },
+      { label: "Working days", value: days === 0.5 ? "Half a day" : String(days) },
+      ...(counted.unpaid ? [{ label: "Without pay", value: `${counted.unpaid} of them (past the credits left)` }] : []),
       { label: "Reason", value: line.reason ?? "—" },
       ...(line.files ? [{ label: "Proof attached", value: `${line.files} file${line.files === 1 ? "" : "s"}` }] : []),
       ...(ownFiling ? [] : [{ label: "Recorded by", value: "HR, for the employee" }]),

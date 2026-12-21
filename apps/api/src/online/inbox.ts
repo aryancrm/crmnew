@@ -2,7 +2,7 @@
 // first), the conversation itself (theirs, ours and the desk's notes), the reply, and the
 // channels' settings: which pages and mailboxes are connected and how their reading goes.
 
-import { pushCatalog, pushCatalogs } from "./catalog";
+import { pushCatalog, sendCatalogsOnce, watchCatalog } from "./catalog";
 import { type SQL, sql } from "drizzle-orm";
 import { companyNow, isHomeCompany } from "../companies/context";
 import { type Database, rows } from "../db/index";
@@ -316,6 +316,8 @@ export async function setIntake(
  * don't). `working` says whether the company works now: a paused one's pages wait.
  */
 export function startChannelJobs(db: Database, working: () => boolean = () => true): void {
+  // A save sends the websites what changed at once (online/catalog.ts nudgeCatalog).
+  watchCatalog(db);
   let busy = false;
   let fullRounds = 0;
   const tick = async (full: boolean) => {
@@ -329,7 +331,7 @@ export function startChannelJobs(db: Database, working: () => boolean = () => tr
         // each save and every six hours).
         fullRounds += 1;
         if (fullRounds % 5 === 1)
-          await pushCatalogs(db).catch((error) =>
+          await sendCatalogsOnce(db).catch((error) =>
             console.warn("channels: the stock link didn't send:", error instanceof Error ? error.message : error),
           );
         const accounts = await rows<{ id: number; kind: "messenger" | "email" }>(

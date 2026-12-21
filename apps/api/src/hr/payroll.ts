@@ -191,8 +191,10 @@ async function workOut(
       if (day.absent) a.absent += 1;
       if (day.leave) {
         const share = day.halfDay ? 0.5 : 1;
-        if (day.leave === "lwop") a.unpaidLeave += share;
-        else a.paidLeave[day.leave] += share;
+        // Without pay: leave without pay, and a paid leave's days past the credits (14 Dec 2026).
+        // Maternity / paternity counts with the other paid leave.
+        if (day.leave === "lwop" || day.unpaidLeave) a.unpaidLeave += share;
+        else a.paidLeave[day.leave === "ml" ? "other" : day.leave] += share;
       }
       a.lateMinutes += day.lateMinutes;
       a.undertimeMinutes += day.undertimeMinutes;

@@ -37,6 +37,7 @@ const items = z
       unitPrice: z.number().int().min(0, "Type the rate.").max(1_000_000_00, "That rate is too high.").nullish(),
       reason: optional(300),
       free: z.boolean().optional(),
+        bundleId: z.number().int().positive().nullish(),
     }),
   )
   .min(1, "Add at least one medicine.")

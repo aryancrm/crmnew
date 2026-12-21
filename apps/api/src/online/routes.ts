@@ -31,6 +31,7 @@ import {
   setBuyer,
   setCasePoints,
 } from "./service";
+import { onlineBusiness } from "./business";
 import { tellCase } from "./case-mail";
 import { tellCustomer } from "./tell";
 
@@ -105,10 +106,23 @@ export function onlineRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
         city: z.string().max(120).nullish(),
         address: z.string().max(400).nullish(),
         doctorId: z.number().int().positive().nullish(),
+        // The order form handed over whole (12 Dec): the customer, the letter, the medicines, delivery.
+        customerId: z.number().int().positive().nullish(),
+        glNumber: z.string().trim().max(80).nullish(),
+        glDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the letter's date.").nullish(),
+        glAmount: z.number().int().min(0).nullish(),
+        cashAdded: z.number().int().min(0).nullish(),
+        fulfilment: z.enum(["pickup", "deliver"]).nullish(),
+        items: z.array(z.object({ medicineId: z.number().int().positive(), qty: z.number().int().positive() })).max(100).nullish(),
+        handoff: z.record(z.string(), z.unknown()).nullish(),
       }),
     );
     return c.json({ id: await handToPap(db, c.get("me"), input) });
   });
+  // Where the desk's business came from: each website, each Messenger page, what was typed in (15 Dec).
+  app.get("/api/online/business", signedIn, async (c) =>
+    c.json(await onlineBusiness(db, c.get("me"), { from: c.req.query("from"), to: c.req.query("to") })),
+  );
   app.get("/api/leads/:id", async (c) => c.json(await leadCase(db, c.get("me"), idParam(c))));
   app.post("/api/leads/:id", async (c) => {
     await saveLead(db, c.get("me"), idParam(c), (await readBody(c, leadInput)) as LeadInput);

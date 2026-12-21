@@ -20,7 +20,7 @@ import { CONTROL_DIR, migrate } from "../db/migrate";
 import { ensureCompanyTree, makeFirstAdmin } from "../first-admin";
 import { Refusal } from "../http";
 import { freshPassword } from "../org/service";
-import { asCompany, blankDetails, type CompanyRef } from "./context";
+import { asCompany, blankDetails, type CompanyRef, FEATURE_KEYS, type FeatureKey } from "./context";
 import { copyStock, type StockCopied } from "./copy-stock";
 
 export type CompanyRow = {
@@ -34,6 +34,8 @@ export type CompanyRow = {
   database: string | null;
   pausedAt: Date | null;
   pausedReason: string | null;
+  /** The extras it has (context.ts FEATURES), switched in the panel. */
+  features: string[];
   createdAt: Date;
 };
 
@@ -136,7 +138,7 @@ export function memoryPlaces(main?: Database): Places {
 }
 
 const COMPANY_COLUMNS = sql`id::int as id, org_id as "orgId", name, code, login_domain as "loginDomain",
-  database, paused_at as "pausedAt", paused_reason as "pausedReason", created_at as "createdAt"`;
+  database, paused_at as "pausedAt", paused_reason as "pausedReason", features, created_at as "createdAt"`;
 
 const refOf = (row: CompanyRow): CompanyRef => ({
   orgId: row.orgId,
@@ -145,6 +147,7 @@ const refOf = (row: CompanyRow): CompanyRef => ({
   // Without a domain of its own, its short seat logins end in its Org ID (hos1@749607).
   loginDomain: row.loginDomain ?? row.orgId,
   home: row.database === null,
+  features: FEATURE_KEYS.filter((key) => (row.features ?? []).includes(key)),
 });
 
 export type NewCompany = {
@@ -193,9 +196,10 @@ export async function openCompanies(options: {
   const firstStart = !any;
   if (firstStart)
     await control.execute(
-      sql`insert into company (org_id, name, code, login_domain, database)
+      // The first company is ours: it has PAP (11 Dec 2026).
+      sql`insert into company (org_id, name, code, login_domain, database, features)
         values (${await freshOrgId(control)}, ${options.home.name}, ${options.home.code.toUpperCase()},
-          ${options.home.loginDomain.toLowerCase()}, null)`,
+          ${options.home.loginDomain.toLowerCase()}, null, array['pap'])`,
     );
 
   const running = new Map<string, Running>();
@@ -346,7 +350,7 @@ export async function openCompanies(options: {
         sql`insert into setting (key, value) values ('company', ${JSON.stringify(blankDetails(name))}::jsonb)
           on conflict (key) do update set value = excluded.value, updated_at = now()`,
       );
-      const ref: CompanyRef = { orgId, name, code, loginDomain: ownDomain ?? orgId, home: false };
+      const ref: CompanyRef = { orgId, name, code, loginDomain: ownDomain ?? orgId, home: false, features: [] };
       const password = freshPassword();
       let stock: StockCopied | null = null;
       await asCompany(ref, async () => {
@@ -420,6 +424,20 @@ export async function openCompanies(options: {
       if (!row.pausedAt) {
         await control.execute(sql`update company set paused_at = now(), paused_reason = ${reason.trim() || null} where id = ${row.id}`);
         await event(by, row.id, "paused", { reason: reason.trim() || null });
+      }
+      return refresh(orgId);
+    },
+
+    /** Switches an extra on or off for a company (FEATURES). Nothing of its data is touched: its
+     *  screens and its server's answers follow the switch from the next request. */
+    async setFeature(orgId: string, key: FeatureKey, on: boolean, by: number | null) {
+      const row = await rowOf(orgId);
+      if (!row) throw new Refusal(404, "not_found", "No such company.");
+      const had = (row.features ?? []).includes(key);
+      if (had !== on) {
+        const next = on ? [...(row.features ?? []), key] : (row.features ?? []).filter((one) => one !== key);
+        await control.execute(sql`update company set features = ${`{${next.join(",")}}`}::text[] where id = ${row.id}`);
+        await event(by, row.id, on ? "feature_on" : "feature_off", { feature: key });
       }
       return refresh(orgId);
     },

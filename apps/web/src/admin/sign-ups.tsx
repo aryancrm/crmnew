@@ -59,7 +59,7 @@ export function AdminSignUps() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Sign-ups" sub="Confirm who they are and give their seat. They're emailed when accepted." />
+      <PageHead title="Account Requests" sub="Confirm who they are and give their seat. They're emailed when accepted." />
       {data.mailFrom ? (
         <p className="text-xs text-ink-2">Acceptance emails go from {data.mailFrom}.</p>
       ) : (

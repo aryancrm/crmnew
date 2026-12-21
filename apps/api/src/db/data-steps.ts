@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import { carryPersonTargets, ceoDemo } from "../demo/ceo-demo";
 import { applyBiddingSheet, biddingSeatsOffManagement } from "../org/bidding-sheet";
 import { deskLettersToPap } from "../online/service";
+import { fillJoinedWebsitePrices, fillPairedWebsitePrices, fillWebsitePrices } from "../online/website-prices";
 import { hqPhase1 } from "../org/hq-phase1";
 import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
@@ -130,6 +131,106 @@ export const DATA_STEPS: DataStep[] = [
     // until they are given towns on the map or an HQ's name.
     name: "2026-12-07 modern-trade-seats",
     run: async (db, say) => say(`${await markPersonNamed(db, ["MT | ARLENE", "MT | JASPER"])} Modern Trade seats marked: said by their seat from now on`),
+  },  {
+    // The Website price list starts with what the website sells at today (Aryan, 13 Dec; migration
+    // 0214): nothing changes for a customer, and from now on the price is set here.
+    name: "2026-12-13 website-prices",
+    run: (db, say) => fillWebsitePrices(db, say),
+  },
+  {
+    // The stock link went on the same day: the medicines the website is joined to, found by the
+    // id they are sent under, given the website's own price where the first fill missed them (a
+    // name spaced differently), so none shows a sale it never had.
+    name: "2026-12-13 website-prices-joined",
+    run: (db, say) => fillJoinedWebsitePrices(db, say),
+  },
+  {
+    // And the thirteen whose names differ too much to pair by rule, paired by hand.
+    name: "2026-12-13 website-prices-paired",
+    run: (db, say) => fillPairedWebsitePrices(db, say),
+  },
+  {
+    // The practice data's two vendors (Natco Pharma; Beta Drugs Ltd., beside the real BETA DRUGS
+    // LIMITED from Zoho) were in the vendor list and the purchase order's vendor box (Aryan, 14 Dec:
+    // "what is extra"). Put under Inactive, with their history; never one from Zoho, never one with
+    // an order still coming or a document in the books.
+    name: "2026-12-14 practice-vendors-inactive",
+    run: async (db, say) => {
+      const off = await rows<{ name: string }>(
+        db,
+        sql`update supplier s set active = false
+              where s.active and s.zoho_id is null and s.name in ('Natco Pharma', 'Beta Drugs Ltd.')
+                and not exists (select 1 from purchase p where p.supplier_id = s.id and p.state = 'ordered')
+                and not exists (select 1 from book_doc d where d.supplier_id = s.id)
+            returning s.name`,
+      );
+      for (const one of off) say(`${one.name}: put under Inactive`);
+    },
+  },
+  {
+    // Prices, promos and offers are Inventory's, not Management's (Aryan, 14 Dec: "the Inventory
+    // person adds all the prices; Management has nothing to do with it"). Each company's own copy
+    // of who may do what (authz) is moved too: the code's change alone reaches only new companies.
+    name: "2026-12-14 prices-are-inventorys",
+    run: async (db, say) => {
+      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+      if (!ready?.ok) return;
+      const codes = ["inventory.prices.update", "inventory.promo.create", "inventory.offer.create", "inventory.promo.end", "inventory.offer.end"];
+      let moved = 0;
+      for (const code of codes) {
+        const [known] = await rows<{ ok: boolean }>(db, sql`select exists (select 1 from authz.permission where code = ${code}) as ok`);
+        if (!known?.ok) continue;
+        const off = await rows<{ x: number }>(
+          db,
+          sql`delete from authz.permission_set_item i using authz.permission_set s
+                where i.set_id = s.id and s.code = 'role:management' and i.permission = ${code} returning 1 as x`,
+        );
+        const on = await rows<{ x: number }>(
+          db,
+          sql`insert into authz.permission_set_item (set_id, permission)
+                select s.id, ${code} from authz.permission_set s where s.code = 'role:inventory'
+              on conflict do nothing returning 1 as x`,
+        );
+        moved += off.length + on.length;
+      }
+      if (moved) {
+        await db.execute(sql`update authz.state set version = version + 1`);
+        say("prices, promos and offers: Inventory's now, no longer Management's");
+      }
+    },
+  },
+  {
+    // The Online desk reads its own reports (Aryan, 15 Dec: "is the Online report made properly…
+    // which website, which Messenger page, what he typed in"): its Online reports page listed
+    // nothing for it. The desk opens its desk's reports and reports on its enquiries; Management
+    // reads the enquiries too, as it reads the cases. Added to each company's own sets, once.
+    name: "2026-12-15 online-reads-its-reports",
+    run: async (db, say) => {
+      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+      if (!ready?.ok) return;
+      const give: [string, string][] = [
+        ["role:online", "reports.desk_reports.view"],
+        ["role:online", "reports.maker_enquiries.view"],
+        ["role:online", "online.business_sources.view"],
+        ["role:management", "reports.maker_enquiries.view"],
+        ["role:management", "online.business_sources.view"],
+      ];
+      let added = 0;
+      for (const [set, permission] of give) {
+        const made = await rows<{ x: number }>(
+          db,
+          sql`insert into authz.permission_set_item (set_id, permission)
+                select s.id, ${permission} from authz.permission_set s
+                 where s.code = ${set} and exists (select 1 from authz.permission p where p.code = ${permission})
+              on conflict do nothing returning 1 as x`,
+        );
+        added += made.length;
+      }
+      if (added) {
+        await db.execute(sql`update authz.state set version = version + 1`);
+        say(`Online reports: the desk reads its own (${added} permission${added === 1 ? "" : "s"} given)`);
+      }
+    },
   },
 ];
 

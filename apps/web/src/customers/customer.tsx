@@ -3,6 +3,8 @@
 // at their buying inside it, then their parts on the left (orders, medicines, money, enquiries,
 // doctors, details, activity) with the open one on the right. Everything comes from one read.
 
+import { CustomerTimeline } from "./timeline";
+import { hasPap } from "../menus";
 import { RefillCard } from "./refill";
 import { RefillFlow, refillFrom, refillsList } from "./refill-flow";
 import { ActionBar, NextCard, useCustomerWork } from "./customer-work";
@@ -11,6 +13,7 @@ import { FieldPanel } from "../mr/clients";
 import { useMenuLabel } from "../mr/parts";
 import type {
   CustomerCredit,
+  CustomerFieldList,
   CustomerFiles,
   CustomerPage,
   CustomerPaperKind,
@@ -21,7 +24,6 @@ import { CHECK_TITLE, listTitle } from "./customers";
 import { toCallTitle } from "./to-call";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity as ActivityIcon,
   Banknote,
   Check,
   ClipboardList,
@@ -35,6 +37,7 @@ import {
   PhoneCall,
   Pill as PillIcon,
   Plus,
+  Archive,
   ShieldCheck,
   ShoppingBag,
   Stethoscope,
@@ -42,10 +45,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { CustomerList } from "@2mg/api/types";
 import { medicineLabel } from "../inventory/names";
-import { api } from "../api";
+import { api, ApiFailure } from "../api";
 import { EmptyState, NoInvoicesArt } from "../no-results";
 import { Notice } from "../notice";
 import { placesOrders, useMe, lookingOnly } from "../auth";
@@ -162,6 +165,11 @@ export function Customer() {
   const query = useQuery({
     queryKey: ["customers", "one", id, "page"],
     queryFn: () => api<CustomerPage>(`/api/customers/${id}/page`),
+    // Switched off: read only, so every "may" on it is off (the server refuses changes too).
+    select: (page) =>
+      page.customer.active
+        ? page
+        : { ...page, can: Object.fromEntries(Object.entries(page.can).map(([key, value]) => [key, typeof value === "boolean" ? false : value])) as typeof page.can },
   });
   // Their orders before this CRM (Zoho), shared with "Prices given" below: an old customer's
   // tiles say what they bought there too, not "none yet".
@@ -175,6 +183,9 @@ export function Customer() {
   const work = useCustomerWork(me ?? undefined, query.data, id);
 
   const data = query.data;
+  // Merged into another by Clean-up: straight to the one kept.
+  const off = query.error instanceof ApiFailure ? query.error : null;
+  if (!data && off?.code === "merged" && off.field) return <Navigate to={`/customers/${off.field}`} replace />;
   if (!data) return <PageState query={query} what="this customer" />;
   const { customer, can, totals } = data;
   const kind = data.kinds.find((entry) => entry.key === customer.kind);
@@ -192,8 +203,19 @@ export function Customer() {
   /** Where this page is: the pages it opens come back here. */
   const here = `/customers/${customer.id}`;
   // A doctor's page is his master (29 Nov, the doctor master Aryan saw); every other kind as before.
+  // Switched off: the page opens to read only, its history kept (15 Dec); no buttons on it.
+  const offNote = customer.active ? null : (
+    <Notice icon={Archive} title="Switched off">
+      <span className="text-sm text-slate-700">{customer.name} is switched off. Their orders and history are kept here to read; nothing new can be done with them.</span>
+    </Notice>
+  );
   if (customer.kind === "doctor" && data.doctor)
-    return <DoctorMaster data={data} work={work} back={{ label: listLabel, to: listTo }} fromRefills={fromRefills} />;
+    return (
+      <>
+        {offNote && <div className="mx-auto mb-3 max-w-screen-2xl">{offNote}</div>}
+        <DoctorMaster data={data} work={work} back={{ label: listLabel, to: listTo }} fromRefills={fromRefills} />
+      </>
+    );
 
   async function review() {
     const done = await action.run(async () => {
@@ -254,7 +276,7 @@ export function Customer() {
     data.cases && (patient || data.cases.length > 0) ? [["cases", <Cases key="cases" data={data} />]] : [];
   const moneyPart: [string, ReactNode][] = [["money", <Money key="money" data={data} />]];
   // A patient's guarantee-letter cases (29 Nov): first on their page, with "Hand to PAP" when none is open.
-  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
+  const papPart: [string, ReactNode][] = patient ? [["pap", <PapCases key="pap" data={data} handOver={work.can.order && hasPap(me) && HAND_OVER.includes(me?.role ?? "") && me?.channel?.code !== "PAP"} />]] : [];
   // The calls logged with them (29 Nov, the walk: a call logged here showed nowhere on the page).
   const callsPart: [string, ReactNode][] =
     data.calls && (data.calls.count > 0 || work.can.call) ? [["calls", <PhoneCalls key="calls" data={data} onLog={work.can.call ? () => work.run("call") : undefined} />]] : [];
@@ -275,6 +297,7 @@ export function Customer() {
         <Crumbs list={fromRefills ? "Refills due" : listLabel} to={fromRefills ? refillsList(fromRefills) : listTo} />
         <ActionBar actions={work.actions} run={work.run} field={work.field} customerId={customer.id} name={customer.name} />
       </div>
+      {offNote}
 
       <RecordHead
         name={customer.name}
@@ -595,7 +618,7 @@ export function Customer() {
           )}
           {customer.kind === "hospital" && !doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
           <FilesPanel customerId={customer.id} kind={customer.kind} canAdd={can.add && !lookingOnly(me)} />
-          <Activity data={data} />
+          <CustomerTimeline customerId={customer.id} />
         </div>
       </div>
 
@@ -1275,12 +1298,37 @@ function LicencePapers({ data }: { data: CustomerPage }) {
 
 export function Details({ data }: { data: CustomerPage }) {
   const { customer } = data;
+  // The Customer Type's own questions (12 Dec), answered ones only, under the details.
+  const questions = useQuery({ queryKey: ["customer-fields"], queryFn: () => api<CustomerFieldList>("/api/customer-fields") });
+  const profile = customer.profile ?? {};
+  const answered: [string, ReactNode][] = (questions.data?.fields ?? [])
+    .filter((field) => profile[field.key] !== undefined && profile[field.key] !== null && profile[field.key] !== "")
+    .map((field) => {
+      const value = profile[field.key];
+      return [
+        field.label,
+        field.type === "money" && typeof value === "number"
+          ? peso(value)
+          : field.type === "date" && typeof value === "string"
+            ? dayLabel(value)
+            : Array.isArray(value)
+              ? value.join(", ")
+              : String(value),
+      ];
+    });
   const rows: [string, ReactNode][] = [
     ["Customer no.", customer.code],
-    ["Kind", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
+    ["Customer Type", data.kinds.find((entry) => entry.key === customer.kind)?.label ?? customer.kind],
     ["Phone", customer.phone],
     ["Email", customer.email],
     ["Address", customer.address],
+    ["Deliver to", customer.deliveryAddress],
+    [
+      "Person to call",
+      customer.contactName
+        ? [customer.contactName, customer.contactRole, customer.contactPhone].filter(Boolean).join(" · ")
+        : null,
+    ],
     ["City", customer.city],
     ["Barangay", customer.barangay],
     // Its HQ, never the territory's whole name (28 Nov).
@@ -1316,6 +1364,7 @@ export function Details({ data }: { data: CustomerPage }) {
     ["Added by", `${customer.addedBy} · ${timeLabel(customer.addedAt)}`],
     ["Checked by", customer.reviewedBy],
     ["Note", customer.note],
+    ...answered,
   ];
   const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== "");
   return (
@@ -1337,59 +1386,6 @@ export function Details({ data }: { data: CustomerPage }) {
 
 /** What happened on their orders, newest first: the first six, then Show more, twenty at a time
  *  (Aryan, 7 Dec: "it becomes a very big block and takes much of the page"). */
-const ACTIVITY_ROWS = 6;
-export function Activity({ data }: { data: CustomerPage }) {
-  const [shown, setShown] = useState(ACTIVITY_ROWS);
-  const left = data.events.length - shown;
-  return (
-    <SectionPanel icon={ActivityIcon} title="Activity on their orders">
-      {data.events.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200">
-            <EmptyState small title="Nothing yet.">What happens on their orders shows here.</EmptyState>
-          </div>
-      ) : (
-        <>
-          <ol className="flex flex-col gap-3">
-            {data.events.slice(0, shown).map((event) => (
-              <li key={event.id} className="text-[13px] leading-snug">
-                <div className="text-slate-700">
-                  <Link
-                    to={`/orders/${event.orderId}`}
-                    className="font-semibold text-slate-900 hover:text-emerald-700"
-                  >
-                    {event.orderCode}
-                  </Link>{" "}
-                  {event.message}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-400">
-                  {event.by} · {timeLabel(event.at)}
-                </div>
-              </li>
-            ))}
-          </ol>
-          {(left > 0 || shown > ACTIVITY_ROWS) && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-              {left > 0 && (
-                <button type="button" onClick={() => setShown((now) => now + 20)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
-                  Show more ({left} more)
-                </button>
-              )}
-              {shown > ACTIVITY_ROWS && (
-                <button type="button" onClick={() => setShown(ACTIVITY_ROWS)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-                  Show less
-                </button>
-              )}
-              <span className="text-[11.5px] text-slate-400">
-                Showing {Math.min(shown, data.events.length)} of {data.events.length}
-              </span>
-            </div>
-          )}
-        </>
-      )}
-    </SectionPanel>
-  );
-}
-
 /** Finance or Management sets how a customer pays: in advance, on delivery, or on credit with its
  *  days, and the credit limit. New orders take these; placed orders keep theirs. */
 export function TermsDialog({

@@ -9,7 +9,7 @@ import { Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api";
 import { FIELD } from "../org/dialogs";
-import { Button, CARD, PageHead, PageState, Problem, useAction } from "../ui";
+import { Button, CARD, PageHead, PageState, Problem, useAction, Label } from "../ui";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -20,17 +20,6 @@ export function weekdaysWords(days: number[]): string {
   if (sorted.length > 2 && run)
     return `${WEEKDAYS[sorted[0] as number]}–${WEEKDAYS[sorted[sorted.length - 1] as number]}`;
   return sorted.map((day) => WEEKDAYS[day]).join(", ");
-}
-
-function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
-      {children}
-      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
-    </label>
-  );
 }
 
 export function HrSchedulesPage() {
@@ -113,7 +102,7 @@ export function HrSchedulesPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHead
-        title="Schedules"
+        title="Work Schedules"
         sub="Working hours: the company's default, and shifts given to some people on their page (Job › Change schedule). Late and undertime count on each person's own."
       />
       {data.can.change && (

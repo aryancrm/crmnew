@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { BirCard, BirGuard, BirHeader, useBirCompany } from "./shared";
+import { AddressInput } from "../../places/address-input";
 
 type Profile = {
   company: "2mg" | "gpi";
@@ -85,7 +86,7 @@ export function BirSettingsPage() {
                 </select>
               </label>
               <div className="sm:col-span-2 lg:col-span-3">
-                <Field label="Registered Address" value={form.address ?? ""} onChange={(v) => setForm({ ...form, address: v })} />
+                <AddressInput label="Registered Address" value={form.address ?? ""} onChange={(address) => setForm((now) => (now ? { ...now, address } : now))} />
               </div>
             </div>
             <div className="mt-4 flex items-center justify-between">

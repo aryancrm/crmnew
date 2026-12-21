@@ -47,7 +47,7 @@ export function PapChip({ pap, big }: { pap?: OrderRow["pap"]; big?: boolean }) 
   return (
     <span
       title={title}
-      className={`inline-flex shrink-0 items-center rounded-full bg-fuchsia-700 font-semibold whitespace-nowrap text-white ${big ? "px-2 py-0.5 text-xs" : "px-1.5 py-0.5 text-[10px]"}`}
+      className={`inline-flex shrink-0 items-center rounded-full border border-fuchsia-200 bg-fuchsia-50 font-semibold whitespace-nowrap text-fuchsia-800 ${big ? "px-2 py-0.5 text-xs" : "px-1.5 py-0.5 text-[10px]"}`}
     >
       PAP · GL
     </span>
@@ -571,7 +571,7 @@ export function OrdersTable({
                   <td className="font-semibold">
                     {row.customer}
                     {row.via && (
-                      <span className="ml-1.5 rounded-full bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-white">
+                      <span className="ml-1.5 rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-violet-800">
                         Online · {row.via.source}
                       </span>
                     )}

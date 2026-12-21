@@ -310,6 +310,119 @@ export function Tabs<T extends string>({
   );
 }
 
+// ---------------------------------------------------------------- pages of a long list
+
+/** Rows on one page of a long list, as the HR Portal's Employees list (the user, 12 Dec: no long
+ *  lists, pages instead). */
+export const PAGE_SIZE = 20;
+
+/** One page of a list held on the screen. Back to page 1 whenever `resetKey` changes (another tab,
+ *  a search typed), and never past the last page when the list gets shorter. */
+export function usePaged<T>(items: readonly T[], resetKey: string = "", size: number = PAGE_SIZE) {
+  const [page, setPage] = useState(1);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    setKey(resetKey);
+    setPage(1);
+  }
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(page, pages);
+  return {
+    shown: items.slice((current - 1) * size, current * size),
+    page: current,
+    pages,
+    total: items.length,
+    size,
+    setPage,
+  };
+}
+
+/** The page buttons: first and last, the ones beside this one, "…" between. */
+export function pageNumbers(page: number, pages: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  for (let n = 1; n <= pages; n += 1) {
+    if (n === 1 || n === pages || Math.abs(n - page) <= 1) out.push(n);
+    else if (out[out.length - 1] !== "…") out.push("…");
+  }
+  return out;
+}
+
+/** Under a long list: "Showing 1–20 of 127", Prev, the page numbers, Next. Nothing when it all
+ *  fits on one page. */
+export function Pager({
+  paged,
+  className = "",
+}: {
+  paged: { page: number; pages: number; total: number; size: number; setPage: (page: number) => void };
+  className?: string;
+}) {
+  const { page, pages, total, size, setPage } = paged;
+  if (pages <= 1) return null;
+  const from = (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  const step =
+    "inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-40";
+  return (
+    <nav
+      aria-label="Pages"
+      className={`flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5 text-sm text-slate-600 ${className}`}
+    >
+      <span className="tabular-nums">
+        Showing {count(from)}–{count(to)} of {count(total)}
+      </span>
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" className={`${step} text-slate-700 hover:bg-slate-100`} disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          ‹ Prev
+        </button>
+        {pageNumbers(page, pages).map((n, at) =>
+          n === "…" ? (
+            <span key={`gap${at}`} className="px-1 text-slate-400">
+              …
+            </span>
+          ) : (
+            <button
+              key={n}
+              type="button"
+              aria-current={n === page ? "page" : undefined}
+              onClick={() => setPage(n)}
+              className={`${step} ${n === page ? "bg-slate-900 font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`}
+            >
+              {n}
+            </button>
+          ),
+        )}
+        <button type="button" className={`${step} text-slate-700 hover:bg-slate-100`} disabled={page >= pages} onClick={() => setPage(page + 1)}>
+          Next ›
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+/** A list of rows already drawn, shown a page at a time with the page buttons under it; `empty`
+ *  when there are none. */
+export function PagedList({
+  rows,
+  empty,
+  resetKey = "",
+  size = PAGE_SIZE,
+  className = "divide-y divide-slate-100",
+}: {
+  rows: ReactNode[];
+  empty?: ReactNode;
+  resetKey?: string;
+  size?: number;
+  className?: string;
+}) {
+  const paged = usePaged(rows, resetKey, size);
+  return (
+    <>
+      <ul className={className}>{rows.length ? paged.shown : empty}</ul>
+      <Pager paged={paged} />
+    </>
+  );
+}
+
 /** A figure to act on: the number, what it counts, and where a click goes. */
 export function Tile({
   label,
@@ -546,7 +659,7 @@ export function PageState({
       <Card className="mx-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
         <div className="font-semibold">Not part of your desk</div>
         <div className="text-ink-2">{query.error.message}</div>
-        <a href="/" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">
+        <a href="/home" className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">
           Back to my Home
         </a>
       </Card>
@@ -636,4 +749,17 @@ export function useOpenOnPress(): (to: string, more?: Record<string, unknown>) =
     // anything more the list gives it (the people its Previous / Next walk).
     navigate(to, { state: { from: `${location.pathname}${location.search}`, ...more } });
   };
+}
+
+/** A field's name above it and its problem below: the one label for plain forms (15 Dec 2026, was
+ *  copied into eight pages). */
+export function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
+  return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-600">{text}</span>
+      {children}
+      {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
+    </label>
+  );
 }
