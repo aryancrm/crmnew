@@ -2712,11 +2712,22 @@ export function portalSpace(me: Me): Space {
   // A lead's or head's team leave and attendance approvals sit here, not in Sales Hub or CRM
   // (PLAN 47, step 5): the links their seller menu had, once each.
   const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
-  const teamLinks = seller
+  const sellerTeam = seller
     ? allItems(deskFor(me).groups.flatMap((group) => group.items))
         .filter((item) => !item.children && sellerSectionOf(me, item.to) === "portal")
         .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
     : [];
+  // Anyone named in someone's Reports to (or as their second approver) is their supervisor, whatever
+  // their role (the HR Portal's rule; the user, 21 Dec: "visible to all supervisors added to the
+  // employee as reports to"): Leave Requests and Form Requests, each with its own count. HR and the
+  // CEO have them in their own menus already.
+  const teamLinks: MenuItem[] =
+    sellerTeam.length || !me.supervises || me.role === "hr" || me.role === "ceo"
+      ? sellerTeam
+      : [
+          { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests", short: "Requests" },
+          { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests", short: "Forms" },
+        ];
   return {
     key: "portal",
     label: "Employee portal",

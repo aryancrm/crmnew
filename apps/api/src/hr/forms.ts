@@ -31,7 +31,7 @@ import type {
   OtType,
 } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, formSpan, schedulesOf } from "./attendance";
-import { approverOf, inTeamOf, LEAD_ROLES } from "./leave";
+import { approverOf, hasReports, inTeamOf, isSecondApprover, LEAD_ROLES, secondApproverOf } from "./leave";
 import { dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
 import { holidaysOf } from "./holidays";
@@ -81,6 +81,7 @@ type Row = Omit<
   personName: string;
   team: string | null;
   approverId: number | null;
+  secondApproverId: number | null;
   headById: number | null;
   decidedById: number | null;
   otMinutes: number | null;
@@ -91,9 +92,15 @@ type Row = Omit<
   revokedStage: "approver" | "hr" | null;
 };
 
+/** The second approver HR named on the person's record, as it is now: a form that goes to a
+ *  supervisor goes to them too (one that goes straight to HR never does; never the person, never
+ *  the first approver again). */
+export const secondOf = sql`(case when f.approver_id is not null then (select s.id::int from employee e join person s on s.id = e.second_approver_id
+    where e.person_id = f.person_id and s.active and s.id <> f.person_id and s.id <> f.approver_id) end)`;
+
 const columns = (
   today: string,
-) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName",
+) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName", ${secondOf} as "secondApproverId",
   (select u.name from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
     where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= ${today}::date
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
@@ -108,7 +115,7 @@ const fromForms = sql`from hr_form f join person p on p.id = f.person_id left jo
   left join person d on d.id = f.decided_by left join person hb on hb.id = f.head_by
   left join person rv on rv.id = f.revoked_by`;
 
-type Who = { personId: number; approverId: number | null; headById: number | null };
+type Who = { personId: number; approverId: number | null; secondApproverId: number | null; headById: number | null };
 /** Who files and manages a form: the person, or the head who filed overtime for them. */
 const ownerOf = (row: Who) => row.headById ?? row.personId;
 
@@ -117,7 +124,7 @@ const mayDecide = (me: Me, row: Who & { status: string }) =>
   !lookingOnly(me) &&
   me.id !== row.personId &&
   me.id !== row.headById &&
-  (row.approverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
+  (row.approverId === me.id || row.secondApproverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
 const mayCancel = (me: Me, row: Who & { status: string; day: string }, today: string) =>
   !lookingOnly(me) &&
   (ATTENDANCE_WRITE_ROLES.includes(me.role)
@@ -145,14 +152,14 @@ export async function mayReadForm(
   row: Who & { decidedById: number | null },
 ): Promise<boolean> {
   if (
-    [row.personId, row.headById, row.approverId, row.decidedById].includes(me.id) ||
+    [row.personId, row.headById, row.approverId, row.secondApproverId, row.decidedById].includes(me.id) ||
     ATTENDANCE_ALL_ROLES.includes(me.role)
   )
     return true;
-  return LEAD_ROLES.includes(me.role) && inTeamOf(db, me.id, row.personId);
+  return inTeamOf(db, me.id, row.personId);
 }
 
-function toLines(me: Me, found: Row[]): FormLine[] {
+function toLines(me: Me, found: Row[], teamView = false): FormLine[] {
   const today = todayManila();
   return found.map(
     ({
@@ -160,6 +167,7 @@ function toLines(me: Me, found: Row[]): FormLine[] {
       personName,
       team,
       approverId,
+      secondApproverId,
       headById,
       decidedById,
       otMinutes,
@@ -170,7 +178,7 @@ function toLines(me: Me, found: Row[]): FormLine[] {
       revokedStage,
       ...one
     }) => {
-      const who = { personId, approverId, headById };
+      const who = { personId, approverId, secondApproverId, headById };
       return {
         ...one,
         person: { id: personId, name: personName, team },
@@ -190,12 +198,12 @@ function toLines(me: Me, found: Row[]): FormLine[] {
         canRevoke: mayRevoke(me, { ...who, status: one.status }),
         canReturn: mayReturn(me, { ...who, status: one.status, kind: one.kind }),
         canResend: mayResend(me, { ...who, status: one.status }),
-        // Lists already hold only what this person may read (a lead's team, everyone for HR).
+        // Lists already hold only what this person may read (a supervisor's team, everyone for HR).
         canPrint:
           one.status === "approved" &&
-          ([personId, headById, approverId, decidedById].includes(me.id) ||
+          ([personId, headById, approverId, secondApproverId, decidedById].includes(me.id) ||
             ATTENDANCE_ALL_ROLES.includes(me.role) ||
-            LEAD_ROLES.includes(me.role)),
+            teamView),
       };
     },
   );
@@ -431,8 +439,13 @@ export async function requestForm(db: Database, me: Me, input: FormInput): Promi
         returning id::int as id`,
     );
     const id = made?.id as number;
+    // Whom it goes to, and the second approver HR named on the record (never on a form that goes
+    // straight to HR); the first of them to decide closes it.
+    const second = form.approverId ? await secondApproverOf(tx, form.personId, form.approverId) : null;
     await notify(tx, {
-      to: form.approverId ? [form.approverId] : (await peopleIn(tx, ["hr"])).filter((one) => one !== me.id),
+      to: form.approverId
+        ? [form.approverId, ...(second && second.id !== me.id ? [second.id] : [])]
+        : (await peopleIn(tx, ["hr"])).filter((one) => one !== me.id),
       kind: "form_request",
       title: form.headBy
         ? `${me.name} files overtime for ${form.personName}: ${whenWords(form)}`
@@ -460,8 +473,8 @@ type Held = Who & {
   day: string;
   decidedById: number | null;
 };
-const heldColumns = sql`person_id::int as "personId", approver_id::int as "approverId", head_by::int as "headById",
-  decided_by::int as "decidedById", status, kind, to_char(day, 'YYYY-MM-DD') as day`;
+const heldColumns = sql`f.person_id::int as "personId", f.approver_id::int as "approverId", ${secondOf} as "secondApproverId",
+  f.head_by::int as "headById", f.decided_by::int as "decidedById", f.status, f.kind, to_char(f.day, 'YYYY-MM-DD') as day`;
 
 export async function decideForm(
   db: Database,
@@ -471,7 +484,7 @@ export async function decideForm(
 ): Promise<void> {
   const note = clean(input.note) ?? null;
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (row.status !== "asked")
       throw new Refusal(409, "invalid", "That form isn't waiting for a decision.");
@@ -505,7 +518,7 @@ export async function decideForm(
 
 export async function cancelForm(db: Database, me: Me, formId: number): Promise<void> {
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (!mayCancel(me, row, todayManila()))
       throw new Refusal(
@@ -526,8 +539,8 @@ export async function revokeForm(db: Database, me: Me, formId: number): Promise<
   await db.transaction(async (tx) => {
     const [row] = await rows<Held & { name: string }>(
       tx,
-      sql`select ${heldColumns}, (select name from person where id = hr_form.person_id) as name
-        from hr_form where id = ${formId} for update`,
+      sql`select ${heldColumns}, (select name from person where id = f.person_id) as name
+        from hr_form f where f.id = ${formId} for update of f`,
     );
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (row.status !== "asked" && row.status !== "returned")
@@ -560,7 +573,7 @@ export async function returnForm(
   const note = clean(input.note) ?? null;
   if (!note) throw new Refusal(400, "invalid", "Say what to fix.", "note");
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (!mayReturn(me, row))
       throw new Refusal(
@@ -591,7 +604,7 @@ export async function resendForm(
   input: FormInput,
 ): Promise<void> {
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
-  const [row] = await rows<Held>(db, sql`select ${heldColumns} from hr_form where id = ${formId}`);
+  const [row] = await rows<Held>(db, sql`select ${heldColumns} from hr_form f where f.id = ${formId}`);
   if (!row) throw new Refusal(404, "not_found", "No such form.");
   if (!mayResend(me, row))
     throw new Refusal(row.status === "returned" ? 403 : 409, "not_allowed", "Only a returned form is sent again, by who filed it.");
@@ -643,20 +656,25 @@ export async function myForms(db: Database, me: Me): Promise<FormLine[]> {
   );
 }
 
-/** Forms for HR (everyone), the CEO and Management (to read) and a team lead (their team). */
+/** Forms for HR (everyone), the CEO and Management (to read), a supervisor (their team: a team
+ *  lead or head, or anyone someone reports to, whatever their role) and a second approver (the
+ *  people who name them). */
 export async function formList(
   db: Database,
   me: Me,
   asked: { view?: string | null; month?: string | null },
 ): Promise<FormList> {
   const everyone = ATTENDANCE_ALL_ROLES.includes(me.role) || me.role === "management";
-  if (!everyone && !LEAD_ROLES.includes(me.role))
-    throw new Refusal(403, "not_allowed", "Forms are for HR, team leads and the CEO.");
+  const lead = !everyone && (LEAD_ROLES.includes(me.role) || (await hasReports(db, me)));
+  const second = !everyone && (await isSecondApprover(db, me));
+  if (!everyone && !lead && !second)
+    throw new Refusal(403, "not_allowed", "Forms are for HR, supervisors and the CEO.");
   const today = todayManila();
-  const scope = everyone
-    ? sql`true`
-    : sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`;
+  const team = lead
+    ? sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`
+    : sql`false`;
+  const scope = everyone ? sql`true` : sql`(${team} or f.approver_id = ${me.id} or ${secondOf} = ${me.id})`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month ? sql`and to_char(f.day, 'YYYY-MM') = ${month}` : sql``;
   const lines = toLines(
@@ -665,6 +683,7 @@ export async function formList(
       db,
       sql`select ${columns(today)} ${fromForms} where ${scope} ${inMonth} order by f.day desc, f.id desc limit 500`,
     ),
+    lead,
   );
   const view = asked.view ?? "waiting";
   const statuses = ["asked", "approved", "refused", "cancelled", "returned", "revoked"];

@@ -122,6 +122,19 @@ export async function secondApproverOf(
   return second && second.id !== firstId ? second : null;
 }
 
+/** Whether anyone at work reports to this person: then they are a supervisor, whatever their role
+ *  (the HR Portal's rule: whoever is named in someone's Reports to decides their requests). */
+export async function hasReports(db: Runner, me: Me): Promise<boolean> {
+  return (
+    (
+      await rows<{ id: number }>(
+        db,
+        sql`select id::int as id from person where reports_to = ${me.id} and active and id <> ${me.id} limit 1`,
+      )
+    ).length > 0
+  );
+}
+
 /** Whether `personId` is in `leadId`'s team, down the line. */
 export async function inTeamOf(db: Runner, leadId: number, personId: number): Promise<boolean> {
   return (
@@ -245,10 +258,10 @@ export async function mayReadLeave(
     ATTENDANCE_ALL_ROLES.includes(me.role)
   )
     return true;
-  return LEAD_ROLES.includes(me.role) && inTeamOf(db, me.id, line.personId);
+  return inTeamOf(db, me.id, line.personId);
 }
 
-async function toLines(db: Runner, me: Me, found: Row[]): Promise<LeaveLine[]> {
+async function toLines(db: Runner, me: Me, found: Row[], teamView = false): Promise<LeaveLine[]> {
   const today = todayManila();
   return (await withDays(db, found)).map(
     ({ personId, personName, team, approverId, secondApproverId, decidedById, ...one }) => ({
@@ -257,7 +270,7 @@ async function toLines(db: Runner, me: Me, found: Row[]): Promise<LeaveLine[]> {
       canDecide: mayDecide(me, { personId, approverId, secondApproverId, status: one.status }),
       canCancel: mayCancel(me, { personId, status: one.status, from: one.from }, today),
       canRevoke: mayRevoke(me, { personId, status: one.status, from: one.from }, today),
-      // The lists already hold only what this person may read (a lead's team, everyone for HR).
+      // The lists already hold only what this person may read (a supervisor's team, everyone for HR).
       canPrint:
         one.status === "approved" &&
         (me.id === personId ||
@@ -265,7 +278,7 @@ async function toLines(db: Runner, me: Me, found: Row[]): Promise<LeaveLine[]> {
           me.id === secondApproverId ||
           me.id === decidedById ||
           ATTENDANCE_ALL_ROLES.includes(me.role) ||
-          LEAD_ROLES.includes(me.role)),
+          teamView),
     }),
   );
 }
@@ -701,21 +714,23 @@ export async function revokeLeave(
 }
 
 /** Whether this person is named anyone's second approver (so they see those people's leave). */
-async function isSecondApprover(db: Runner, me: Me) {
+export async function isSecondApprover(db: Runner, me: Me) {
   return (
     (
       await rows<{ id: number }>(
         db,
-        sql`select person_id::int as id from employee where second_approver_id = ${me.id} limit 1`,
+        sql`select e.person_id::int as id from employee e join person p on p.id = e.person_id
+          where e.second_approver_id = ${me.id} and p.active limit 1`,
       )
     ).length > 0
   );
 }
 
 /**
- * Leave for HR (everyone), the CEO and Management (everyone, to read), a team lead (their team,
- * down the line) and a second approver (the people who name them). `view` waiting: what this
- * person decides; else every line of a status, newest first; `month` narrows to that month.
+ * Leave for HR (everyone), the CEO and Management (everyone, to read), a supervisor (their team,
+ * down the line: a team lead or head, or anyone someone reports to, whatever their role) and a
+ * second approver (the people who name them). `view` waiting: what this person decides; else every
+ * line of a status, newest first; `month` narrows to that month.
  */
 export async function leaveList(
   db: Database,
@@ -723,10 +738,10 @@ export async function leaveList(
   asked: { view?: string | null; month?: string | null },
 ): Promise<LeaveList> {
   const everyone = ATTENDANCE_ALL_ROLES.includes(me.role) || me.role === "management";
-  const lead = LEAD_ROLES.includes(me.role);
+  const lead = !everyone && (LEAD_ROLES.includes(me.role) || (await hasReports(db, me)));
   const second = !everyone && (await isSecondApprover(db, me));
   if (!everyone && !lead && !second)
-    throw new Refusal(403, "not_allowed", "Leave lists are for HR, team leads and the CEO.");
+    throw new Refusal(403, "not_allowed", "Leave lists are for HR, supervisors and the CEO.");
   const today = todayManila();
   const team = lead
     ? sql`l.person_id in (with recursive team as (select id from person where id = ${me.id}
@@ -744,7 +759,7 @@ export async function leaveList(
     sql`select ${lineColumns(today)} ${fromLines}
       where ${scope} ${inMonth} order by l.from_day desc, l.id desc limit 500`,
   );
-  const lines = await toLines(db, me, found);
+  const lines = await toLines(db, me, found, lead);
   const view = asked.view ?? "waiting";
   const shown =
     view === "waiting"

@@ -27,7 +27,7 @@ import type {
 import { schedulesOf } from "./attendance";
 import { countDays, leaveDatesSql } from "./leave-days";
 import { holidayNamesOf } from "./holidays";
-import { mayReadForm } from "./forms";
+import { mayReadForm, secondOf } from "./forms";
 import { datesWords, KIND_WORDS, mayReadLeave } from "./leave";
 import { OT_TYPES } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
@@ -260,6 +260,7 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
     Person & {
       personId: number;
       approverId: number | null;
+      secondApproverId: number | null;
       approver: string | null;
       headById: number | null;
       headBy: string | null;
@@ -283,7 +284,7 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
   >(
     db,
     sql`select ${personColumns}, f.person_id::int as "personId", f.approver_id::int as "approverId", a.name as approver,
-        f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById", d.name as "decidedBy",
+        ${secondOf} as "secondApproverId", f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById", d.name as "decidedBy",
         ${iso("f.decided_at")} as "decidedAt", ${iso("f.made_at")} as "madeAt", f.kind, to_char(f.day, 'YYYY-MM-DD') as day,
         to_char(f.from_time, 'HH24:MI') as "from", to_char(f.to_time, 'HH24:MI') as "to", f.place, f.reason, f.details,
         f.ot_type as "otType", f.ot_minutes as "otMinutes", f.ot_night_minutes as "otNight", f.status,

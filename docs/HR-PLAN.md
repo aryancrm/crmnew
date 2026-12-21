@@ -413,6 +413,16 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       leave has its days". Kept from our own rules where PLAN 12.13 says more than the HR Portal:
       leave up to a month back (the HR Portal: sick leave two days back). HR's own recording of
       leave stays a first and a last day. Still to come with Date Openings: HR opening past dates.
+  12. *Supervisors by Reports to, whatever their role* (the user, 21 Dec: "make it visible to all
+      supervisors that are added to the employee as reports to"; the HR Portal's rule; **done**):
+      whoever someone at work reports to sees and decides their leave, forms and attendance requests
+      on Leave Requests and Form Requests, not only a team lead or head (an Office staff, Finance or
+      HR person with people under them was refused the lists, though the requests went to them). The
+      second approver HR names on a record now gets the person's forms too, with the bell (they had
+      only their leave); the first of the two to decide closes it; never on a form that goes straight
+      to HR. Such supervisors get My Team (Leave Requests, Form Requests) in their Employee portal.
+      Test: `hr/supervisors.test.ts`. Still the HR Portal's and not here: up to five approvers on one
+      record (we keep the one whom the person reports to and one second approver).
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.
