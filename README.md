@@ -70,7 +70,7 @@ pnpm test
 
 ```bash
 pnpm typecheck
-```
+```.
 
 ## Rules for anyone building here
 
