@@ -368,10 +368,14 @@ export async function readForm(
       400,
       "invalid",
       kind === "eod"
-        ? "Say the day's purpose or project."
+        ? "Please enter the day's purpose or project."
         : kind === "incident"
-          ? "Describe what happened."
-          : "Say what it was for.",
+          ? "Please describe what happened."
+          : kind === "ot"
+            ? "Please enter the reason for the overtime."
+            : kind === "ob"
+              ? "Please enter the purpose of the visit."
+              : "Please enter the purpose.",
       "reason",
     );
   let fromTime: string | null = null;

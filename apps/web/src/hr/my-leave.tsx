@@ -1213,13 +1213,41 @@ function FormDialog({
         ["Persons involved", incident.persons],
         ["Immediate action taken", incident.action],
       );
-    list.push([kind === "incident" ? "Description" : kind === "eod" ? "Purpose or project" : kind === "ot" ? "Reason" : "Purpose", reason]);
+    list.push([reasonLabel, reason]);
     if (kind === "eod")
       activities.forEach((one, at) =>
         list.push([`Activity ${at + 1}`, `${one.timeIn ? clockOf(one.timeIn) : ""} – ${one.timeOut ? clockOf(one.timeOut) : ""}  ${one.details}`]),
       );
     return list;
   };
+  const reasonLabel =
+    kind === "eod"
+      ? "Purpose or project"
+      : kind === "incident"
+        ? "What happened"
+        : kind === "ot"
+          ? "Reason for overtime"
+          : kind === "ob"
+            ? "Purpose of the visit"
+            : "Purpose";
+  /** The required answers still blank: Confirm waits for them, as on the HR Portal. */
+  const missing: string[] = [];
+  if (!day) missing.push(kind === "ot" ? "Date of overtime" : "Date");
+  if (timed && !from) missing.push(kind === "ot" ? "Time in" : "From");
+  if (timed && !to) missing.push(kind === "ot" ? "Time out" : "To");
+  if (kind === "ob" && !place.trim()) missing.push("Where");
+  if (kind === "incident") {
+    if (!incident.time) missing.push("Time");
+    if (!incident.location.trim()) missing.push("Where it happened");
+    if (incident.type === "Other" && !incident.otherText.trim()) missing.push("Kind of incident");
+  }
+  if (!reason.trim()) missing.push(reasonLabel);
+  if (kind === "incident") {
+    if (!incident.persons.trim()) missing.push("Who was involved");
+    if (!incident.action.trim()) missing.push("What was done at once");
+  }
+  if (kind === "eod" && activities.some((one) => !one.timeIn || !one.timeOut || !one.details.trim()))
+    missing.push("Every activity's time in, time out and what was done");
   const setActivity = (index: number, patch: Partial<EodActivity>) =>
     setActivities((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
   return (
@@ -1424,7 +1452,7 @@ function FormDialog({
           </>
         )}
         <Label
-          text={kind === "eod" ? "Purpose or project *" : kind === "incident" ? "What happened *" : "What it was for *"}
+          text={`${reasonLabel} *`}
           error={action.at("reason")}
         >
           <textarea
@@ -1537,7 +1565,12 @@ function FormDialog({
             "action",
           ])}
         />
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
+          {!checked && missing.length > 0 && (
+            <span className="mr-auto text-xs text-slate-500">
+              Still needed: <span className="font-medium text-slate-700">{missing.join(", ")}</span>
+            </span>
+          )}
           {checked ? (
             <>
               <Button onClick={() => setChecked(false)} disabled={action.busy}>
@@ -1552,7 +1585,12 @@ function FormDialog({
               Cancel
             </Button>
           )}
-          <Button type="submit" variant="primary" disabled={action.busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={action.busy || (!checked && missing.length > 0)}
+            title={!checked && missing.length ? "Answer every required field first" : undefined}
+          >
             {!checked ? "Confirm" : action.busy ? "Sending…" : line ? "Send again" : "Send"}
           </Button>
         </div>
