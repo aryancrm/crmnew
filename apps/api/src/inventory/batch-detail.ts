@@ -46,7 +46,7 @@ export async function batchDetail(db: Database, me: Me, batchId: number): Promis
   const seesCost = allowedTo(me, COST_ROLES, "see the purchases");
   const [batch] = await rows<{ batchId: number; batchNo: string; expiresOn: string; unitCost: number | null; medicineId: number; name: string; sku: string | null; unit: string | null; addedOn: string; addedBy: string | null }>(
     db,
-    sql`select b.id::int as "batchId", b.batch_no as "batchNo", to_char(b.expires_on, 'YYYY-MM-DD') as "expiresOn", b.unit_cost::int as "unitCost",
+    sql`select b.id::int as "batchId", b.batch_no as "batchNo", to_char(b.expires_on, 'YYYY-MM-DD') as "expiresOn", b.unit_cost::bigint::float8 as "unitCost",
         m.id::int as "medicineId", medicine_label(m.name, m.strength) as name, m.sku, m.unit,
         to_char(m.created_at at time zone 'Asia/Manila', 'YYYY-MM-DD') as "addedOn", p.name as "addedBy"
       from batch b join medicine m on m.id = b.medicine_id left join person p on p.id = m.created_by

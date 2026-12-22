@@ -255,7 +255,7 @@ export function customerRoutes(
       z.object({
         paymentTerms: z.enum(["advance", "cod", "days"], { error: "Pick how they pay." }),
         paymentDays: z.number().int().positive().max(365).nullish(),
-        creditLimit: z.number().int().min(0).nullish(),
+        creditLimit: z.number().int().min(0).max(100_000_000_00, "That is over ₱100,000,000. Check the amount.").nullish(),
       }),
     );
     await saveCustomerCredit(db, c.get("me"), idParam(c), input);

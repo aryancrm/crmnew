@@ -5,6 +5,7 @@
 
 import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
+import { safePicture } from "../files/safe-reply";
 import { keepFile } from "../files/store";
 import { keptUsedOnSql, releaseCredit } from "./credit";
 import { advanceAtCheckSql, awaitingPaymentSql, duesSql, glAgencySql, glOrderSql, letGoSql, notDueSql, refundsOwedCountSql, riderCashSql } from "./dues";
@@ -227,7 +228,7 @@ export async function advanceToCheck(db: Runner): Promise<AdvanceToCheck> {
   const [found, [held]] = await Promise.all([
     rows<AdvanceToCheck["orders"][number]>(
       db,
-      sql`select o.id::int as id, o.code, c.name as customer, (i.total - i.paid)::int as amount, o.status,
+      sql`select o.id::int as id, o.code, c.name as customer, (i.total - i.paid)::bigint::float8 as amount, o.status,
           ${iso("coalesce(o.approved_at, o.status_since)")} as since,
           round(work_minutes(coalesce(o.approved_at, o.status_since), now()))::int as minutes
         from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = o.customer_id
@@ -351,7 +352,7 @@ async function nextInvoiceCode(tx: Runner): Promise<string> {
   await tx.execute(sql`insert into counter (name, value) values (${`invoice:${OWN}`}, 0) on conflict (name) do nothing`);
   const [next] = await rows<{ value: number }>(
     tx,
-    sql`update counter set value = value + 1 where name = ${`invoice:${OWN}`} returning value::int as value`,
+    sql`update counter set value = value + 1 where name = ${`invoice:${OWN}`} returning value::bigint::float8 as value`,
   );
   return invoiceCode(series, next?.value ?? 1);
 }
@@ -370,7 +371,7 @@ async function payPoints(
 ): Promise<void> {
   const [used] = await rows<{ points: number }>(
     tx,
-    sql`select points_used::int as points from sales_order where id = ${order.id}`,
+    sql`select points_used::bigint::float8 as points from sales_order where id = ${order.id}`,
   );
   if (!used?.points || (await pointsPaid(tx, invoice.id)) > 0) return;
   await addPayment(
@@ -1579,7 +1580,7 @@ export async function refundsOwed(db: Database, me: Me): Promise<RefundList> {
   const today = todayManila();
   // Of what went back on an invoice already, what Finance kept as the customer's credit (no money
   // out), said apart from what was given back (29 Nov, R6).
-  const keptSql = sql`(select coalesce(sum(kr.amount), 0) from refund kr where kr.invoice_id = i.id and kr.method = 'credit')::int`;
+  const keptSql = sql`(select coalesce(sum(kr.amount), 0) from refund kr where kr.invoice_id = i.id and kr.method = 'credit')::bigint::float8`;
   const [owed, overpaid, done] = await Promise.all([
     rows<Omit<RefundOwed, "days" | "owed"> & { cancelledDay: string | null }>(
       db,
@@ -1768,7 +1769,7 @@ export async function moneyReceived(
     }
   >(
     db,
-    sql`select p.id::int as id, ${day("p.paid_on")} as "paidOn", ${iso("p.at")} as at, p.amount::int as amount, p.method,
+    sql`select p.id::int as id, ${day("p.paid_on")} as "paidOn", ${iso("p.at")} as at, p.amount::bigint::float8 as amount, p.method,
         p.reference, case when ${glOrderSql} then p.payer end as payer, p.deduction_kind as "deductionKind", who.name as by,
         i.id::int as "invoiceId", o.id::int as "orderId", o.code as "orderCode", p.customer_id::int as "customerId",
         c.name as customer, rep.name as seller,
@@ -1776,11 +1777,11 @@ export async function moneyReceived(
           where h.person_id = o.medrep_id and h.kind = 'holder' order by h.starts_on desc limit 1)) as team,
         case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as "agencyKey",
         case when i.terms = 'days' and o.pay_by is not null then 'by_date' else i.terms end as "termsKey",
-        o.payment_days::int as "payDays", i.total::int as total, (i.total - i.paid)::int as "balanceNow",
+        o.payment_days::int as "payDays", i.total::bigint::float8 as total, (i.total - i.paid)::bigint::float8 as "balanceNow",
         (i.status = 'cancelled') as cancelled, ${letGoSql}::int as "letGoNow",
         -- What was settled on its invoice with it: this payment and those before it, in their order.
         (select coalesce(sum(q.amount), 0) from payment q where q.invoice_id = i.id and q.active
-          and (q.paid_on < p.paid_on or (q.paid_on = p.paid_on and q.id <= p.id)))::int as "settledThen"
+          and (q.paid_on < p.paid_on or (q.paid_on = p.paid_on and q.id <= p.id)))::bigint::float8 as "settledThen"
       ${paymentFrom} join person rep on rep.id = o.medrep_id
         left join seat s on s.id = o.seat_id left join org_unit u on u.id = s.unit_id
       where p.active and ${within}
@@ -2078,7 +2079,7 @@ export async function undoConfirm(db: Database, me: Me, orderId: number): Promis
       points: number;
     }>(
       tx,
-      sql`select code, status, finance_checked_by::int as by, points_used::int as points,
+      sql`select code, status, finance_checked_by::int as by, points_used::bigint::float8 as points,
           extract(epoch from now() - finance_checked_at)::int as seconds
         from sales_order where id = ${orderId} for update`,
     );
@@ -2150,7 +2151,8 @@ export async function addHoldProof(
   file: { name: string; mime: string; bytes: Uint8Array },
 ): Promise<{ id: number }> {
   allow(me, FINANCE_ROLES, "add a screenshot to a hold");
-  if (!file.mime.startsWith("image/"))
+  // A photo by name, never "any image": an SVG drawing can carry a script (the audit of 22 Dec 2026, C2).
+  if (!safePicture(file.mime))
     throw new Refusal(400, "invalid", "Add a screenshot (a photo or an image).", "file");
   if (file.bytes.length === 0 || file.bytes.length > HOLD_PROOF_BYTES)
     throw new Refusal(400, "invalid", "That image is over 10 MB.", "file");

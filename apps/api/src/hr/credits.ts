@@ -217,7 +217,7 @@ export async function vlConversionReport(
     salary: number | null;
   }>(
     db,
-    sql`select p.id::int as "personId", p.name, e.classification, e.salary::int as salary
+    sql`select p.id::int as "personId", p.name, e.classification, e.salary::bigint::float8 as salary
       from employee e join person p on p.id = e.person_id
       where p.role not in ('admin', 'ceo') and (p.active or extract(year from e.left_on) = ${year})
         and (e.classification = 'regular'

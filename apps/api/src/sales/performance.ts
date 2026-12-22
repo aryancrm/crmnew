@@ -171,7 +171,7 @@ export async function salesPerformance(db: Database, me: Me, asked: { from?: str
   const targets = personIds.length
     ? await rows<{ personId: number; amount: number; tlb: number | null; billed: number | null }>(
         db,
-        sql`select person_id::int as "personId", sum(amount)::float8 as amount, sum(tlb)::int as tlb, sum(billed)::int as billed
+        sql`select person_id::int as "personId", sum(amount)::float8 as amount, sum(tlb)::bigint::float8 as tlb, sum(billed)::bigint::float8 as billed
           from sales_target where person_id in (${sql.join(personIds.map((id) => sql`${id}`), sql`, `)})
             and month in (${sql.join(months.map((m) => sql`${m}::date`), sql`, `)}) group by person_id`,
       )

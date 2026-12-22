@@ -494,7 +494,7 @@ export async function listCustomers(
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
             ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
-            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit",
+            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::bigint::float8 as "creditLimit",
             ${PATIENT_DOCTOR} as "doctorJson", case when c.kind = 'patient' then ${RX_ON_FILE} end as rx
           from customer c
           left join area a on a.id = c.area_id
@@ -606,7 +606,7 @@ export async function customerDetail(db: Database, me: Me, id: number, reading =
             -- The sheet's channel of the seat that has the customer's area; PAP as PAP; else the area's code.
             (case when ch.code = 'PAP' then ch.code else coalesce((select seat_division(ds.id) from seat ds
               where ds.area_id = c.area_id and ds.active order by ds.id limit 1), ch.code) end) as channel, ${holder} as medrep,
-            c.payment_terms as "paymentTerms", c.payment_days::int as "paymentDays", c.credit_limit::int as "creditLimit",
+            c.payment_terms as "paymentTerms", c.payment_days::int as "paymentDays", c.credit_limit::bigint::float8 as "creditLimit",
             c.review, r.name as "reviewedBy", p.name as "addedBy", ${iso("c.created_at")} as "addedAt",
             -- The last order anywhere: the CRM's own, or the old invoices kept from Zoho (a customer of
             -- years must not read "no order yet" on the order form).
@@ -712,14 +712,14 @@ async function standingOf(db: Database, id: number, kind: string): Promise<Custo
       db,
       // With the bid's own lines: the award's order is placed at the prices that won it (Aryan, 23 Nov).
       sql`select t.id::int as id, t.code, t.title, t.step, ${day("t.deliver_by")} as "deliverBy",
-          coalesce((select json_agg(json_build_object('medicineId', l.medicine_id::int, 'qty', l.qty::int, 'unitPrice', l.unit_price::int) order by l.id)
+          coalesce((select json_agg(json_build_object('medicineId', l.medicine_id::int, 'qty', l.qty::int, 'unitPrice', l.unit_price::bigint::float8) order by l.id)
             from tender_line l where l.tender_id = t.id), '[]'::json) as lines
         from tender t
         where t.agency_id = ${id} and t.order_id is null and t.step in ('won', 'contract') order by t.noa_on desc nulls last, t.id desc`,
     ),
     rows<CustomerDetail["standing"]["clidpRates"][number]>(
       db,
-      sql`select r.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, r.unit_price::int as "unitPrice",
+      sql`select r.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, r.unit_price::bigint::float8 as "unitPrice",
           r.moq, ${day("r.agreed_on")} as "agreedOn"
         from clidp_rate r join medicine m on m.id = r.medicine_id
         where r.customer_id = ${id} and r.replaced_at is null order by m.name`,
@@ -1312,7 +1312,7 @@ export async function toCollect(db: Database, me: Me): Promise<ToCollect> {
   const found = await rows<ToCollect["rows"][number]>(
     db,
     sql`${team(me)} select i.id::int as "invoiceId", i.code as "invoiceCode", o.id::int as "orderId", o.code as "orderCode",
-        c.id::int as "customerId", c.name as customer, (i.total - i.paid)::int as balance, ${day("i.due_on")} as "dueOn",
+        c.id::int as "customerId", c.name as customer, (i.total - i.paid)::bigint::float8 as balance, ${day("i.due_on")} as "dueOn",
         coalesce(${today}::date - i.due_on, 0)::int as "daysLate"
       from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id
       where i.status = 'open' and i.total > i.paid and not (i.terms = 'cod' and o.status <> 'completed') and ${whose}

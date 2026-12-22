@@ -105,6 +105,7 @@ import { DUTY_DESKS, type DutyDesk, deskPerson, deskReport, takeFinanceOrder } f
 import { portalDepartment } from "./portal/service";
 import type { ApiError, Me } from "./types";
 import { securityPolicy } from "./security/rules";
+import { safeFileReplies } from "./files/safe-reply";
 
 export type AppOptions = {
   /** The web app's address: allowed to call with the cookie; https makes the cookie Secure. */
@@ -138,6 +139,8 @@ export function createApp(db: Database, options: AppOptions) {
   app.use("/api/*", accessRulesLoaded(db));
   const secure = options.webUrl.startsWith("https://");
   const passwordRight = passwordGuard(db);
+  // A file somebody uploaded is never shown as a page of the CRM unless it is a photo or a PDF.
+  app.use("*", safeFileReplies);
 
   // Time and query count on every response: how a slow screen is found.
   app.use("*", async (c, next) => {
@@ -190,6 +193,12 @@ export function createApp(db: Database, options: AppOptions) {
     }
     const reference = randomUUID().slice(0, 8);
     console.error(`[error ${reference}]`, error);
+    // A number typed too large for where it is kept (the database's "out of range"): nothing was
+    // saved, and the person is told so in plain words, not "Something went wrong" (the audit of
+    // 22 Dec 2026, C1). Only for a change; a read that fails this way is still a fault of ours.
+    const cause = (error as { cause?: { code?: string }; code?: string }).cause?.code ?? (error as { code?: string }).code;
+    if (cause === "22003" && c.req.method !== "GET")
+      return c.json({ error: { code: "too_large", message: "That number is too large. Check the amount and try again." } } satisfies ApiError, 400);
     const body: ApiError = {
       error: {
         code: "internal",

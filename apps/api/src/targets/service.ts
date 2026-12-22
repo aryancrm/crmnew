@@ -52,7 +52,7 @@ export async function listTargets(db: Database, me: Me, asked?: string): Promise
     // A lead's seat has no HQ (28 Nov: Honey, a Sales Coach, read "tl6 · ON SITE": her lead seat and
     // her own record carry a territory named after her, which reads as ON SITE).
     sql`select p.id::int as "personId", p.name, p.role, p.title, ch.code as channel, case when seat.lead then null else a.name end as area,
-        t.amount::float8 as target, t.tlb::int as "tlbTarget", t.billed::int as "billedTarget", setter.name as "setBy", seat.unit_id::int as "unitId", seat.login,
+        t.amount::float8 as target, t.tlb::bigint::float8 as "tlbTarget", t.billed::bigint::float8 as "billedTarget", setter.name as "setBy", seat.unit_id::int as "unitId", seat.login,
         seat.id::int as "seatId",
         (select l.amount::float8 from sales_target l where l.person_id = p.id
           and l.month = (${first}::date - interval '1 month')::date) as "lastTarget",

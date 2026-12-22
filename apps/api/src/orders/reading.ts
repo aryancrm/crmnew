@@ -206,8 +206,8 @@ export const itemsOf = (db: Runner, orderIds: number[]) =>
         db,
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
             medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
-            i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
-            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::int as amount, i.relief, m.vat, i.free, m.rx,
+            i.qty::int as qty, i.price_kind as "priceKind", i.list_price::bigint::float8 as "listPrice",
+            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::bigint::float8 as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", i.bundle_id::int as "bundleId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
@@ -219,7 +219,7 @@ export const itemsOf = (db: Runner, orderIds: number[]) =>
                 and (case when so.consignment_warehouse_id is null then ${OWN_SHELF} else s.warehouse_id = so.consignment_warehouse_id end)), 0)
               - case when so.status in ('packing', 'shipped', 'completed', 'cancelled', 'draft') then 0 else coalesce((select sum(oi.qty) from order_item oi join sales_order o on o.id = oi.order_id
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
-            (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",
+            (select mp.amount::bigint::float8 from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",
             case when c.kind = 'government' then 'hospital' else c.kind end as "ownKind",
             (select oi.unit_price::float8 from order_item oi join sales_order o2 on o2.id = oi.order_id
               where o2.customer_id = so.customer_id and oi.medicine_id = i.medicine_id and not oi.free
@@ -501,8 +501,8 @@ export async function findingsOfOrder(db: Runner, orderId: number) {
     website: boolean;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
-        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::bigint::float8 as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
+        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::bigint::float8 as total,
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
   );
@@ -584,7 +584,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
     }
   >(
     db,
-    sql`${team(me)} select ${rowColumns}, c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit",
+    sql`${team(me)} select ${rowColumns}, c.review, c.kind, o.payment_terms as terms, c.credit_limit::bigint::float8 as "creditLimit",
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns}
       from sales_order o ${rowJoins}
       where ${seen(me)} and o.status = 'pending_approval' and ${inApprovalScopeSql(me)}

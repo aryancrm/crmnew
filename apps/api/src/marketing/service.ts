@@ -73,7 +73,8 @@ const MAX_CLIENTS = 50;
 const MAX_PRODUCTS = 20;
 const MAX_FILES = 40;
 export const MA_FILE_MAX = 15 * 1024 * 1024;
-const FILE_TYPES = /^(application\/pdf|image\/[a-z0-9.+-]+|application\/msword|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet)|application\/vnd\.ms-excel|text\/csv)$/i;
+// Photos by name, never "any image": an SVG drawing can carry a script (the audit of 22 Dec 2026, C2).
+const FILE_TYPES = /^(application\/pdf|image\/(jpeg|png|webp|gif|heic|heif)|application\/msword|application\/vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet)|application\/vnd\.ms-excel|text\/csv)$/i;
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const peso = (centavos: number) => `₱${(centavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

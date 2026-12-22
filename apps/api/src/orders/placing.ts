@@ -65,7 +65,7 @@ export async function bundleSharesOf(
   if (!ids.length) return { share, name };
   const bundles = await rows<{ id: number; name: string; price: number; divisions: string[] }>(
     db,
-    sql`select id::int as id, name, price::int as price, divisions from bundle
+    sql`select id::int as id, name, price::bigint::float8 as price, divisions from bundle
       where id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) and ended_at is null
         and starts_on <= ${today}::date and (ends_on is null or ends_on >= ${today}::date)`,
   );
@@ -148,11 +148,11 @@ export async function checkedLines(
     ),
     rows<{ medicineId: number; kind: string; amount: number }>(
       db,
-      sql`select medicine_id::int as "medicineId", buyer_type as kind, amount::int as amount from medicine_price where medicine_id in (${inIds})`,
+      sql`select medicine_id::int as "medicineId", buyer_type as kind, amount::bigint::float8 as amount from medicine_price where medicine_id in (${inIds})`,
     ),
     rows<{ medicineId: number; amount: number }>(
       db,
-      sql`select distinct on (medicine_id) medicine_id::int as "medicineId", amount::int as amount from promo
+      sql`select distinct on (medicine_id) medicine_id::int as "medicineId", amount::bigint::float8 as amount from promo
         where medicine_id in (${inIds}) and starts_on <= ${today}::date and ends_on >= ${today}::date
         order by medicine_id, amount`,
     ),

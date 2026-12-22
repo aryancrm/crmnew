@@ -797,8 +797,8 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   const catalogue = await rows<CatalogueRow>(
     tx,
     sql`select m.id::int as id, m.name, m.strength, m.brand, m.sku, m.pack_size::int as "packSize", m.vat, m.rx,
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price,
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website') as "websitePrice"
+        (select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price,
+        (select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website') as "websitePrice"
       from medicine m where m.active`,
   );
   const { road, agency } = roadOf(order.benefit, order.assistance);
@@ -1401,7 +1401,7 @@ export async function answerProgress(
     db,
     sql`select l.state, l.agency, l.gl_applied_on is not null as applied, l.gl_letter_no as "letterNo",
         exists (select 1 from lead_file f where f.lead_id = l.id and f.active and f.kind = 'gl_letter') as "letterFile",
-        l.gl_verified_at is not null as verified, l.claim_sent_on is not null as billed, l.gl_amount::int as "glAmount",
+        l.gl_verified_at is not null as verified, l.claim_sent_on is not null as billed, l.gl_amount::bigint::float8 as "glAmount",
         ${isoOf("l.last_activity_at")} as "updatedAt"
       from lead l where l.id = ${order.leadId}`,
   );
@@ -1422,8 +1422,8 @@ export async function answerProgress(
     db,
     sql`select o.status, o.approved_at is not null as approved, o.delivery_method as method, nullif(trim(o.tracking), '') as tracking,
         o.tracking_wait is not null as "trackingWait", to_char(o.expected_on, 'YYYY-MM-DD') as "expectedOn",
-        ${isoOf("o.delivered_at")} as "deliveredAt", o.came_back_count::int as "cameBack", o.payment_terms as terms, o.total::int as total,
-        i.total::int as "invoiceTotal", (i.paid - coalesce(i.refunded, 0))::int as received
+        ${isoOf("o.delivered_at")} as "deliveredAt", o.came_back_count::int as "cameBack", o.payment_terms as terms, o.total::bigint::float8 as total,
+        i.total::bigint::float8 as "invoiceTotal", (i.paid - coalesce(i.refunded, 0))::bigint::float8 as received
       from lead l join sales_order o on o.id = l.order_id
       left join invoice i on i.order_id = o.id and i.status <> 'cancelled'
       where l.id = ${order.leadId}`,
@@ -1592,7 +1592,7 @@ export async function webOrderOfCase(db: Runner, leadId: number): Promise<WebOrd
     delivery: WebOrderView["delivery"];
   }>(
     db,
-    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::int as "pointsRedeemed", w.delivery, to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
+    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::bigint::float8 as "pointsRedeemed", w.delivery, to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
         w.admin_url as "adminUrl", w.payment_method as "paymentMethod", w.benefit, w.assistance, w.items, w.money, w.files,
         w.push_status as "pushStatus", w.push_error as "pushError", to_char(w.pushed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "pushedAt"
       from web_order w join channel_account a on a.id = w.account_id where w.lead_id = ${leadId} order by w.id desc limit 1`,
@@ -1646,7 +1646,7 @@ export async function websiteTerms(
 ): Promise<{ deliveryFee: number; pay: "cod" | "advance" | null } | null> {
   const [found] = await rows<{ fee: number | null; method: string | null }>(
     db,
-    sql`select (money->>'deliveryFee')::int as fee, payment_method as method from web_order where lead_id = ${leadId} order by id desc limit 1`,
+    sql`select (money->>'deliveryFee')::bigint::float8 as fee, payment_method as method from web_order where lead_id = ${leadId} order by id desc limit 1`,
   );
   if (!found) return null;
   const method = (found.method ?? "").toLowerCase();

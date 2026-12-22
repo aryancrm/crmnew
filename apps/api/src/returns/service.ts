@@ -272,7 +272,7 @@ async function applyCredit(
   const credit = lines.reduce((sum, line) => sum + lineAmount(line.qty, line.unitPrice), 0);
   const [invoice] = await rows<{ id: number; total: number; paid: number; refunded: number }>(
     tx,
-    sql`select id::int as id, total::int as total, paid::int as paid, refunded::int as refunded
+    sql`select id::int as id, total::bigint::float8 as total, paid::bigint::float8 as paid, refunded::bigint::float8 as refunded
       from invoice where order_id = ${found.orderId} and status <> 'cancelled' for update`,
   );
   let refundNote = "";
@@ -292,7 +292,7 @@ async function applyCredit(
       // own credit is their credit again (it was lost before: Refunds owed counts cash only).
       const [nonCash] = await rows<{ amount: number }>(
         tx,
-        sql`select coalesce(sum(amount), 0)::int as amount from payment
+        sql`select coalesce(sum(amount), 0)::bigint::float8 as amount from payment
           where invoice_id = ${invoice.id} and active and method in ('points', 'withholding', 'credit', 'deduction')`,
       );
       const cash = Math.max(0, invoice.paid - invoice.refunded - (nonCash?.amount ?? 0));
@@ -620,7 +620,7 @@ export async function creditReturn(
 const returnColumns = sql`r.id::int as id, r.code, r.order_id::int as "orderId", o.code as "orderCode", c.name as customer,
   rep.name as medrep, r.status, r.goods, r.reason, r.note, asker.name as "requestedBy", r.requested_by::int as "requestedById",
   ${iso("r.requested_at")} as "requestedAt", decider.name as "decidedBy", r.decided_note as "decidedNote",
-  ${iso("r.decided_at")} as "decidedAt", receiver.name as "receivedBy", ${iso("r.received_at")} as "receivedAt", crediter.name as "creditedBy", ${iso("r.credited_at")} as "creditedAt", r.credit::int as credit,
+  ${iso("r.decided_at")} as "decidedAt", receiver.name as "receivedBy", ${iso("r.received_at")} as "receivedAt", crediter.name as "creditedBy", ${iso("r.credited_at")} as "creditedAt", r.credit::bigint::float8 as credit,
   coalesce((select json_agg(json_build_object('id', l.id, 'medicine', medicine_label(m.name, m.strength), 'qty', l.qty,
     'unitPrice', l.unit_price::float8, 'outcome', l.outcome) order by l.id)
     from sales_return_line l join medicine m on m.id = l.medicine_id where l.return_id = r.id), '[]'::json) as lines`;

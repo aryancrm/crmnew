@@ -25,7 +25,7 @@ export async function seedDemoFinance(db: Database): Promise<boolean> {
   const me = { id: fiona.id, name: fiona.name, role: "finance", area: null } as unknown as Me;
   const past = await rows<{ id: number; status: OrderStatus; terms: PaymentTerms; total: number }>(
     db,
-    sql`select id::int as id, status, payment_terms as terms, total::int as total from sales_order
+    sql`select id::int as id, status, payment_terms as terms, total::bigint::float8 as total from sales_order
       where status in ('ready_for_dispatch', 'packing', 'shipped', 'completed') order by id`,
   );
   if (past.length === 0) return false;

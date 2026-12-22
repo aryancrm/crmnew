@@ -49,7 +49,7 @@ export async function seedDemoOrders(db: Database): Promise<boolean> {
   const customer = (name: string) => customers.find((row) => row.name.startsWith(name))?.id;
   const medicines = await rows<{ id: number; name: string; kind: string; amount: number }>(
     db,
-    sql`select m.id::int as id, m.name, p.buyer_type as kind, p.amount::int as amount
+    sql`select m.id::int as id, m.name, p.buyer_type as kind, p.amount::bigint::float8 as amount
       from medicine m join medicine_price p on p.medicine_id = m.id where m.active`,
   );
   const item = (

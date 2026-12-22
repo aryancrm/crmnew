@@ -139,13 +139,13 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
   const [orders, totals] = await Promise.all([
     rows<Omit<OrderHistory["orders"][number], "statusLabel">>(
       db,
-      sql`${team(me)} select o.id::int as id, o.code, o.total::int as total, o.status, ${iso("o.created_at")} as at,
+      sql`${team(me)} select o.id::int as id, o.code, o.total::bigint::float8 as total, o.status, ${iso("o.created_at")} as at,
           o.lead_id::int as "leadId",
           -- Each medicine with its strength, by the one label (29 Nov, the re-check: "AmloGet × 30"
           -- for AmloGet 10 mg, while the case's own list kept it).
           (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
-          (select (v.total - v.paid)::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
+          (select (v.total - v.paid)::bigint::float8 from invoice v where v.order_id = o.id and v.status <> 'cancelled'
              order by v.id desc limit 1) as "invoiceBalance",
           -- A letter's rest let go: nothing owed reads "Settled", not "Paid" (29 Nov, R5).
           (select ${letGoOf(sql`v.id`)}::int from invoice v where v.order_id = o.id and v.status <> 'cancelled'
@@ -206,7 +206,7 @@ export const papSql = sql`(case when o.order_type = 'gl' or exists (select 1 fro
 
 export const rowColumns = sql`
   o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, rep.name as medrep,
-  o.status, (o.payment_terms = 'days') as credit, o.total::int as total, o.delivery_fee::int as "deliveryFee", o.points_used::int as "pointsUsed",
+  o.status, (o.payment_terms = 'days') as credit, o.total::bigint::float8 as total, o.delivery_fee::bigint::float8 as "deliveryFee", o.points_used::bigint::float8 as "pointsUsed",
   ${iso("o.created_at")} as "createdAt", ${iso("o.updated_at")} as "updatedAt", o.flag_reason as "flagReason",
   o.patient_order as "patientOrder", o.website, o.patient_name as "patientName", o.note, o.order_type as "orderType", o.division,
   exists (select 1 from order_version v where v.order_id = o.id and v.kind = 'changed') as changed, ${viaSql} as via, ${papSql} as pap`;

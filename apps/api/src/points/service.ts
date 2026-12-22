@@ -294,7 +294,7 @@ export async function pointsList(db: Database, me: Me, query: { q?: string }): P
     ),
     rows<{ accounts: number; balance: number; earned: number }>(
       db,
-      sql`select count(*)::int as accounts, coalesce(sum(balance), 0)::int as balance, coalesce(sum(earned), 0)::int as earned from points_account`,
+      sql`select count(*)::int as accounts, coalesce(sum(balance), 0)::bigint::float8 as balance, coalesce(sum(earned), 0)::bigint::float8 as earned from points_account`,
     ),
     pointsProgram(db),
   ]);

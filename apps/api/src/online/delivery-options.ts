@@ -25,7 +25,7 @@ export const DELIVERY_AREA_LABEL: Record<DeliveryArea, string> = {
 export async function deliveryOptions(db: Runner): Promise<DeliveryOption[]> {
   return rows<DeliveryOption>(
     db,
-    sql`select id::int as id, code, name, description, fee::int as fee, free_above::int as "freeAbove",
+    sql`select id::int as id, code, name, description, fee::bigint::float8 as fee, free_above::int as "freeAbove",
         areas, active, sort::int as sort
       from delivery_option order by sort, id`,
   );

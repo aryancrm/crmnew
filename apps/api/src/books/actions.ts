@@ -551,7 +551,7 @@ export async function receiveOrder(db: Database, me: Me, id: number, input: Rece
         const unitCost = Math.round(line.rate * order.fxRate * 100);
         const [batch] = await rows<{ id: number; expiresOn: string; unitCost: number | null; onShelf: number }>(
           tx,
-          sql`select b.id::int as id, to_char(b.expires_on, 'YYYY-MM-DD') as "expiresOn", b.unit_cost::int as "unitCost",
+          sql`select b.id::int as id, to_char(b.expires_on, 'YYYY-MM-DD') as "expiresOn", b.unit_cost::bigint::float8 as "unitCost",
               coalesce((select sum(qty) from stock where batch_id = b.id), 0)::int as "onShelf"
             from batch b where b.medicine_id = ${line.medicineId} and b.batch_no = ${batchNo}`,
         );

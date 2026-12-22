@@ -68,7 +68,7 @@ async function nextCode(tx: Runner): Promise<string> {
   const [next] = await rows<{ value: number }>(
     tx,
     sql`insert into counter (name, value) values ('sample_request', 1)
-      on conflict (name) do update set value = counter.value + 1 returning value::int as value`,
+      on conflict (name) do update set value = counter.value + 1 returning value::bigint::float8 as value`,
   );
   return `SRQ-${String(next?.value ?? 1).padStart(5, "0")}`;
 }

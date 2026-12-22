@@ -111,7 +111,8 @@ const place = z.object({ place: z.string().trim().max(200).nullish() });
 const clock = z.string().regex(/^\d{2}:\d{2}$/, "Type the time as 08:30.");
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the day.");
 const words = (max: number) => z.string().max(max).nullish();
-const pesos = z.number().int("Type whole centavos.").min(0).nullish();
+// Pay is kept as a small whole number: above ₱20,000,000 it would not fit (the audit of 22 Dec 2026, C1).
+const pesos = z.number().int("Type whole centavos.").min(0).max(2_000_000_000, "That is over ₱20,000,000. Check the amount.").nullish();
 // Employed by the company itself (Aryan, 26 Nov night: "no 'employer 2MG or GPI'; everything separate").
 const company = z.unknown().optional().transform((): CompanyCode => OWN);
 const classification = z.enum(["probationary", "regular", "part_time", "intern"], {

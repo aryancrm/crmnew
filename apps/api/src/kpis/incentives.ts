@@ -144,7 +144,7 @@ export async function incentivesPage(db: Database, me: Me, asked?: string | null
     db,
     sql`select x.person_id::int as "personId", p.name, ${seatOf(sql`x.person_id`, `${month}-01`, lastOf(month))} as seat,
         x.sales::float8 as sales, x.target::float8 as target,
-        x.percent::float8 as percent, x.from_percent::float8 as reached, x.amount::int as amount,
+        x.percent::float8 as percent, x.from_percent::float8 as reached, x.amount::bigint::float8 as amount,
         -- On the payroll's line; but a payslip is made only for someone whose salary is on record.
         case when (select a.removed_at from pay_adjustment a where a.id = x.pay_adjustment_id) is not null then 'removed'
           when x.pay_adjustment_id is not null and (select e.salary from employee e where e.person_id = x.person_id) is null then 'no_salary'

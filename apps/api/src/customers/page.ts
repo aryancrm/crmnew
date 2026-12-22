@@ -84,15 +84,15 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         letGo: number;
       }>(
         db,
-        sql`select o.id::int as id, o.code, o.status, o.total::int as total, ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
+        sql`select o.id::int as id, o.code, o.status, o.total::bigint::float8 as total, ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
           m.name as medrep, r.name as "raisedBy", o.payment_terms as terms, o.payment_days::int as days,
           -- Each line's medicine, its strength said once (medicineLabel, 29 Nov), the pieces and "free".
           (select json_agg(json_build_object('name', md.name, 'strength', md.strength, 'qty', i.qty, 'free', i.free) order by i.id)
              from order_item i join medicine md on md.id = i.medicine_id where i.order_id = o.id) as items,
-          v.id::int as "invoiceId", v.code as "invoiceCode", v.status as "invoiceStatus", v.total::int as "invoiceTotal",
-          v.paid::int as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId",
+          v.id::int as "invoiceId", v.code as "invoiceCode", v.status as "invoiceStatus", v.total::bigint::float8 as "invoiceTotal",
+          v.paid::bigint::float8 as "invoicePaid", ${day("v.due_on")} as "dueOn", o.lead_id::int as "leadId",
           ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay",
-          coalesce(${letGoOf(sql`v.id`)}, 0)::int as "letGo"
+          coalesce(${letGoOf(sql`v.id`)}, 0)::bigint::float8 as "letGo"
         from sales_order o
         join person m on m.id = o.medrep_id
         join person r on r.id = o.raised_by
@@ -152,10 +152,10 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       }>(
         db,
         sql`select v.id::int as id, v.code, v.order_id::int as "orderId", o.code as "orderCode",
-          ${day("v.issued_on")} as "issuedOn", ${day("v.due_on")} as "dueOn", v.total::int as total, v.paid::int as paid,
+          ${day("v.issued_on")} as "issuedOn", ${day("v.due_on")} as "dueOn", v.total::bigint::float8 as total, v.paid::bigint::float8 as paid,
           v.status, v.terms, (o.status = 'completed') as delivered, o.payment_days::int as days,
           ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay",
-          ${letGoOf(sql`v.id`)}::int as "letGo"
+          ${letGoOf(sql`v.id`)}::bigint::float8 as "letGo"
         from invoice v join sales_order o on o.id = v.order_id
         where v.customer_id = ${id}
         order by v.issued_on desc, v.id desc limit ${LIMIT}`,
@@ -172,7 +172,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         deductionKind: DeductionKind | "retention" | null;
       }>(
         db,
-        sql`select p.id::int as id, p.amount::int as amount, p.method, p.reference, ${day("p.paid_on")} as "paidOn",
+        sql`select p.id::int as id, p.amount::bigint::float8 as amount, p.method, p.reference, ${day("p.paid_on")} as "paidOn",
           v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, p.deduction_kind as "deductionKind"
         from payment p join invoice v on v.id = p.invoice_id join person b on b.id = p.by_person
         where p.customer_id = ${id} and p.active
@@ -192,7 +192,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         usedOn: string | null;
       }>(
         db,
-        sql`select r.id::int as id, r.amount::int as amount, r.method, r.reference, ${day("r.refunded_on")} as "refundedOn",
+        sql`select r.id::int as id, r.amount::bigint::float8 as amount, r.method, r.reference, ${day("r.refunded_on")} as "refundedOn",
           v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, ${keptUsedOnSql} as "usedOn"
         from refund r join invoice v on v.id = r.invoice_id join person b on b.id = r.by_person
         where v.customer_id = ${id}
@@ -216,7 +216,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
           o.id::int as "orderId", o.code as "orderCode",
           (select coalesce(sum(lp.amount), 0) from payment lp join invoice lv on lv.id = lp.invoice_id
             where lv.order_id = o.id and lv.status <> 'cancelled' and lp.active and lp.method = 'deduction'
-              and lp.deduction_kind = 'gl_waived')::int as "letGo"
+              and lp.deduction_kind = 'gl_waived')::bigint::float8 as "letGo"
         from order_event e
         join sales_order o on o.id = e.order_id
         left join person p on p.id = e.by_person

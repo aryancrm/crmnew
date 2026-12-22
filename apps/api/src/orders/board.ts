@@ -61,7 +61,7 @@ export const cardColumns = sql`${rowColumns}, o.medrep_id::int as "medrepId", ${
   (select (iv.total - iv.paid + iv.refunded)::float8 from invoice iv where iv.order_id = o.id and iv.status = 'open' order by iv.id desc limit 1) as "leftOnInvoice",
   ${iso("coalesce(o.submitted_at, o.created_at)")} as "submittedAt", o.held_from as "heldFrom", c.review,
   to_char(coalesce(o.submitted_at, o.created_at) at time zone 'Asia/Manila', 'YYYY-MM-DD') as "placedOn",
-  c.phone as "customerPhone", w.name as warehouse, c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
+  c.phone as "customerPhone", w.name as warehouse, c.credit_limit::bigint::float8 as "creditLimit", o.held_role as "heldRole",
   o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.rider,
   coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns},
   -- The licence "Customer & papers" names, as the order's page does (29 Nov).

@@ -536,7 +536,7 @@ export async function reviseOrder(
   const kept = await rows<KeptRelief & { medicineId: number }>(
     db,
     sql`select medicine_id::int as "medicineId", unit_price::float8 as "unitPrice", price_kind as "priceKind",
-        list_price::int as "listPrice", price_reason as reason
+        list_price::bigint::float8 as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
   // A patient's order keeps to the patient's price, or another with its reason (29 Nov, decision 11).
@@ -580,7 +580,7 @@ export async function reviseOrder(
     }>(
       tx,
       sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId", o.source,
-          o.code, o.delivery_fee::int as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
+          o.code, o.delivery_fee::bigint::float8 as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
           o.payment_days::int as "paymentDays", ${day("o.expected_on")} as "expectedOn", o.delivery_address as "deliveryAddress",
           o.receiver, o.receiver_phone as "receiverPhone", o.customer_po as "customerPo", o.note, o.division, o.sub_division as "subDivision",
           ${inTeamSql(me)} as team
@@ -826,7 +826,7 @@ export async function saveOrderDetails(
     // Order; after that the details stay as invoiced.
     const [invoiced] = await rows<{ id: number; code: string; paid: number }>(
       tx,
-      sql`select id::int as id, code, paid::int as paid from invoice where order_id = ${id} and status <> 'cancelled'`,
+      sql`select id::int as id, code, paid::bigint::float8 as paid from invoice where order_id = ${id} and status <> 'cancelled'`,
     );
     const replaceable =
       invoiced && invoiced.paid === 0 && FINANCE_STATUSES.includes(order.status);
