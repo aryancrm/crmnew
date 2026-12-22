@@ -1,6 +1,6 @@
 // The accounts this browser has used (5 Dec 2026, "like Google"): an account signed out, or whose
 // session ran out, stays on the account menu and on the sign-in, marked "Signed out" or "Session
-// expired", with Sign in and Remove. Kept on this browser only (its name, email, title and company:
+// expired", with Sign in and Remove. Kept on this browser only (its name, email, login ID, title and company:
 // never a password or a session); Remove forgets it here.
 
 import { useEffect, useState } from "react";
@@ -11,6 +11,8 @@ export type Remembered = {
   id: number;
   name: string;
   email: string | null;
+  /** The login ID they sign in with (hos1…), filled in when Sign in is pressed. */
+  login?: string | null;
   title: string | null;
   company: string | null;
   /** Signed out on purpose; otherwise its session ran out. */
@@ -41,7 +43,7 @@ function save(list: Remembered[]) {
 /** The accounts signed in here now: remembered, as signed in (newest first). */
 export function noteSignedIn(accounts: Omit<Remembered, "out">[]) {
   const keys = new Set(accounts.map((one) => one.key));
-  const fresh = accounts.map(({ key, id, name, email, title, company }) => ({ key, id, name, email, title, company }));
+  const fresh = accounts.map(({ key, id, name, email, login, title, company }) => ({ key, id, name, email, login, title, company }));
   save([...fresh, ...load().filter((one) => !keys.has(one.key))]);
 }
 /** Signed out on purpose: kept, as "Signed out". */

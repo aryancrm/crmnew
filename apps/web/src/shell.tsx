@@ -74,6 +74,8 @@ export type AccountsOnBrowser = {
     id: number;
     name: string;
     email: string | null;
+    /** The login ID they sign in with (their seat's), when it is this company's. */
+    login: string | null;
     title: string | null;
     roleLabel: string;
     photo: number | null;
@@ -1223,7 +1225,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
   const remembered = useRemembered(accounts ? accounts.accounts.map((one) => one.key) : null).filter(() => remembers);
   const signInAgain = (one: Remembered) => {
     onDone();
-    navigate("/signin?add=1", { state: { loginId: one.email ?? "" } });
+    navigate("/signin?add=1", { state: { loginId: one.login ?? one.email ?? "" } });
   };
   async function signOut() {
     if (remembers) markSignedOut(accounts?.accounts.map((one) => one.key) ?? []);
@@ -1269,7 +1271,7 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     null
   ) : askingOut ? (
     <SignOutDialog
-      accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, title: null, roleLabel: role, photo: null, company: null, current: true }]}
+      accounts={accounts?.accounts.length ? accounts.accounts : [{ key: "me", id: me.id, name: me.name, email: me.email, login: null, title: null, roleLabel: role, photo: null, company: null, current: true }]}
       onClose={() => setAskingOut(false)}
       signOutAll={signOut}
       remove={remove}
