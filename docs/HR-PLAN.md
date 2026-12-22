@@ -439,6 +439,12 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       approver, as before. Kept as our own page (the user's choice), with job history, papers and the
       trail below. Not yet: each look at pay and IDs recorded (step 8); the Time In / Time Out stay
       the person's work schedule (Change schedule). Test: `hr/reports-to.test.ts`.
+  14. *My Leave in the HR Portal's two tabs* (the user, 22 Dec; **done**): **My Leave** (the credits,
+      HR's changes, and the leave still waiting) and **History (N)** (every leave, ten a page, with a
+      chip per status: All, Pending, Approved, Rejected, Cancelled, Revoked; our pills' words). The HR
+      Portal's Returned chip waits for returning a leave to the person. A supervisor's team pages
+      (Attendance Today, Leave Requests, Form Requests) now open in the Employee portal, where their
+      My Team is: a Head clicking Leave Requests was taken into Sales Hub.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.
