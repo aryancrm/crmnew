@@ -21,7 +21,7 @@ import type {
   OtType,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
@@ -1304,12 +1304,52 @@ function FormDialog({
           </div>
         )}
         {halved && otDay.data && (
-          <Label text="Morning or afternoon *">
-            <select value={half} onChange={(event) => setHalf(event.target.value as "am" | "pm")} className={FIELD}>
-              <option value="am">Morning: before work, ends at {clockOf(otDay.data.workStart)}</option>
-              <option value="pm">Afternoon: after work, starts at {clockOf(otDay.data.workEnd)}</option>
-            </select>
-          </Label>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-slate-600">Morning or afternoon *</span>
+            <div role="radiogroup" aria-label="Morning or afternoon" className="grid grid-cols-2 gap-3">
+              {(
+                [
+                  ["am", Sunrise, "Morning", `Before work · ends at ${clockOf(otDay.data.workStart)}`],
+                  ["pm", Sunset, "Afternoon", `After work · starts at ${clockOf(otDay.data.workEnd)}`],
+                ] as const
+              ).map(([key, Icon, title, note]) => {
+                const picked = half === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={picked}
+                    onClick={() => setHalf(key)}
+                    className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
+                      picked
+                        ? "border-brand bg-brand/5 ring-2 ring-brand/15"
+                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`grid size-8 shrink-0 place-items-center rounded-full ${
+                        picked ? "bg-brand text-white" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className={`text-sm font-semibold ${picked ? "text-slate-900" : "text-slate-700"}`}>
+                        {title}
+                      </span>
+                      <span className="text-xs text-slate-500">{note}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs text-slate-500">
+              {half === "am"
+                ? `Type when you started; time out is set to ${clockOf(otDay.data.workStart)}, when your work begins.`
+                : `Type when you finished; time in is set to ${clockOf(otDay.data.workEnd)}, when your work ends.`}
+            </span>
+          </div>
         )}
         {timed && (
           <div className="grid gap-3 sm:grid-cols-2">
