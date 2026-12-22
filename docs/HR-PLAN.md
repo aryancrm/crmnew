@@ -461,6 +461,10 @@ Step 1 needs none of these; step 2 onward does.
    rates, the clearance desks and the forms HR still uses.
 4. **People across the two systems:** matched by employee ID (`2MG-228`), never by name. Who fills in
    the IDs the CRM has not got yet (PEOPLE-2026: none were found on 17 Nov)?
+   *Local copy, 22 Dec:* the HR Portal's records (12 Dec export) brought into 112 matched people's HR
+   records on this computer with `scripts/import-hr-portal.ts` (the match list, three wrong matches
+   left out or put right, saved through Edit record as HR); pay, position, schedule and leave left as
+   they were. Not yet on the live site.
 
 ## Later, after HR's desk
 
