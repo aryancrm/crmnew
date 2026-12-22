@@ -1,23 +1,35 @@
-// Writing a business's quotation (docs/PLAN.md 38): the customer, what they asked for, each
-// medicine with its pieces and our rate (the order form's own prices: a list price, or another
-// rate with its reason), the last day the rates hold, and the terms. The same form writes a new
-// quotation, changes a draft before it goes out, and makes a new version after the customer has
-// seen one (the version they saw is kept as it was).
+// Writing a business's quotation (docs/PLAN.md 38), made like Create New Order (15 Dec, the
+// developer: "make it like the create new order, even the UX"): the same page, the same one white
+// card and the same pieces. The customer first (the order form's search box and its picked card),
+// then the medicines as the order form lists them (one line each: price, pieces with − and +, the
+// amount; the search under the list), then how long the rates hold and the terms with what they
+// mean, where it goes, and under "More details" what they asked for and our note. The total and
+// Save sit at the bottom right, as Place order does; pressing Save with something left marks the
+// field in red with one line under it, as the order form does.
+// The same form writes a new quotation, changes a draft, and makes a new version after the
+// customer has seen one (the version they saw is kept as it was).
 
-import { PAYMENT_TERMS } from "@2mg/api/divisions";
+import { DIVISION_BUYERS, divisionOf, PAYMENT_TERMS } from "@2mg/api/divisions";
 import type { BuyerType, Catalogue, CatalogueRow, CustomerDetail, CustomerList, QuotationDetail } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Gift, Search, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
+import { CustomerDialog } from "../customers/dialog";
+import { VAT_WORDS } from "../inventory/vat";
 import { medicineLabel } from "../inventory/names";
+import { initials } from "../look";
 import { Notice } from "../notice";
+import { LESS } from "../orders/money";
+import { MedicineFinder } from "../orders/medicine-finder";
 import { PRICE_OF } from "../orders/lines-editor";
-import { Crumbs } from "../record";
-import { manilaToday } from "../team/range";
-import { Button, Card, count, dayLabel, Field, INPUT, PageHead, PageState, Problem, peso, useAction } from "../ui";
+import { CustomerCombo } from "../orders/order-form/customer-pick";
+import { BOX, FIELD, HELP, LINE_GRID, Label, SELECT } from "../orders/order-form/kit";
+import { TermPreview } from "../orders/order-form/terms";
 import { AddressInput } from "../places/address-input";
+import { manilaToday } from "../team/range";
+import { CARD, count, dayLabel, PageState, peso, useAction } from "../ui";
 
 type Line = {
   key: number;
@@ -30,6 +42,8 @@ type Line = {
   listPrice: number;
   free: boolean;
   reason: string;
+  /** Our own rate typed instead of a list's. */
+  own: boolean;
 };
 
 const KIND_WORDS: Record<string, string> = {
@@ -41,6 +55,7 @@ const KIND_WORDS: Record<string, string> = {
 };
 /** How long the rates hold unless the seller picks another day. */
 const VALID_DAYS = 15;
+const HOLD_CHOICES = [7, 15, 30];
 
 const typed = (text: string) => {
   const clean = text.replace(/[₱,\s]/g, "");
@@ -58,8 +73,8 @@ const termOf = (terms: string, days: number | null) =>
  *  buyer's (the order form and the server pick the same). */
 const offerFor = (row: CatalogueRow, buyer: string | null | undefined) =>
   (row.offers ?? []).find((one) => buyer && one.buyerKind === buyer) ?? (row.offers ?? []).find((one) => one.buyerKind === null) ?? null;
-const FIELD =
-  "h-9 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none";
+/** The order form's mark: a field left empty after Save gets data-missing with what to do (styles.css). */
+const mark = (on: boolean, say: string) => (on ? say : undefined);
 
 export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const id = Number(useParams().id) || null;
@@ -68,7 +83,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const queries = useQueryClient();
   const action = useAction();
   const today = manilaToday();
-  const termsList = useId();
+  const me = useMe().data;
 
   const existing = useQuery({
     queryKey: ["quotations", "one", id],
@@ -84,6 +99,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const [customerId, setCustomerId] = useState<number | null>(mode === "new" ? Number(params.get("customer")) || null : null);
   const [findCustomer, setFindCustomer] = useState("");
   const [askedCustomer, setAskedCustomer] = useState("");
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setAskedCustomer(findCustomer.trim()), 250);
     return () => clearTimeout(timer);
@@ -100,13 +116,15 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   });
 
   const [lines, setLines] = useState<Line[]>([]);
-  const [search, setSearch] = useState("");
   const [validUntil, setValidUntil] = useState(plusDays(today, VALID_DAYS));
   const [paymentTerm, setPaymentTerm] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [note, setNote] = useState("");
   const [asked, setAsked] = useState("");
   const [theirRef, setTheirRef] = useState("");
+  const [more, setMore] = useState(false);
+  const [tried, setTried] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   // A draft or a new version starts from the newest version as it stands. The free pieces a
   // running offer gives (Buy 1 Take 1) aren't lines to type: they show under the paid line and the
@@ -134,6 +152,7 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
         listPrice: line.listPrice,
         free: line.free,
         reason: line.reason ?? "",
+        own: !line.free && line.unitPrice !== line.listPrice,
       })),
     );
     // A new version of one whose day has passed starts with a fresh day.
@@ -143,21 +162,33 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
     setNote(version.note ?? "");
     setAsked(data.quotation.asked ?? "");
     setTheirRef(data.quotation.theirRef ?? "");
+    if (data.quotation.asked || data.quotation.theirRef || version.note) setMore(true);
   }, [existing.data, catalogue.data, today]);
-  // A new quotation starts on the customer's own terms on file.
-  const termed = useRef(false);
+  // A new quotation starts on the customer's own terms and their delivery address on file.
+  const filledFor = useRef<number | null>(null);
   useEffect(() => {
     const picked = customer.data?.customer;
-    if (!picked || termed.current) return;
-    termed.current = true;
+    if (!picked || filledFor.current === picked.id) return;
+    filledFor.current = picked.id;
     setPaymentTerm((now) => now || termOf(picked.paymentTerms, picked.paymentDays));
+    setDeliveryAddress((now) => now || picked.deliveryAddress || picked.address || "");
   }, [customer.data]);
 
   const buyerKind = mode === "new" ? customer.data?.customer.kind : existing.data?.quotation.customerKind;
   const kind: BuyerType = PRICE_OF[buyerKind ?? "hospital"] ?? "hospital";
+  // The price lists this seller quotes from: their Division's (teams don't share prices) and the
+  // customer's own kind; Management, the CEO and the Admin see every list.
+  const ownKinds = useMemo(() => {
+    if (!me || ["management", "admin", "ceo"].includes(me.role)) return null;
+    const divisions = (me.divisions ?? (me.channel?.division ? [me.channel.division] : [])).map(divisionOf).filter((one): one is string => Boolean(one));
+    const kinds = new Set(divisions.flatMap((one) => DIVISION_BUYERS[one] ?? []));
+    return kinds.size ? kinds : null;
+  }, [me]);
   const rowOf = (medicineId: number) => catalogue.data?.rows.find((row) => row.id === medicineId);
   const labelOf = (key: string) => catalogue.data?.buyerTypes.find((type) => type.key === key)?.label ?? key;
   const priceOf = (row: CatalogueRow) => row.prices[kind] ?? row.prices.hospital ?? 0;
+  const listsOf = (row: CatalogueRow) =>
+    Object.entries(row.prices).filter(([at]) => at === kind || !ownKinds || ownKinds.has(at)) as [string, number][];
   const keyOf = () => Math.max(0, ...lines.map((line) => line.key)) + 1;
   /** The offer that gives free pieces with a medicine, and how many for a paid line's pieces. */
   const offerOf = (medicineId: number) => {
@@ -172,21 +203,11 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   const change = (key: number, changes: Partial<Line>) =>
     setLines((all) => all.map((line) => (line.key === key ? { ...line, ...changes } : line)));
 
-  const found = useMemo(() => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return (catalogue.data?.rows ?? [])
-      .filter((row) => {
-        const text = [row.name, row.strength, row.code, row.sku, row.generic].filter(Boolean).join(" ").toLowerCase();
-        return words.every((word) => text.includes(word));
-      })
-      .slice(0, 8);
-  }, [search, catalogue.data]);
-
   function add(row: CatalogueRow) {
-    // A medicine goes on once: adding it again goes to its line.
-    if (lines.some((line) => line.medicineId === row.id && !line.free)) {
-      setSearch("");
+    // A medicine goes on once: adding it again adds a piece to its line.
+    const there = lines.find((line) => line.medicineId === row.id && !line.free);
+    if (there) {
+      change(there.key, { qty: String((Number(there.qty) || 0) + 1) });
       return;
     }
     const at = row.prices[kind] !== undefined ? kind : "hospital";
@@ -199,24 +220,25 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
         medicine: medicineLabel(row.name, row.strength),
         sku: row.code,
         priceKind: at,
-        qty: "",
+        qty: "1",
         price: (price / 100).toFixed(2),
         listPrice: price,
         free: false,
         reason: "",
+        own: false,
       },
     ]);
-    setSearch("");
   }
-  function priceKindOf(line: Line, at: string) {
+  function pickPrice(line: Line, at: string) {
+    if (at === "own") {
+      change(line.key, { own: true });
+      return;
+    }
     const price = rowOf(line.medicineId)?.prices[at as BuyerType];
     if (price === undefined) return;
-    change(line.key, { priceKind: at, listPrice: price, price: (price / 100).toFixed(2) });
+    change(line.key, { priceKind: at, listPrice: price, price: (price / 100).toFixed(2), own: false, reason: "" });
   }
-  function addFree(line: Line) {
-    if (lines.some((other) => other.medicineId === line.medicineId && other.free)) return;
-    setLines((all) => [...all, { ...line, key: keyOf(), qty: "", price: "0.00", free: true, reason: "Free item" }]);
-  }
+  const step = (line: Line, by: number) => change(line.key, { qty: String(Math.max(0, (Number(line.qty) || 0) + by)) });
 
   const amountOf = (line: Line) => {
     const price = line.free ? 0 : typed(line.price);
@@ -224,7 +246,6 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   };
   const total = lines.reduce((sum, line) => sum + amountOf(line), 0);
   const listTotal = lines.reduce((sum, line) => sum + (line.free ? 0 : (Number(line.qty) || 0) * line.listPrice), 0);
-  const under = lines.some((line) => !line.free && Number.isFinite(typed(line.price)) && typed(line.price) < line.listPrice);
 
   const data = existing.data;
   if (mode !== "new" && !data) return <PageState query={existing} what="this quotation" />;
@@ -251,7 +272,22 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
           : `${data.quotation.code} can't get a new version now.`
         : null;
 
-  async function save() {
+  // What is left, marked on the form itself (the order form's way): nothing is sent until it's filled.
+  const noCustomer = mode === "new" && !customerId;
+  const noLines = lines.length === 0;
+  const emptyQty = (line: Line) => !(Number(line.qty) > 0);
+  const badRate = (line: Line) => line.own && !line.free && !Number.isFinite(typed(line.price));
+  const left = (noCustomer ? 1 : 0) + (noLines ? 1 : 0) + lines.filter((line) => emptyQty(line) || badRate(line)).length + (validUntil ? 0 : 1);
+
+  async function save(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (left > 0) {
+      setTried(true);
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector("[data-missing]")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      );
+      return;
+    }
     const body = {
       items: lines.filter((line) => !(line.free && offerOf(line.medicineId))).map((line) => ({
         medicineId: line.medicineId,
@@ -279,384 +315,439 @@ export function QuotationForm({ mode }: { mode: "new" | "edit" | "revise" }) {
   }
 
   const lineProblem = action.problem?.field?.startsWith("items") ? action.problem.message : null;
-  const ready = Boolean(mode !== "new" || customerId) && lines.length > 0 && lines.every((line) => Number(line.qty) > 0) && Boolean(validUntil);
+  const customerRows = (customers.data?.rows ?? []).filter((row) => row.kind !== "patient");
+  const terms = paymentTerm && !PAYMENT_TERMS.includes(paymentTerm) ? [paymentTerm, ...PAYMENT_TERMS] : PAYMENT_TERMS;
+  const holdDays = Math.round((Date.parse(`${validUntil}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+
+  const sub =
+    mode === "revise"
+      ? `Version ${data?.quotation.version} stays as ${data?.quotation.customer} saw it.`
+      : "The customer sees it, says yes, and it becomes the sales order: nothing is typed again.";
+  const missingCount = left;
 
   return (
-    <div className="mx-auto flex max-w-screen-xl flex-col gap-4">
-      <Crumbs list={back.list} to={back.to} />
-      <PageHead
-        title={title}
-        sub={
-          mode === "revise"
-            ? `Version ${data?.quotation.version} stays as ${data?.quotation.customer} saw it. This one is sent when you are ready.`
-            : "What they asked for, our rate for each medicine, and the last day the rates hold."
-        }
-      />
+    <form ref={formRef} onSubmit={save} noValidate className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
+      {/* The order form's head: the title and one line, no back arrow (the menu and the browser go back). */}
+      <div>
+        <h1 className="text-[22px] font-semibold tracking-tight text-ink sm:text-[24px]">{title}</h1>
+        <p className="text-sm text-ink-2">{sub}</p>
+      </div>
       {wrong ? (
         <Notice title={wrong} actions={<Link to={back.to} className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white">Back to the quotation</Link>} />
       ) : (
         <>
-          <Card className="flex flex-col gap-4 p-4 sm:p-5">
-            <h2 className="text-sm font-bold text-slate-900">1. The customer</h2>
-            {name ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700">
-                    <Building2 className="size-4" />
+          <div className={`${CARD} flex flex-col gap-6 p-4 sm:p-6`}>
+            {/* The customer: the order form's search box; picked, the order form's card with Change. */}
+            <section aria-label="Customer" className="flex flex-col gap-3">
+              {name ? (
+                <div className={`${BOX} flex items-start gap-3`}>
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[13px] font-semibold text-white">
+                    {initials(name)}
                   </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-slate-900">{name}</div>
-                    <div className="text-xs text-slate-500">
-                      {KIND_WORDS[buyerKind ?? ""] ?? buyerKind}
-                      {mode === "new" && picked?.city ? ` · ${picked.city}` : ""}
-                      {mode !== "new" && data?.quotation.customerCity ? ` · ${data.quotation.customerCity}` : ""} · priced from the {labelOf(kind).toLowerCase()} list
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold tracking-tight text-slate-900">{name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {[
+                        mode === "new" ? picked?.code : null,
+                        KIND_WORDS[buyerKind ?? ""] ?? buyerKind,
+                        mode === "new" ? picked?.city : data?.quotation.customerCity,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {labelOf(kind)} prices
+                      </span>
+                      {mode === "new" && picked && termOf(picked.paymentTerms, picked.paymentDays) && (
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {termOf(picked.paymentTerms, picked.paymentDays)}
+                        </span>
+                      )}
                     </div>
                   </div>
+                  {mode === "new" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerId(null);
+                        filledFor.current = null;
+                        setLines([]);
+                        setPaymentTerm("");
+                        setDeliveryAddress("");
+                      }}
+                      className="h-9 px-1 text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      Change
+                    </button>
+                  )}
                 </div>
-                {mode === "new" && (
-                  <Button
-                    small
-                    onClick={() => {
-                      setCustomerId(null);
-                      termed.current = false;
-                      setLines([]);
-                    }}
-                  >
-                    Pick another
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <div>
-                <div className="relative">
-                  <Search className="pointer-events-none absolute top-3 left-3 size-4 text-slate-400" />
-                  <input
-                    type="search"
-                    aria-label="Find the customer"
-                    value={findCustomer}
-                    onChange={(event) => setFindCustomer(event.target.value)}
-                    placeholder="Type the hospital's, drugstore's or distributor's name…"
-                    className={`${FIELD} h-10 w-full pl-9`}
+              ) : (
+                <div data-missing={mark(tried && noCustomer, "Pick a customer, or add a new one.")}>
+                  <CustomerCombo
+                    find={findCustomer}
+                    onFind={setFindCustomer}
+                    placeholder="Type the hospital's, drugstore's or distributor's name"
+                    rows={customerRows.slice(0, 12)}
+                    recentHeading="Your customers"
+                    kindLabel={(one) => KIND_WORDS[one]}
+                    loading={customers.isPending}
+                    otherKinds={0}
+                    onEveryKind={() => undefined}
+                    canAdd={Boolean(customers.data?.can.add)}
+                    error={action.at("customerId")}
+                    onPick={(one) => setCustomerId(one)}
+                    onAdd={() => setAdding(true)}
                   />
                 </div>
-                <ul className="mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
-                  {(customers.data?.rows ?? [])
-                    .filter((row) => row.kind !== "patient")
-                    .slice(0, 30)
-                    .map((row) => (
-                      <li key={row.id}>
-                        <button
-                          type="button"
-                          onClick={() => setCustomerId(row.id)}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-slate-50"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-[13px] font-semibold text-slate-900">{row.name}</span>
-                            <span className="block text-[11px] text-slate-500">
-                              {row.code} · {KIND_WORDS[row.kind] ?? row.kind}
-                              {row.city ? ` · ${row.city}` : ""}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  {customers.data && customers.data.rows.filter((row) => row.kind !== "patient").length === 0 && (
-                    <li className="px-3 py-4 text-center text-[13px] text-slate-500">
-                      No hospital, drugstore, distributor or doctor by that name. A patient's quotation is written on their enquiry.
-                    </li>
-                  )}
-                </ul>
-                {action.at("customerId") && <div className="mt-1 text-[13px] text-bad">{action.at("customerId")}</div>}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-3">
-              <Field label="What they asked for (their words, or where it came from)">
-                {(props) => (
-                  <textarea
-                    {...props}
-                    rows={2}
-                    value={asked}
-                    onChange={(event) => setAsked(event.target.value)}
-                    placeholder="e.g. Their pharmacy's list for January, sent by email on 6 Dec"
-                    className={`${INPUT} min-h-16 w-full`}
-                  />
-                )}
-              </Field>
-              <div className="w-full sm:w-64">
-                <Field label="Their reference number, if any">
-                  {(props) => (
-                    <input {...props} value={theirRef} onChange={(event) => setTheirRef(event.target.value)} placeholder="e.g. RFQ-2026-118" className={`${INPUT} w-full`} />
-                  )}
-                </Field>
-              </div>
-            </div>
-          </Card>
-
-          <Card className="flex flex-col gap-3 p-4 sm:p-5">
-            <h2 className="text-sm font-bold text-slate-900">2. The medicines and our rates</h2>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-3 left-3 size-4 text-slate-400" />
-              <input
-                type="search"
-                aria-label="Search a medicine to add"
-                value={search}
-                disabled={!name}
-                onChange={(event) => setSearch(event.target.value)}
-                // Enter adds the first one found, so a list is typed without the mouse.
-                onKeyDown={(event) => {
-                  const first = found[0];
-                  if (event.key !== "Enter" || !first) return;
-                  event.preventDefault();
-                  add(first);
-                }}
-                placeholder={name ? "Type a medicine's name or code to add it…" : "Pick the customer first"}
-                className={`${FIELD} h-10 w-full pl-9 disabled:bg-slate-50`}
-              />
-              {found.length > 0 && (
-                <ul className="absolute right-0 left-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
-                  {found.map((row) => (
-                    <li key={row.id}>
-                      <button type="button" onClick={() => add(row)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-slate-50">
-                        <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-semibold text-slate-900">{medicineLabel(row.name, row.strength)}</span>
-                          <span className="block text-[11px] text-slate-500">
-                            {row.code}
-                            {row.generic ? ` · ${row.generic}` : ""}
-                            {row.form ? ` · ${row.form}` : ""} · {count(row.free)} physically available
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-[13px] font-semibold text-emerald-700 tabular-nums">{peso(priceOf(row))}</span>
-                          <span className="block text-[10px] text-slate-400">{labelOf(kind)} price</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
               )}
-            </div>
+            </section>
 
-            {lines.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
-                No medicine yet. Add each one they asked for, with how many pieces.
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full min-w-[46rem] text-[13px]">
-                  <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-                    <tr>
-                      <th className="px-3 py-2 text-left">Medicine</th>
-                      <th className="px-2 py-2 text-right">Pieces</th>
-                      <th className="px-2 py-2 text-right">List price</th>
-                      <th className="px-2 py-2 text-right">Our rate</th>
-                      <th className="px-2 py-2 text-right">Physically available</th>
-                      <th className="px-2 py-2 text-right">Amount</th>
-                      <th className="w-20" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {lines.map((line) => {
-                      const price = line.free ? 0 : typed(line.price);
-                      const differs = !line.free && Number.isFinite(price) && price !== line.listPrice;
-                      const row = rowOf(line.medicineId);
-                      const free = row?.free ?? 0;
-                      const withOffer = offerFree(line);
-                      const short = Math.max(0, (Number(line.qty) || 0) + withOffer - free);
-                      return (
-                        <tr key={line.key} className="align-top">
-                          <td className="px-3 py-2">
-                            <div className="font-semibold text-slate-900">
-                              {line.medicine}
-                              {line.free && <span className="ml-1 text-emerald-700">(Free)</span>}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                              {(line.sku ?? row?.code) ? `${line.sku ?? row?.code} ·` : ""}
-                              {!line.free && row ? (
-                                <select
-                                  aria-label={`Price list for ${line.medicine}`}
-                                  value={line.priceKind}
-                                  onChange={(event) => priceKindOf(line, event.target.value)}
-                                  className="h-6 rounded border border-slate-200 bg-white px-1 text-[11px]"
-                                >
-                                  {Object.entries(row.prices).map(([at, each]) => (
-                                    <option key={at} value={at}>
-                                      {labelOf(at)} {peso(each as number)}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <span>{line.free ? "given free" : `list ${peso(line.listPrice)}`}</span>
+            {/* The medicines, as the order form lists them: the lines, then the search under them. */}
+            <section aria-label="Medicines" className="flex flex-col gap-3">
+              <div>
+                <div aria-hidden="true" className={`hidden gap-x-3 border-b border-slate-200 pb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid ${LINE_GRID}`}>
+                  <span>Medicine</span>
+                  <span>Price</span>
+                  <span className="text-center">Qty</span>
+                  <span className="text-right">Total</span>
+                  <span />
+                </div>
+                <ul className="divide-y divide-slate-200 border-b border-slate-200">
+                  {lines.length === 0 && (
+                    <li className="py-4 text-[13px] text-slate-500">
+                      {name ? "No medicines yet. Find one below to add it." : "Pick the customer first, then find the medicines below."}
+                    </li>
+                  )}
+                  {lines.map((line) => {
+                    const price = line.free ? 0 : typed(line.price);
+                    const below = !line.free && Number.isFinite(price) && price < line.listPrice;
+                    const row = rowOf(line.medicineId);
+                    const withOffer = offerFree(line);
+                    const short = Math.max(0, (Number(line.qty) || 0) + withOffer - (row?.free ?? 0));
+                    const offer = line.free ? null : offerOf(line.medicineId);
+                    return (
+                      <li key={line.key} className="flex flex-col gap-2 py-3">
+                        <div className={`grid items-center gap-x-3 gap-y-2 ${LINE_GRID}`}>
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold tracking-tight text-slate-900">
+                                {line.medicine}
+                                {line.free && <span className="ml-1 text-emerald-700">(Free)</span>}
+                              </span>
+                              {row && (
+                                <span className="group relative shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`About ${line.medicine}`}
+                                    className="grid size-5 place-items-center rounded-full border border-slate-300 text-[11px] leading-none font-semibold text-slate-500 italic hover:border-slate-500 hover:text-slate-800"
+                                  >
+                                    i
+                                  </button>
+                                  <span
+                                    role="tooltip"
+                                    className="pointer-events-none invisible absolute top-6 left-0 z-30 w-72 rounded-lg border border-slate-200 bg-white p-3 text-[12px] leading-snug text-slate-700 opacity-0 shadow-lg transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+                                  >
+                                    {row.code && <span className="block">Code: {row.code}</span>}
+                                    {row.pack && <span className="block">Pack: {row.pack.toLowerCase()}</span>}
+                                    <span className="block">{VAT_WORDS[row.vat] ?? row.vat}</span>
+                                    <span className="block">{row.rx ? "Needs a prescription" : "Over the counter"}</span>
+                                    <span className="block">List price {peso(line.listPrice)} each</span>
+                                    {offer && (
+                                      <span className="block">
+                                        {offer.name}
+                                        {withOffer > 0 ? `: ${count(withOffer)} free with it` : ""}
+                                      </span>
+                                    )}
+                                  </span>
+                                </span>
                               )}
-                              {row && <span>· VAT {row.vat === "vat12" ? "12% inside" : row.vat === "zero" ? "zero-rated" : "exempt"}</span>}
-                            </div>
-                            {!line.free && offerOf(line.medicineId) && (
-                              <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                                {offerOf(line.medicineId)?.name}
-                                {withOffer > 0 ? `: ${count(withOffer)} free ${withOffer === 1 ? "piece comes" : "pieces come"} with it, by itself` : ""}
-                              </div>
-                            )}
-                            {(line.free || differs) && (
-                              <input
-                                aria-label={`Reason for ${line.medicine}`}
-                                value={line.reason}
-                                onChange={(event) => change(line.key, { reason: event.target.value })}
-                                placeholder={line.free ? "Free item" : price < line.listPrice ? "Why below the list price (Management reads it)" : "Why above the list price"}
-                                className={`${FIELD} mt-1 w-full text-[12px]`}
-                              />
-                            )}
-                          </td>
-                          <td className="px-2 py-2 text-right">
-                            <input
-                              aria-label={`Pieces of ${line.medicine}`}
-                              inputMode="numeric"
-                              value={line.qty}
-                              onChange={(event) => change(line.key, { qty: event.target.value.replace(/\D/g, "") })}
-                              placeholder="0"
-                              className={`${FIELD} w-24 text-right`}
-                            />
-                          </td>
-                          <td className="px-2 py-2 pt-4 text-right text-slate-600 tabular-nums">{line.free ? "—" : peso(line.listPrice)}</td>
-                          <td className="px-2 py-2 text-right">
-                            <input
-                              aria-label={`Our rate for ${line.medicine}`}
-                              inputMode="decimal"
-                              disabled={line.free}
-                              value={line.free ? "0.00" : line.price}
-                              onChange={(event) => change(line.key, { price: event.target.value })}
-                              className={`${FIELD} w-28 text-right disabled:bg-slate-50 ${differs && price < line.listPrice ? "text-rose-700" : ""}`}
-                            />
-                          </td>
-                          <td className={`px-2 py-2 pt-4 text-right tabular-nums ${short > 0 ? "text-rose-700" : "text-slate-600"}`}>
-                            {count(free)}
-                            {short > 0 && <div className="text-[11px]">short by {count(short)}</div>}
-                          </td>
-                          <td className="px-2 py-2 pt-4 text-right font-semibold tabular-nums">{peso(amountOf(line))}</td>
-                          <td className="px-2 py-2">
-                            <span className="flex justify-end gap-1">
-                              {!line.free && !offerOf(line.medicineId) && (
-                                <button
-                                  type="button"
-                                  title="Give some free (₱0)"
-                                  aria-label={`Give ${line.medicine} free`}
-                                  onClick={() => addFree(line)}
-                                  className="grid size-8 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-50"
-                                >
-                                  <Gift className="size-4" />
-                                </button>
+                              {short > 0 && (
+                                <span className="shrink-0 text-[11px] font-semibold text-rose-700">
+                                  {(row?.free ?? 0) <= 0 ? "Out of stock" : "Not all in stock"}
+                                </span>
                               )}
+                            </div>
+                            {row?.generic && <div className="truncate text-[11px] text-slate-500">{row.generic}</div>}
+                          </div>
+                          {line.free ? (
+                            <span className="text-[13px] text-slate-500">Given free</span>
+                          ) : (
+                            <select
+                              aria-label={`Price of ${line.medicine}`}
+                              value={line.own ? "own" : line.priceKind}
+                              onChange={(event) => pickPrice(line, event.target.value)}
+                              className="h-10 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-[13px] tabular-nums"
+                            >
+                              {row &&
+                                listsOf(row).map(([at, each]) => (
+                                  <option key={at} value={at}>
+                                    {labelOf(at)} · {peso(each)}
+                                  </option>
+                                ))}
+                              <option value="own">Our own rate…</option>
+                            </select>
+                          )}
+                          <div data-missing={mark(tried && emptyQty(line), "How many?")}>
+                            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white">
                               <button
                                 type="button"
-                                title="Take this line off"
-                                aria-label={`Take ${line.medicine}${line.free ? " (free)" : ""} off`}
-                                onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
-                                className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-rose-700"
+                                aria-label={`One less ${line.medicine}`}
+                                onClick={() => step(line, -1)}
+                                className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
                               >
-                                <Trash2 className="size-4" />
+                                <span aria-hidden="true" className="text-lg leading-none">−</span>
                               </button>
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot className="text-[13px]">
-                    {listTotal !== total && (
-                      <tr className="border-t border-slate-200">
-                        <td colSpan={5} className="px-3 pt-2 text-right text-slate-600">
-                          At the list price
-                        </td>
-                        <td className="px-2 pt-2 text-right text-slate-600 tabular-nums">{peso(listTotal)}</td>
-                        <td />
-                      </tr>
-                    )}
-                    {listTotal !== total && (
-                      <tr>
-                        <td colSpan={5} className="px-3 text-right text-slate-600">
-                          {total < listTotal ? "Our discount" : "Above the list"}
-                        </td>
-                        <td className={`px-2 text-right tabular-nums ${total < listTotal ? "text-rose-600" : "text-green-700"}`}>
+                              <input
+                                aria-label={`How many of ${line.medicine}`}
+                                inputMode="numeric"
+                                value={line.qty}
+                                onChange={(event) => change(line.key, { qty: event.target.value.replace(/\D/g, "") })}
+                                className="w-14 border-0 bg-transparent text-center text-sm font-semibold text-slate-900 tabular-nums focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`One more ${line.medicine}`}
+                                onClick={() => step(line, 1)}
+                                className="grid size-10 place-items-center text-slate-600 hover:bg-slate-50"
+                              >
+                                <span aria-hidden="true" className="text-lg leading-none">+</span>
+                              </button>
+                            </div>
+                          </div>
+                          <span className="text-right text-sm font-semibold text-slate-900 tabular-nums">{peso(amountOf(line))}</span>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Remove ${line.medicine}${line.free ? " (free)" : ""}`}
+                              onClick={() => setLines((all) => all.filter((other) => other.key !== line.key))}
+                              className="grid size-8 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            >
+                              <span aria-hidden="true">×</span>
+                            </button>
+                          </div>
+                        </div>
+                        {/* Our own rate: the order form's "Other price" box under the line. */}
+                        {line.own && !line.free && (
+                          <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-amber-900">Our own rate · the list price is {peso(line.listPrice)}</span>
+                              <button
+                                type="button"
+                                onClick={() => pickPrice(line, line.priceKind)}
+                                className="text-[11px] font-medium text-amber-800 hover:underline"
+                              >
+                                Use the list price
+                              </button>
+                            </div>
+                            <label className="flex flex-col gap-1" data-missing={mark(tried && badRate(line), "Type our rate, e.g. 120.50")}>
+                              <span className="text-[11px] text-amber-900">Our rate (₱ each)</span>
+                              <input
+                                inputMode="decimal"
+                                value={line.price}
+                                onChange={(event) => change(line.key, { price: event.target.value })}
+                                className={FIELD}
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[11px] text-amber-900">Why</span>
+                              <input
+                                value={line.reason}
+                                onChange={(event) => change(line.key, { reason: event.target.value })}
+                                placeholder={below ? "Why below the list price (Management reads it)" : "e.g. Hospital asked to match their last order"}
+                                className={FIELD}
+                              />
+                            </label>
+                            {below && (
+                              <div className="text-xs text-amber-900">
+                                {peso(line.listPrice - price)} below the list price ({((100 * (line.listPrice - price)) / line.listPrice).toFixed(1)}%). Management sees it.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {lineProblem && <div className="mt-1 text-xs text-rose-700">{lineProblem}</div>}
+                <div className="mt-3" data-missing={mark(tried && noLines, "Add at least one medicine.")}>
+                  {name && catalogue.data ? (
+                    <MedicineFinder
+                      id="quotation-medicine"
+                      buyer={kind}
+                      division={ownKinds ? { name: "Your Division", kinds: [...ownKinds] } : null}
+                      catalogue={catalogue.data}
+                      taken={lines.filter((line) => !line.free).map((line) => line.medicineId)}
+                      takenWhy="Already on the quotation"
+                      onPick={add}
+                    />
+                  ) : (
+                    <input disabled aria-label="Find a medicine" placeholder="Pick the customer first" className={`${FIELD} disabled:bg-slate-50`} />
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* How long, the terms and where it goes: the order form's two columns under a line. */}
+            <section aria-label="Terms and delivery" className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1" data-missing={mark(tried && !validUntil, "Pick how long the rates hold.")}>
+                <Label text="Rates hold for" needed />
+                <div role="radiogroup" aria-label="Rates hold for" className="grid h-11 grid-cols-3 overflow-hidden rounded-lg border border-slate-300">
+                  {HOLD_CHOICES.map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      role="radio"
+                      aria-checked={holdDays === days}
+                      onClick={() => setValidUntil(plusDays(today, days))}
+                      className={`border-l border-slate-300 text-[13px] font-semibold first:border-l-0 ${holdDays === days ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
+                    >
+                      {days} days
+                    </button>
+                  ))}
+                </div>
+                {action.at("validUntil") && <div className="text-xs text-rose-700">{action.at("validUntil")}</div>}
+              </div>
+              <label className="flex flex-col gap-1">
+                <Label text="Or until a day" />
+                <input type="date" aria-label="Rates hold until" min={today} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} className={FIELD} />
+                <span className={HELP}>{validUntil ? `The rates hold until ${dayLabel(validUntil)}.` : ""}</span>
+              </label>
+              <div className="flex flex-col gap-1">
+                <Label text="Payment terms" />
+                <select aria-label="Payment terms" value={paymentTerm} onChange={(event) => setPaymentTerm(event.target.value)} className={SELECT}>
+                  <option value="">Their usual terms</option>
+                  {terms.map((term) => (
+                    <option key={term} value={term}>
+                      {term}
+                    </option>
+                  ))}
+                </select>
+                <TermPreview term={paymentTerm} total={total} delivery="" empty={lines.length === 0} />
+                {action.at("paymentTerm") && <div className="text-xs text-rose-700">{action.at("paymentTerm")}</div>}
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label text="Deliver to" />
+                <AddressInput label="" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
+              </div>
+              <div className="flex flex-col gap-3 sm:col-span-2">
+                <button
+                  type="button"
+                  aria-expanded={more}
+                  onClick={() => setMore((now) => !now)}
+                  className="self-start text-[13px] font-semibold text-slate-700 hover:text-slate-900"
+                >
+                  {more ? "− " : "+ "}More details <span className="font-normal text-slate-500">· what they asked for, their reference, our note</span>
+                </button>
+                {more && (
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
+                    <label className="flex flex-col gap-1">
+                      <Label text="What they asked for" />
+                      <textarea
+                        rows={2}
+                        value={asked}
+                        onChange={(event) => setAsked(event.target.value)}
+                        placeholder="e.g. Their pharmacy's list for January, sent by email on 6 Dec"
+                        className={`${FIELD} h-auto! min-h-16 py-2.5`}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <Label text="Their reference no." />
+                      <input value={theirRef} onChange={(event) => setTheirRef(event.target.value)} placeholder="e.g. RFQ-2026-118" className={FIELD} />
+                    </label>
+                    <label className="flex flex-col gap-1 sm:col-span-2">
+                      <Label text="Our note, printed on the quotation" />
+                      <textarea
+                        rows={2}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        placeholder="e.g. Delivery within 5 working days of your purchase order."
+                        className={`${FIELD} h-auto! min-h-16 py-2.5`}
+                      />
+                      {action.at("note") && <div className="text-xs text-rose-700">{action.at("note")}</div>}
+                    </label>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Review, as the order form's foot: the sums, what is left, then Save alone at the right. */}
+            <section aria-label="Review and save" className="flex flex-col gap-3">
+              {lines.length > 0 && (
+                <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 px-4 py-3 text-[13px]">
+                  {listTotal !== total && (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">
+                          Subtotal at list prices, {lines.length} {lines.length === 1 ? "medicine" : "medicines"}
+                        </span>
+                        <span className="tabular-nums">{peso(listTotal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{total < listTotal ? "Our lower rates" : "Above the list"}</span>
+                        <span className={`tabular-nums ${total < listTotal ? LESS : ""}`}>
                           {total < listTotal ? "−" : "+"}
                           {peso(Math.abs(listTotal - total))}
-                        </td>
-                        <td />
-                      </tr>
-                    )}
-                    <tr className={listTotal !== total ? "" : "border-t border-slate-200"}>
-                      <td colSpan={5} className="px-3 py-2 text-right font-semibold text-slate-600">
-                        Our quotation (VAT inside)
-                      </td>
-                      <td className="px-2 py-2 text-right text-[15px] font-bold tabular-nums">{peso(total)}</td>
-                      <td />
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-            {lineProblem && <Problem message={lineProblem} />}
-            {under && (
-              <p className="text-[12px] text-slate-500">
-                A rate under the list price needs its reason. Management decides on it when the quotation becomes an order, as on every order.
-              </p>
-            )}
-          </Card>
-
-          <Card className="flex flex-col gap-4 p-4 sm:p-5">
-            <h2 className="text-sm font-bold text-slate-900">3. How long, and the terms</h2>
-            <div className="flex flex-wrap gap-3">
-              <div className="w-full sm:w-56">
-                <Field label="Rates hold until" error={action.at("validUntil")}>
-                  {(props) => (
-                    <input {...props} type="date" min={today} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} className={`${INPUT} w-full`} />
+                        </span>
+                      </div>
+                    </>
                   )}
-                </Field>
-                {validUntil && <div className="mt-1 text-[11px] text-slate-500">{dayLabel(validUntil)}</div>}
-              </div>
-              <div className="w-full sm:w-64">
-                <Field label="Payment terms" error={action.at("paymentTerm")}>
-                  {(props) => (
-                    <input
-                      {...props}
-                      list={termsList}
-                      value={paymentTerm}
-                      onChange={(event) => setPaymentTerm(event.target.value)}
-                      placeholder="e.g. NET 30"
-                      className={`${INPUT} w-full`}
-                    />
-                  )}
-                </Field>
-                <datalist id={termsList}>
-                  {PAYMENT_TERMS.map((term) => (
-                    <option key={term} value={term} />
-                  ))}
-                </datalist>
-              </div>
-              <AddressInput label="Deliver to (left empty: the customer's own address)" value={deliveryAddress} onChange={setDeliveryAddress} error={action.at("deliveryAddress")} />
-            </div>
-            <Field label="Our note to the customer (printed on the quotation)" error={action.at("note")}>
-              {(props) => (
-                <textarea
-                  {...props}
-                  rows={2}
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  placeholder="e.g. Delivery within 5 working days of your purchase order."
-                  className={`${INPUT} min-h-16 w-full`}
-                />
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">VAT</span>
+                    <span>Included in the prices</span>
+                  </div>
+                  <div className="mt-1 flex justify-between border-t border-slate-100 pt-2 font-semibold">
+                    <span>Total</span>
+                    <span className="text-base tabular-nums">{peso(total)}</span>
+                  </div>
+                </div>
               )}
-            </Field>
-          </Card>
+              {action.problem && action.general(["customerId", "validUntil", "paymentTerm", "deliveryAddress", "note"]) && !lineProblem && (
+                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                  {action.problem.message}
+                </div>
+              )}
+              {tried && missingCount > 0 ? (
+                <div role="alert" className="rounded-lg border border-bad/30 bg-bad-tint px-3 py-2 text-[13px] font-medium text-bad">
+                  {missingCount === 1 ? "1 field still needs filling. It's marked in red above." : `${missingCount} fields still need filling. They're marked in red above.`}
+                </div>
+              ) : missingCount === 0 ? (
+                <div className="text-[13px] text-good">Everything needed is filled.</div>
+              ) : null}
+            </section>
+          </div>
 
-          <Problem message={action.general(["customerId", "validUntil", "paymentTerm", "deliveryAddress", "note"]) && !lineProblem ? action.problem?.message : null} />
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Link to={back.to} className="inline-flex h-10 items-center rounded-[10px] px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+          {/* The buttons alone at the bottom right, a normal size, as Place order. */}
+          <div className="flex justify-end gap-2 pt-1">
+            <Link to={back.to} className="inline-flex h-10 items-center rounded-lg px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">
               Cancel
             </Link>
-            <Button variant="primary" onClick={save} disabled={action.busy || !ready}>
-              {action.busy ? "Saving…" : mode === "new" ? "Save the quotation" : mode === "edit" ? "Save the changes" : `Save version ${nextVersion}`}
-            </Button>
+            <button
+              type="submit"
+              disabled={action.busy}
+              className="h-10 rounded-lg bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-50"
+            >
+              {action.busy ? "Saving…" : mode === "new" ? "Save quotation" : mode === "edit" ? "Save changes" : `Save version ${nextVersion}`}
+            </button>
           </div>
         </>
       )}
-    </div>
+      {adding && customers.data && (
+        <CustomerDialog
+          can={customers.data.can}
+          kinds={customers.data.kinds.filter((one) => one.key !== "patient")}
+          name={findCustomer.trim()}
+          onClose={() => setAdding(false)}
+          onSaved={(newId) => {
+            setAdding(false);
+            setCustomerId(newId);
+          }}
+          onPick={(pickedId) => {
+            setAdding(false);
+            setCustomerId(pickedId);
+          }}
+        />
+      )}
+    </form>
   );
 }

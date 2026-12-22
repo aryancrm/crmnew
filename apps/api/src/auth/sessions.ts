@@ -11,6 +11,7 @@ import { isRole, ROLE_LABEL } from "../people/roles";
 import { ACT_IDLE_MINUTES, ACT_MAX_HOURS } from "../audit/activity";
 import type { Me, SeatWorks } from "../types";
 import { securityPolicy } from "../security/rules";
+import { keepCompanyApps } from "../companies/context";
 import { appsFrom, doorKey, SELLER_APPS, workspaceByKey } from "./workspaces";
 
 /** The seller roles, lowest first. */
@@ -236,7 +237,8 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     // Their seat's own role, when this session works in another given on top.
     seatRole: role !== row.role ? row.role : undefined,
     // The apps on top of their own, read in this same query (the Employee portal, the apps menu).
-    ...appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? []),
+    // Less the apps this company doesn't have (PLAN 51).
+    ...keepCompanyApps(appsFrom(row.role, row.heldOnTop ?? [], row.granted ?? [])),
     business: row.businessCode ?? null,
     works: row.works ?? null,
     field: row.field === true,

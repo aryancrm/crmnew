@@ -537,7 +537,8 @@ describe("Sales Hub (PLAN 47; one app, 11 Dec 2026)", () => {
     const chc = spaceFor(chcMe, "/");
     const work = allItems(chc.groups[0]?.items ?? []).map((one) => one.to);
     expect(work.slice(0, 2)).toEqual(["/home", "/orders"]);
-    expect(pagesOf(chc).some((to) => sellerSectionOf(chcMe, to) === "customers")).toBe(false);
+    // Only the customers list itself, under Look up (15 Dec): the rest of the customer work is the CRM's.
+    expect(pagesOf(chc).filter((to) => sellerSectionOf(chcMe, to) === "customers")).toEqual(["/customers"]);
     expect(chc.cta?.to).toBe("/orders/new");
     const crm = spaceFor({ ...chcMe, workspace: "crm" } as Me, "/");
     expect(crm.label).toBe("CRM");

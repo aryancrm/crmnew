@@ -570,6 +570,20 @@ export function Customer() {
         />
       </RecordHead>
       <Problem message={action.problem?.message} />
+      {/* Past due with us, in all (15 Dec, the developer): a warning, never a stop (Finance has the
+          final say). A seller sees which orders only when they are their team's; another team's
+          stay unnamed. */}
+      {totals.overdue > 0 && (
+        <Notice title={`${peso(totals.overdue)} past due with us`}>
+          {totals.teamOverdue == null
+            ? "Finance has the final say on new orders for them."
+            : totals.teamOverdue >= totals.overdue
+              ? "All of it on your team's orders, listed below. A warning only: Finance has the final say."
+              : totals.teamOverdue > 0
+                ? `${peso(totals.teamOverdue)} on your team's orders (listed below); the rest is on another team's orders. A warning only: Finance has the final say.`
+                : "On another team's orders. A warning only: Finance has the final say."}
+        </Notice>
+      )}
 
       {/* Everything on one page, as the medicine page: their buying on the left, money, details
           and what happened on the right; the parts in the order this seller works them (25 Nov). */}
@@ -581,6 +595,26 @@ export function Customer() {
         </div>
         <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
           {doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
+          {/* Every team that has dealt with them, for those who see them all (15 Dec). */}
+          {data.dealtWith && data.dealtWith.length > 0 && (
+            <SideCard title="Who has dealt with them">
+              <ul className="flex flex-col divide-y divide-slate-100 text-[13px]">
+                {data.dealtWith.map((one) => (
+                  <li key={`${one.name}-${one.lastAt}`} className="flex items-baseline justify-between gap-3 py-1.5">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-slate-900">{one.name}</span>
+                      <span className="block truncate text-[11px] text-slate-500">
+                        {[one.lead ? `team of ${one.lead}` : null, one.orders ? `${count(one.orders)} ${one.orders === 1 ? "order" : "orders"}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-slate-500">{day(one.lastAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </SideCard>
+          )}
           {/* Statement of account sits once, under ⋯ More at the top (29 Nov, the walk: it was there
               and here); this card stays for a patient's credit left and Finance's terms. */}
           {((patient && customer.creditLimit) || can.credit) && (

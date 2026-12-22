@@ -313,12 +313,18 @@ export type CustomerPage = CustomerDetail & {
   /** Both sellers see the customer (docs/PLAN.md 29): the field seller of their area, and the
    *  office seller who took their latest order. */
   sellers: { field: string | null; office: string | null };
+  /** Who has dealt with them, every team (15 Dec): for those who see all of it; null for a seller,
+   *  who sees only their own team's dealings. */
+  dealtWith: { name: string; lead: string | null; orders: number; lastAt: string }[] | null;
   totals: {
     orders: number;
     bought: number;
     /** With what Zoho's invoices and opening balance still have them owing. */
     owed: number;
     overdue: number;
+    /** Of overdue, what is on the seller's own team's orders; null for those who see every team.
+     *  The rest is other teams' (or Zoho's): a warning, never named (15 Dec). */
+    teamOverdue: number | null;
     /** Of owed and overdue, what is in Zoho (its unpaid invoices, its opening balance). */
     zohoOwed: number;
     zohoOverdue: number;

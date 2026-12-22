@@ -4,7 +4,7 @@ import { nudgeCatalog } from "./online/catalog";
 import { marketingRoutes } from "./marketing/routes";
 import { keepAreaNames } from "./places/area-names";
 import { createMiddleware } from "hono/factory";
-import { companyFeatures, companyNow, otherCompanies } from "./companies/context";
+import { companyAppsOff, companyFeatures, companyNow, otherCompanies } from "./companies/context";
 import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
@@ -675,7 +675,7 @@ export function createApp(db: Database, options: AppOptions) {
   app.get("/api/me", signedIn, async (c) => {
     const me = c.get("me");
     // With the company's extras (our control panel's switches: PAP), so its screens show what it has.
-    return c.json({ me: { ...me, features: companyFeatures() } });
+    return c.json({ me: { ...me, features: companyFeatures(), appsOff: companyAppsOff() } });
   });
 
   // Opening another of their apps (PLAN 45): this session moves there; in an app that came with a

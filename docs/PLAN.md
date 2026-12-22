@@ -3996,6 +3996,39 @@ per person; a lead's view is one row per person, capped.
 - **Sample data:** `scripts/sample-crm.ts` adds field days, visits, today's route, visit classes, a
   target and samples for each field sample seller.
 
+## 51. Each app on its own: a company has only the apps it pays for; Finance in four steps (22 Dec 2026, plan; step 1 built)
+
+The developer, 22 Dec: "sige simulan na". A company on Bishnoi One may take only some apps (Sales Hub
+and Finance without Books, or Books alone). Pharma only for now (the developer, 22 Dec: "focus muna
+sa pharma"): no work to make the screens fit other kinds of business.
+
+**Money in four steps, each able to stand alone:**
+1. **Money in:** invoices and customer payments (Finance).
+2. **Its record:** the ledger entries for them (Books).
+3. **Money out:** supplier bills and payments, expenses, staff reimbursements, payroll (Books, Finance).
+4. **Its record:** the ledger entries for them (Books).
+
+**What ties them today (15 Dec read of the code):**
+- An invoice is made only when Management approves a Sales Hub order; Finance can't make one alone.
+- An invoice comes due only when Dispatch marks the order completed; without Dispatch none comes due.
+- Books' medicine bills and receiving need Inventory's medicines, batches and warehouses; Books'
+  customers are the CRM's customer list.
+- Reimbursements read Field's claims; the payroll journal reads HR.
+- Finance and Books check only the role, never whether the company has the app.
+
+**Steps:**
+1. **The company's apps switch (built, 22 Dec).** In our control panel each company has its apps on
+   or off; every company starts with all of them, so nothing changes for the ones on the list. An app
+   switched off: nobody of that company signs in to it, switches to it, or sees its tile; the Admin
+   can't give it. Administration, CEO and Office staff are always on. Nothing of its data is touched;
+   switched on again, all is as it was. Each switch is on the panel's activity.
+2. Each app's calls refuse when the company hasn't it (the door is step 1; the calls are this one).
+3. Finance alone: an invoice made in Finance without a Sales Hub order; due by its own date when the
+   company has no Dispatch.
+4. Books alone: its own customers and items when the company has no CRM or Inventory.
+5. The record steps (2 and 4) post only when the company has Books; without it, Finance keeps its
+   own lists.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -6066,3 +6099,11 @@ per person; a lead's view is one row per person, capped.
 - 10 Dec (501), the user: HR's menu in the names of the HR Portal HR already knows (HR-PLAN step 7.9): **HR Dashboard, Employees, Attendance Today, Leave Requests, Form Requests** (one page, two links, each with its own count), **DTR**, **HR Documents**; groups **Leave & Attendance** and **Payroll**; page titles to match; the CEO's view of HR says Employees. Only HR's menu: the employee portal keeps its names.
 - 16 Dec (502), Aryan, after testing Inventory ("इन सबको ठीक कर दे"): our own pickers on the purchase order, the bill and the payment (vendor, warehouse, medicine, account, tax No tax / 5% / 12%); vendor's payment terms fill the order; a new vendor or medicine added from the box; Excel template and fill on purchase orders, adjustments and transfers; extra cost as a pop-up and only on the last step; Paid step says Finance pays; "Free to sell" → "Physically available" everywhere; the medicine page's added-by, batch rows (SKU, received by, cost of one) and the batch's full record with its cost breakdown; one prices form and one promo-or-offer form (5.1). Consignment at pharmacies waits for Aryan's answer on how a pharmacy is billed.
 - 16 Dec (503), Aryan ("Bill on their report"): stock at pharmacies (consignment). Each warehouse is ours, a pharmacy's or not for sale; a pharmacy's stock is out of physically available, normal orders, samples and default picks; Inventory → Stock at pharmacies adds a pharmacy, sends and takes back stock by transfer, and turns the pharmacy's report of what sold into its order (Management approves, Finance invoices, packed from the pharmacy's shelf); the medicine page's "At pharmacies" with a dropdown (5.1).
+- 15 Dec (504), the developer ("the quotation form: easier, direct, fewer clicks"): the New quotation form is one form, no numbered parts, the order form's way. The customer first in the order form's search box (their customers show before typing; + Add a new one); the medicine search on top with Enter to add (adding one again adds a piece); one line each: price from the lists the seller's Division quotes plus "Our own rate…" (opens the rate and its reason), pieces with − and +, the amount, x; the code, VAT and stock behind an "i". Rates hold for 7, 15 or 30 days in one tap (or a day); payment terms a dropdown starting on the customer's own; Deliver to filled from the customer. What they asked for, their reference and our printed note under More details. Total and Save at the bottom right; Save with something left marks it in red. No + Free (promos give free pieces). No server change.
+- 15 Dec (505), the developer ("make it like the create new order, even the UX"): the quotation form is laid out and works like Create New Order: the same title and one white card, the customer's search box and picked card, the medicine lines with the same columns, the i for details, − and +, and the search under the list; Our own rate opens the order form's amber box; rates hold for, payment terms with what they mean, deliver to; the sums at the foot and Save alone at the bottom right; what is left is marked in red on the field, as the order form does. Screen only.
+- 15 Dec (506), the developer ("practice:live eats too much RAM"): the practice app on a computer runs the API and the web app as one plain process each (no pnpm or shell in between), each with a memory ceiling, and a database pool of 3 per company; Postgres starts in its own process group so Ctrl+C no longer leaves it stuck holding its port, and a database that holds the port but doesn't answer is restarted by itself. Development only.
+- 15 Dec (507), the developer: (1) Add Customer asks the Customer Type first, on its own: Individual (Patient, Doctor) and Business (Distributor, Hospital, Drugstore, Government); Individual or Business is a tag that follows the type, never picked. (2) No Order Type to pick on Create New Order: it follows the customer, what we receive from them: a hospital or a government buyer is With their PO (its PO number asked), a distributor, a drugstore or a doctor is No PO, a patient's is the patient's with Senior / PWD a choice in their card (a guarantee letter still picked in the Source). (3) Both forms in five headed parts, no numbers: Customer Details, Delivery Address, Attachments, Order Details, Terms and Conditions. On the order: the medicines, Whose order / Division and the source, date needed, doctor and remarks under Order Details; the payment terms and placing under Terms and Conditions. On the customer form: how they order (price and PO) and the More about them questions under Order Details; how they pay and the credit limit under Terms and Conditions (set by Management).
+- 17 Dec (508), the developer: (1) Sales Hub's menu has the seller's customers again (Look up, the CRM's same page and name). (2) A customer served by two or more teams: each team sees only its own dealings on the customer's page and timeline (orders, invoices, payments, refunds, quotations, calls, visits, samples, follow-ups). A MedRep sees their whole team's (their team lead and the MedReps under them), a team lead their team, a head every team under them; Management, Finance, the Admin, the CEO and the desks see all, with a new card "Who has dealt with them" (each seller, their team lead, orders, when last). Which customers each sees is as before. (3) Overdue: the customer's whole past-due amount shows as a warning on their page and the order form, never a stop (Finance has the final say); a seller is told how much is on their own team's orders, another team's is never named.
+- 22 Dec (509), the developer: (1) A Doctor may send a PO or not ("baka may time na hingin or minsan hindi"): on Create New Order a Doctor's order is No PO by itself, with a tick "They sent a PO" that asks for their PO number and the PO, as a hospital's. (2) Pharma only for now ("focus muna sa pharma"): no work to fit the screens to other kinds of business. (3) Fixed: a team lead's or a head's customer page failed to read its orders (the team circle of 508 sent their own ID untyped).
+- 22 Dec (510), the developer ("sige simulan na"): PLAN 51, each app on its own, step 1: in our control panel each company's apps are switched on or off (a company's row ⋯ → Apps). An app switched off: nobody of the company signs in or switches to it, its tile goes, the Admin can't give it; nothing of its data is touched. Administration, CEO and Office staff are always on; every company starts with all apps on. Each switch is on the panel's activity.
+- 22 Dec (511), the developer ("sige"): a visit's Productive, worked out when a field MedRep taps Finish visit: **Yes** when an order was placed at the visit or the doctor already prescribes; **Pending** when the doctor only says they will prescribe (the team lead decides), or met with no order; **No** when the doctor wasn't seen. Before, "will prescribe" counted as Yes (`apps/web/src/field/visit-now.tsx`).
