@@ -112,6 +112,7 @@ export const customerCan = (me: Me): CustomerCan => ({
   add: CUSTOMER_ADD_ROLES.includes(me.role),
   manage: CUSTOMER_MANAGE_ROLES.includes(me.role),
   credit: CUSTOMER_CREDIT_ROLES.includes(me.role),
+  money: seesCustomerMoney(me),
 });
 
 export const PAGE_SIZE = 50;
@@ -162,8 +163,33 @@ const seatAreasOf = (
 const teamSeatAreas = sql`(select s.area_id from seat s
   where s.active and s.area_id is not null and s.boss_id in (select id from team))`;
 
+/** Seats outside the sales line see no customer at all (the audit of 22 Dec 2026, H3; Aryan the
+ *  same day: "close for all four"): HR, Regulatory and the office staff (Digital Marketing, IT) read
+ *  every customer and patient before, with phone, address and what they owe. */
+const NO_CUSTOMERS: ReadonlySet<Role> = new Set<Role>(["hr", "regulatory", "staff"]);
+/** Inventory finds a business by name for where its stock goes (a pharmacy holding our stock, a
+ *  stock request's customer): never a patient or a doctor, never a customer's own page. */
+const BUSINESS_NAMES_ONLY: ReadonlySet<Role> = new Set<Role>(["inventory"]);
+/** Dispatch keeps the customers it delivers to, without their money: no statement, no prices. */
+const NO_CUSTOMER_MONEY: ReadonlySet<Role> = new Set<Role>(["dispatch", "inventory", "hr", "regulatory", "staff"]);
+
+/** Refuses a customer's own page to a seat that only finds customers by name. */
+export function customerPageOpen(me: Me): void {
+  if (BUSINESS_NAMES_ONLY.has(me.role) || NO_CUSTOMERS.has(me.role))
+    throw new Refusal(403, "not_allowed", "Customers' pages are for the sales line, Management and Finance.");
+}
+/** Refuses a customer's money (statement of account, the prices given) to Dispatch and the seats above. */
+export function customerMoneyOpen(me: Me): void {
+  if (NO_CUSTOMER_MONEY.has(me.role))
+    throw new Refusal(403, "not_allowed", "A customer's statement and prices are for the sales line, Management and Finance.");
+}
+/** Whether this seat is shown what a customer owes and their phone in a list. */
+export const seesCustomerMoney = (me: Me): boolean => !NO_CUSTOMER_MONEY.has(me.role);
+
 /** Which customers (alias `c`) this person may see. Needs `team` in front of the query. */
 export function seen(me: Me): SQL {
+  if (NO_CUSTOMERS.has(me.role)) return sql`false`;
+  if (BUSINESS_NAMES_ONLY.has(me.role)) return sql`(c.kind not in ('patient', 'doctor'))`;
   if (me.role === "medrep")
     return sql`(c.added_by = ${me.id} ${me.area ? sql`or c.area_id = ${me.area.id}` : sql``}
       or c.area_id in ${seatAreasOf(me)}
@@ -239,6 +265,9 @@ const SORTS: Record<string, (today: string) => SQL> = {
   recent: () => sql`ob.last_at desc nulls last, lower(c.name), c.id`,
   quiet: () => sql`ob.last_at asc nulls first, lower(c.name), c.id`,
 };
+
+/** The orders of the list that read what customers owe. */
+const MONEY_SORTS: ReadonlySet<string> = new Set(["owed", "overdue"]);
 
 /** Each customer's orders as the list counts them (29 Nov, the walk: a doctor with only Zoho's
  *  October order read "0 orders · no order yet" on the list, the table, /doctors and Javed's view,
@@ -449,6 +478,9 @@ export async function listCustomers(
   const conditions: SQL[] = [sql`c.active`, seen(me)];
   if (filter.kind) conditions.push(sql`c.kind = ${filter.kind}`);
   if (filter.review) conditions.push(sql`c.review = 'to_review'`);
+  // A seat that is not shown what customers owe can neither filter nor order the list by it: the
+  // list itself would say who owes (22 Dec 2026).
+  if (!seesCustomerMoney(me)) filter = { ...filter, owes: undefined, sort: MONEY_SORTS.has(filter.sort ?? "") ? "name" : filter.sort };
   if (filter.owes === "any") conditions.push(sql`${owedOf(today)} > 0`);
   if (filter.owes === "overdue") conditions.push(sql`${overdueOf(today)} > 0`);
   if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
@@ -570,6 +602,9 @@ export async function listCustomers(
     pageSize: PAGE_SIZE,
     rows: list.map(({ leadArea: lead, doctorJson, rx, ...row }) => ({
       ...row,
+      // Dispatch and Inventory find a customer; what it owes is not theirs to read (22 Dec 2026).
+      ...(seesCustomerMoney(me) ? {} : { owed: 0, overdue: 0, creditLimit: null }),
+      ...(BUSINESS_NAMES_ONLY.has(me.role) ? { phone: null } : {}),
       hq: hqOfCustomer({ ...row, leadArea: lead }),
       ...(row.kind === "patient"
         ? {
@@ -676,6 +711,7 @@ export async function customerDetail(db: Database, me: Me, id: number, reading =
     // The HQ it belongs to, shown in place of the territory's whole name (28 Nov).
     customer: {
       ...customer,
+      ...(seesCustomerMoney(me) ? {} : { owed: 0, overdue: 0, overdueDays: 0, creditLimit: null }),
       barangay: barangayByCode(customer.barangayCode)?.name ?? null,
       licenceState,
       hq: hqOfCustomer({ ...customer, leadArea: lead }),

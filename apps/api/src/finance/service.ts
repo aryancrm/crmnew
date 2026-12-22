@@ -3,6 +3,8 @@
 // cancelled order, and the lists: invoices, payments received, customers owe, refunds owed.
 // Every change is one transaction that also writes the order's timeline.
 
+import { notSeated } from "../orders/line-seat";
+import type { OrderAction } from "../types";
 import { assertOpen } from "../books/write";
 import { CWT_STATUTORY_BP, sawtFormForAtc } from "../bir/ewt";
 import { safePicture } from "../files/safe-reply";
@@ -305,7 +307,8 @@ async function lockOrder(tx: Runner, id: number): Promise<LockedOrder> {
   return order;
 }
 
-const notNow = (order: LockedOrder) =>
+const notNow = (order: LockedOrder, me?: Me, action?: OrderAction) =>
+  (me && action ? notSeated(me, order, action) : null) ??
   new Refusal(
     409,
     "not_now",
@@ -401,6 +404,9 @@ async function issueInvoice(
   order: LockedOrder,
   today: string,
 ): Promise<{ id: number; code: string }> {
+  // A locked period takes no new invoice (the audit of 22 Dec 2026, H2): the same refusal a
+  // payment dated inside it gets.
+  await assertOpen(tx, "invoice", today);
   const split = await invoiceFigures(tx, order.id);
   const code = await nextInvoiceCode(tx);
   const due = order.payBy ?? dueOn(order.terms, order.days, today, order.expectedOn);
@@ -444,6 +450,7 @@ async function reissueInvoice(
       "refunded",
       `Money was given back on ${order.code}'s cancelled invoice ${voided.code}: place a new order instead.`,
     );
+  await assertOpen(tx, "invoice", today);
   const split = await invoiceFigures(tx, order.id);
   // Its own number again (one company, one series).
   const code = voided.code;
@@ -625,7 +632,7 @@ export async function confirmPayment(
   const today = todayManila();
   return db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).confirm_payment) throw notNow(order);
+    if (!orderActions(me, order).confirm_payment) throw notNow(order, me, "confirm_payment");
     // Its invoice was made when Management approved it. What it still waits for is what the
     // invoice still lacks: points are paid on it already, and money received before (an order
     // brought back after a cancel) counts, so the money is never taken in twice.
@@ -763,7 +770,7 @@ export async function makeInvoice(
   const today = todayManila();
   return db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).make_invoice) throw notNow(order);
+    if (!orderActions(me, order).make_invoice) throw notNow(order, me, "make_invoice");
     await tx.execute(
       sql`update sales_order set status = 'ready_for_dispatch', finance_checked_at = now(), finance_checked_by = ${me.id},
           held_from = null, held_role = null, flag_reason = null, updated_at = now() where id = ${orderId}`,
@@ -834,11 +841,14 @@ export async function cancelInvoiceOf(
     paid: number;
     refunded: number;
     status: string;
+    issuedOn: string;
   }>(
     tx,
-    sql`select id::int as id, code, paid::float8 as paid, refunded::float8 as refunded, status from invoice where order_id = ${orderId} for update`,
+    sql`select id::int as id, code, paid::float8 as paid, refunded::float8 as refunded, status, ${day("issued_on")} as "issuedOn" from invoice where order_id = ${orderId} for update`,
   );
   if (!invoice || invoice.status === "cancelled") return;
+  // An invoice inside a locked period stays as the books closed it (the audit of 22 Dec 2026, H2).
+  await assertOpen(tx, "invoice", invoice.issuedOn);
   await tx.execute(
     sql`update invoice set status = 'cancelled', cancelled_reason = ${reason}, cancelled_at = now() where id = ${invoice.id}`,
   );

@@ -215,6 +215,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     beforeDispatch(order)
       ? { owes: owes.get(order.customerId), creditLimit, total: order.total }
       : undefined,
+    { used: order.pointsUsed ?? 0, total: order.total },
   );
   return {
     order: {

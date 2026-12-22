@@ -91,7 +91,7 @@ const master = (over: Partial<CustomerDoctor>): CustomerDoctor => ({
 const page = (doctor: CustomerDoctor): CustomerPage =>
   ({
     today: "2026-11-30",
-    can: { add: true, manage: false, credit: false },
+    can: { add: true, manage: false, credit: false, money: true },
     kinds: [{ key: "doctor", label: "Doctor", plural: "Doctors" }],
     customer: {
       id: 91939,

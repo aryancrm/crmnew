@@ -413,6 +413,42 @@ describe("the company's tree", () => {
     expect((await login("lito@2mg.test", reset.password as string)).response.status).toBe(200);
   });
 
+  it("guards the top accounts: no quiet reset of the CEO, no own reset, the only Admin stays (the audit of 22 Dec 2026)", async () => {
+    const admin = await me("admin");
+    const ceo = await me("naresh");
+    // The Admin's own password is changed in the profile, with the current one.
+    const own = await send("admin", `/api/org/people/${admin.id}/password`);
+    expect(own.status).toBe(400);
+    expect(((await own.json()) as { error: { code: string } }).error.code).toBe("own_password");
+    expect((await get("admin", "/api/me")).status).toBe(200);
+
+    // The company's only Admin can't be marked as left.
+    const [admins] = await rows<{ n: number }>(db, sql`select count(*)::int as n from person where role = 'admin' and active`);
+    expect(admins?.n).toBe(1);
+    const leave = await send("helen", `/api/org/people/${admin.id}/leave`, { reason: "test" });
+    expect(leave.status).toBe(409);
+    expect(((await leave.json()) as { error: { code: string } }).error.code).toBe("last_admin");
+
+    // The CEO's password given anew: it works, and the CEO is told who did it.
+    const [kept] = await rows<{ hash: string }>(db, sql`select password_hash as hash from person where id = ${ceo.id}`);
+    expect((await send("admin", `/api/org/people/${ceo.id}/password`)).status).toBe(200);
+    const [told] = await rows<{ title: string; body: string }>(
+      db,
+      sql`select title, body from notification where person_id = ${ceo.id} and kind = 'account' order by id desc limit 1`,
+    );
+    expect(told?.title).toBe("Your password was reset");
+    expect(told?.body).toContain(admin.name);
+    // Another person's reset tells nobody but the account's own history.
+    const [other] = await rows<{ id: number }>(db, sql`select id::int as id from person where active and role = 'medrep' order by id desc limit 1`);
+    const [before] = await rows<{ n: number }>(db, sql`select count(*)::int as n from notification where kind = 'account'`);
+    expect((await send("admin", `/api/org/people/${other?.id}/password`)).status).toBe(200);
+    const [after] = await rows<{ n: number }>(db, sql`select count(*)::int as n from notification where kind = 'account'`);
+    expect(after?.n).toBe(before?.n);
+    // The CEO as before, for the tests after this one.
+    await db.execute(sql`update person set password_hash = ${kept?.hash}, must_change_password = false where id = ${ceo.id}`);
+    await signIn("naresh", "naresh@2mg.test", PASSWORD);
+  });
+
   it("adds a team, and nobody but the CEO and the Admin changes the tree", async () => {
     const hospital = await unitNamed("Hospital Division");
     const made = await send("helen", "/api/org/units", {

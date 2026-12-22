@@ -170,6 +170,25 @@ export function createApp(db: Database, options: AppOptions) {
 
   app.use("*", secureHeaders());
   app.use("/api/*", cors({ origin: options.webUrl, credentials: true }));
+  // A change is taken only from the web app's own address (the audit of 22 Dec 2026, H8): a page
+  // on a sister address (another *.bishnoi.ai site) carries the person's cookie too, and a change
+  // sent from it was accepted. A browser always names where a change comes from (Origin); a
+  // server calling us (no Origin) is not a browser acting with somebody's cookie.
+  const webOrigin = new URL(options.webUrl).origin;
+  app.use("/api/*", async (c, next) => {
+    const origin = c.req.header("origin");
+    if (!origin || ["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+    let from: URL | null = null;
+    try {
+      from = new URL(origin);
+    } catch {
+      from = null;
+    }
+    // The web app's address, or the very address this call came in on (the web app's proxy).
+    const here = [c.req.header("x-forwarded-host"), c.req.header("host")].filter(Boolean).map((host) => (host as string).toLowerCase());
+    if (from && (from.origin === webOrigin || here.includes(from.host.toLowerCase()))) return next();
+    return c.json({ error: { code: "wrong_origin", message: "This change did not come from the CRM's own page." } } satisfies ApiError, 403);
+  });
   app.use("/api/auth/*", atMost(16 * 1024));
   app.use("/api/*", atMost(50 * MB));
   // A webhook is small, but for the tender papers the robot hands in (bid documents, tens of MB).

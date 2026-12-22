@@ -20,9 +20,10 @@ import { logEvent, peso } from "./events";
 import { CHECK_LABEL, clearChecks, openChecks } from "./papers";
 import { type KeptRelief, NAME_THE_DOCTOR, checkedLines, checkedRelief, divisionPicked, saveVersion } from "./placing";
 import { lineAmount } from "./price";
+import { notSeated } from "./line-seat";
 import { routeOrder } from "./reading";
 import { FINANCE_STATUSES, ORDER_MANAGE_ROLES, STATUSES, STATUS_LABEL, WHERE_NOW, WITHDRAWN_BY, afterApproval, holder, orderActions, resumeChoices } from "./rules";
-import { LINE_STEP, TAKE_BACK_MINUTES, actedSql, inApprovalScopeSql, inTeamSql, paidInSql, restorableSql, seen, takeBackSql, team } from "./scope-sql";
+import { TAKE_BACK_MINUTES, actedSql, inApprovalScopeSql, inTeamSql, paidInSql, restorableSql, seen, takeBackSql, team } from "./scope-sql";
 import { shortLines, shortWords } from "./stock-wait";
 import { type SQL, sql } from "drizzle-orm";
 
@@ -98,18 +99,8 @@ export async function actOnOrder(
     // steps stay with the people seated there (7 Dec, the review: someone given "Management" was
     // told the order "is Pending Management Approval now, so that can't be done").
     // (Their seat couldn't do it even with the order at that step: it isn't a matter of "not now".)
-    const step = LINE_STEP[action];
-    if (
-      step &&
-      !orderActions(me, order)[action] &&
-      (extraRolesOf(me.id).size || scopedRolesOf(me.id).size) &&
-      !orderActions(me, { ...order, status: step.at })[action]
-    )
-      throw new Refusal(
-        403,
-        "forbidden",
-        `Only the people seated at ${step.desk} do this step on an order. A role given on top of your seat opens ${step.desk}'s pages to look, not its place on the order line.`,
-      );
+    const seated = notSeated(me, order, action);
+    if (seated) throw seated;
     if (!orderActions(me, order)[action])
       throw new Refusal(
         409,

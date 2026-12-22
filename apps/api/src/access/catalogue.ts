@@ -117,6 +117,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "post-a-liquidation", code: "finance.marketing_liquidation.post", label: "Post a liquidation", module: "Marketing activities", kind: "approve", roles: ["finance"] },
   { key: "send-a-test-message", code: "online.test_message.send", label: "Send a test message", module: "Online desk", kind: "create", roles: ["admin", "online"] },
   { key: "adjust-a-customer-s-points", code: "online.customer_points.adjust", label: "Adjust a customer's points", module: "Online desk", kind: "edit", roles: ["online"] },
+  { key: "decide-on-points", code: "online.points_request.decide", label: "Decide on points", module: "Online desk", kind: "approve", roles: ["ceo"] },
   { key: "change-a-website-s-secret", code: "online.website_secret.update", label: "Change a website's secret", module: "Online desk", kind: "edit", roles: ["admin"] },
   { key: "change-who-a-mailbox-lets-in", code: "online.who_mailbox_lets.update", label: "Change who a mailbox lets in", module: "Online desk", kind: "edit", roles: ["admin"] },
   { key: "hand-a-patient-to-pap", code: "online.patient_pap.hand_over", label: "Hand a patient to PAP", module: "Online desk", kind: "edit", roles: ["manager", "medrep", "online", "team_lead"] },

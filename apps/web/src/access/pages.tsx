@@ -781,8 +781,14 @@ function GiveRoleDialog({
           </p>
         )}
         <Label text="Why *" error={action.at("reason")}>
-          <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="Covers Finance while Fiona is on leave" />
+          <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="Reads Finance's invoices for the month's report" />
         </Label>
+        {/* Said before it is given (the audit of 22 Dec 2026, H5): the screen promised more than the order line allows. */}
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] leading-snug text-amber-900">
+          A role given here opens that desk's pages and lists. The steps on an order (approve, check payment, make the
+          invoice, pack, ship, deliver) stay with the people seated at that desk. To cover a desk's work, put the person
+          in its seat: People → Seats &amp; who sits there.
+        </p>
         <Problem message={action.general(["role", "reason", "scope"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <Button onClick={onClose} disabled={action.busy}>

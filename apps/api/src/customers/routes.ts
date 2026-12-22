@@ -20,6 +20,8 @@ import {
   CUSTOMER_MANAGE_ROLES,
   checkCustomer,
   customerDetail,
+  customerMoneyOpen,
+  customerPageOpen,
   listCustomers,
   myArea,
   readCustomerPaper,
@@ -171,6 +173,18 @@ export function customerRoutes(
     });
   });
 
+  // A customer's own pages are not for a seat that only finds customers by name; its statement
+  // and prices not for Dispatch either (the audit of 22 Dec 2026, H3).
+  for (const path of ["/api/customers/:id{[0-9]+}", "/api/customers/:id{[0-9]+}/page", "/api/customers/:id{[0-9]+}/timeline", "/api/customers/:id{[0-9]+}/files", "/api/customers/:id{[0-9]+}/hqs"])
+    app.get(path, async (c, next) => {
+      customerPageOpen(c.get("me"));
+      await next();
+    });
+  for (const path of ["/api/customers/:id{[0-9]+}/prices", "/api/customers/:id{[0-9]+}/credit"])
+    app.get(path, async (c, next) => {
+      customerMoneyOpen(c.get("me"));
+      await next();
+    });
   app.get("/api/customers/:id", async (c) =>
     c.json(await customerDetail(db, c.get("me"), idParam(c), true)),
   );

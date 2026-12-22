@@ -3,6 +3,8 @@
 // that came back, and the shipments list. Every change is one transaction that also writes
 // the order's timeline and, for stock, the stock ledger.
 
+import { notSeated } from "../orders/line-seat";
+import type { OrderAction } from "../types";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
@@ -69,7 +71,8 @@ async function lockOrder(tx: Runner, id: number): Promise<LockedOrder> {
   return order;
 }
 
-const notNow = (order: LockedOrder) =>
+const notNow = (order: LockedOrder, me?: Me, action?: OrderAction) =>
+  (me && action ? notSeated(me, order, action) : null) ??
   new Refusal(
     409,
     "not_now",
@@ -198,7 +201,7 @@ export async function packOrder(
   const today = todayManila();
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).pack) throw notNow(order);
+    if (!orderActions(me, order).pack) throw notNow(order, me, "pack");
     const place = await shipsFrom(tx, order.warehouseId);
     const items = await itemsOf(tx, orderId);
     const shelf = await shelfOf(
@@ -375,7 +378,7 @@ export async function unpackOrder(
   const why = clean(reason);
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).unpack) throw notNow(order);
+    if (!orderActions(me, order).unpack) throw notNow(order, me, "unpack");
     const pieces = await putBack(tx, me, order, `Unpacked${why ? `: ${why}` : ""}`);
     await tx.execute(
       sql`update sales_order set status = 'ready_for_dispatch', packed_at = null, packed_by = null, came_back_at = null, updated_at = now() where id = ${orderId}`,
@@ -443,7 +446,7 @@ export async function shipOrder(
     );
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).ship) throw notNow(order);
+    if (!orderActions(me, order).ship) throw notNow(order, me, "ship");
     await mustBePicked(tx, orderId);
     const [was] = await rows<{ onOrder: string | null }>(
       tx,
@@ -575,7 +578,7 @@ export async function deliverOrder(
     throw new Refusal(400, "invalid", "That day hasn't come yet.", "deliveredOn");
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).deliver) throw notNow(order);
+    if (!orderActions(me, order).deliver) throw notNow(order, me, "deliver");
     // The signed delivery receipt is the proof the customer has it: no photo, not delivered.
     const [receipt] = await rows(
       tx,
@@ -708,7 +711,7 @@ export async function failedDelivery(
   if (!why) throw new Refusal(400, "invalid", "Say why it didn't reach the customer.", "reason");
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).failed) throw notNow(order);
+    if (!orderActions(me, order).failed) throw notNow(order, me, "failed");
     await tx.execute(
       sql`update sales_order set status = 'packing', delivery_method = null, courier = null, tracking = null, tracking_wait = null, rider = null,
           address_checked_at = null, address_checked_by = null,

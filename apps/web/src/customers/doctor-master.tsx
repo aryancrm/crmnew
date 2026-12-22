@@ -229,9 +229,12 @@ export function DoctorMaster({
               <SlidersHorizontal className="size-4 text-slate-400" /> Field details (best day, time)
             </button>
           )}
-          <Link to={`/customers/${customer.id}/statement`} className={MENU_ITEM}>
-            <FileText className="size-4 text-slate-400" /> Statement of account
-          </Link>
+          {/* Dispatch keeps the customer, not their money (the audit of 22 Dec 2026). */}
+          {me?.role !== "dispatch" && (
+            <Link to={`/customers/${customer.id}/statement`} className={MENU_ITEM}>
+              <FileText className="size-4 text-slate-400" /> Statement of account
+            </Link>
+          )}
           <Link to={`/complaints?report=1&customer=${customer.id}`} className={MENU_ITEM}>
             <MessageSquareWarning className="size-4 text-slate-400" /> Report a complaint or side-effect
           </Link>

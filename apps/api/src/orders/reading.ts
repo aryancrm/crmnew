@@ -283,8 +283,19 @@ export function findingsOf(
     returning?: boolean;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
+  /** Points the customer pays part of it with, and the order's total. */
+  points?: { used: number; total: number },
 ): OrderFinding[] {
   const found: OrderFinding[] = [];
+  // Points are money the company gives: Management sees every order they pay for, and how much
+  // of it (the audit of 22 Dec 2026, H1: an order paid in full with points raised nothing).
+  if (points && points.used > 0)
+    found.push({
+      kind: "price",
+      short: points.used * 100 >= points.total ? "Paid in full with points" : "Paid with points",
+      decide: `${peso(points.used * 100)} of ${peso(points.total)} is paid with points, the customer pays ${peso(Math.max(0, points.total - points.used * 100))}`,
+      text: `Paid with points: ${points.used.toLocaleString("en-PH")} points (${peso(points.used * 100)}) of the ${peso(points.total)} total. The customer pays ${peso(Math.max(0, points.total - points.used * 100))}. Open the customer's points to see who added them and why.`,
+    });
   // The order form's "Customer remarks" (needed on every order: what the customer asked, anything
   // Management should know) is no finding (29 Nov, R5: every MedRep order read "MedRep's note" on
   // Medicines & price, so none was ever "nothing found"): the cards and the order's page show the
@@ -499,10 +510,11 @@ export async function findingsOfOrder(db: Runner, orderId: number) {
     leadId: number | null;
     patientOrder: boolean;
     website: boolean;
+    pointsUsed: number;
   }>(
     db,
     sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::bigint::float8 as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
-        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::bigint::float8 as total,
+        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::bigint::float8 as total, coalesce(o.points_used, 0)::float8 as "pointsUsed",
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
   );
@@ -524,6 +536,7 @@ export async function findingsOfOrder(db: Runner, orderId: number) {
       website: order.website,
     },
     { owes: money.get(order.customerId), creditLimit: order.creditLimit, total: order.total },
+    { used: order.pointsUsed, total: order.total },
   );
   return { order, found };
 }
@@ -614,6 +627,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         website: row.website && row.orderType === "patient",
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
+      { used: row.pointsUsed ?? 0, total: row.total },
     );
     return {
       ...labelled(row),

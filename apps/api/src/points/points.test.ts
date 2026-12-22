@@ -220,6 +220,9 @@ describe("using points", () => {
     const placed = await post("jane", `/api/leads/${id}/order`, { pay: "cod" });
     const orderId = ((await placed.json()) as { id: number }).id;
     expect(await balanceOf("9173334444")).toBe(before - 20);
+    // Management is told the order is paid with points, on its page, before approving (22 Dec 2026).
+    const waiting = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);
+    expect(JSON.stringify(waiting)).toMatch(/Paid with points: 20 points/);
     // Management approves it; its invoice is made then, the points paid on it.
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`))).status).toBe(200);
     const detail = await read<OrderDetail>("sarla", `/api/orders/${orderId}`);

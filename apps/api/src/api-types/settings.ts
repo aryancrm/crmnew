@@ -58,13 +58,34 @@ export type PointsList = {
   program: PointsProgram;
   accounts: PointsAccountRow[];
   totals: { accounts: number; balance: number; earned: number };
-  can: { adjust: boolean; program: boolean };
+  /** Adds by hand above the day's limit, waiting for the CEO's yes. */
+  waiting: PointsRequestRow[];
+  /** What one person adds by hand in a day without the CEO. */
+  handLimit: number;
+  can: { adjust: boolean; program: boolean; decide: boolean };
+};
+
+/** Points someone asked to add by hand, above the limit: waiting for the CEO, approved or refused. */
+export type PointsRequestRow = {
+  id: number;
+  accountId: number;
+  name: string;
+  phone: string;
+  points: number;
+  reason: string;
+  status: "waiting" | "approved" | "refused";
+  askedBy: string;
+  askedAt: string;
+  decidedBy: string | null;
+  decidedNote: string | null;
 };
 
 export type PointsAccountDetail = {
   account: PointsAccountRow;
   entries: PointsEntryRow[];
-  can: { adjust: boolean };
+  /** This customer's adds that waited for the CEO (waiting, approved, refused). */
+  requests: PointsRequestRow[];
+  can: { adjust: boolean; decide: boolean };
 };
 
 /** The customer's points on a case. */

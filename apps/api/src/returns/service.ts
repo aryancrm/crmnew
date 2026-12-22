@@ -11,9 +11,11 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { DISPATCH_ROLES } from "../dispatch/rules";
+import { assertOpen } from "../books/write";
 import { creditBack } from "../finance/credit";
 import { vatSplit } from "../finance/rules";
 import { allow, Refusal } from "../http";
+import { todayManila } from "../inventory/rules";
 import { clean, iso, logMove, putIn, type Runner } from "../inventory/service";
 import { notify } from "../notify/service";
 import { logEvent, peso } from "../orders/events";
@@ -260,6 +262,8 @@ async function applyCredit(
   found: Awaited<ReturnType<typeof lockReturn>>,
   said: string,
 ): Promise<number> {
+  // A credit lowers Sales today: not while today is inside a locked period (the audit of 22 Dec 2026, H2).
+  await assertOpen(tx, "credit_note", todayManila());
   const lines = await rows<{ qty: number; unitPrice: number; vat: Vat }>(
     tx,
     sql`select l.qty::int as qty, l.unit_price::float8 as "unitPrice",

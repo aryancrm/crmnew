@@ -4,6 +4,7 @@
 // another company's stock, and nothing else of it; a paused company's people can't work; and the
 // control panel lets in only its own logins (their ID and password; no phone code since 26 Nov).
 
+import { orderPrefix } from "../orders/placing";
 import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -135,6 +136,9 @@ describe("several companies on one server", () => {
 
   it("names the new company's tree and login IDs after it", async () => {
     expect(asCompany(gm.ref, () => loginDomain())).toBe("getmeds.test");
+    // Its order numbers start with its own code; ours stay "2MG-" (the audit of 22 Dec 2026).
+    expect(asCompany(gm.ref, () => orderPrefix())).toBe("GM-");
+    expect(orderPrefix()).toBe("2MG-");
     expect(loginDomain()).toBe("2mginc.com");
     const [root] = await rows<{ name: string }>(gm.db, sql`select name from org_unit where kind = 'company'`);
     expect(root?.name).toBe("GetMeds Philippines Inc.");

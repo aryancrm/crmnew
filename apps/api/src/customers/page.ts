@@ -22,7 +22,7 @@ import { GL_SOURCES } from "../rx/doctors";
 import type { CustomerPage, DeductionKind, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
 import { doctorMaster } from "./doctor";
 import { refillOf } from "./reorders";
-import { customerDetail, letterWay, wayWords } from "./service";
+import { customerDetail, letterWay, seesCustomerMoney, wayWords } from "./service";
 
 const LIMIT = 100;
 
@@ -339,7 +339,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     detail.customer.kind === "doctor" ? doctorMaster(db, me, id, today) : Promise.resolve(null),
   ]);
 
-  return {
+  const page: CustomerPage = {
     ...detail,
     line: line.map((person) => ({ name: person.name, title: person.title, role: person.role })),
     // A patient is never visited (29 Nov, the walk: "Visits: Marwin Dy" on a patient's page).
@@ -427,6 +427,19 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
     papCases,
     sentBy: sentBy[0] ?? null,
     doctor,
+  };
+  if (seesCustomerMoney(me)) return page;
+  // Dispatch delivers to the customer and so opens this page, but what the customer bought, paid
+  // and owes is not Dispatch's to read (22 Dec 2026): the orders stay, the money goes.
+  return {
+    ...page,
+    totals: { ...page.totals, bought: 0, owed: 0, overdue: 0, zohoOwed: 0, zohoOverdue: 0, zohoDays: 0, paid: 0, letGo: 0 },
+    orders: page.orders.map((order) => ({ ...order, invoice: null })),
+    // The price this customer was given is theirs and the sellers' (no special prices for Dispatch).
+    medicines: page.medicines.map((medicine) => ({ ...medicine, lastPrice: null, amount: 0 })),
+    invoices: [],
+    payments: [],
+    refunds: [],
   };
 }
 

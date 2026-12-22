@@ -221,6 +221,35 @@ describe("a role given over the whole company, on top of a seat", () => {
     const [still] = await rows<{ status: string }>(db, sql`select status from sales_order where id = ${waiting?.id}`);
     expect(still?.status).toBe("pending_approval");
 
+    // The same words on Finance's and Dispatch's own boards (the audit of 22 Dec 2026: HR given
+    // "Finance" pressed Make invoice and read "is Ready for invoice now, so that can't be done").
+    await ok("admin", `/api/access/people/${ids.helen}/roles`, { role: "finance", reason: "Covers the desk" });
+    await ok("admin", `/api/access/people/${ids.helen}/roles`, { role: "dispatch", reason: "Covers the desk" });
+    const pressAt = async (status: string, path: (id: number) => string, body: object = {}) => {
+      const [order] = await rows<{ id: number }>(db, sql`select id::int as id from sales_order order by id limit 1`);
+      const [was] = await rows<{ status: string }>(db, sql`select status from sales_order where id = ${order?.id}`);
+      await db.execute(sql`update sales_order set status = ${status} where id = ${order?.id}`);
+      const answer = await app.request(path(order?.id as number), {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: cookies.helen as string },
+        body: JSON.stringify(body),
+      });
+      const [now] = await rows<{ status: string }>(db, sql`select status from sales_order where id = ${order?.id}`);
+      expect(now?.status).toBe(status);
+      await db.execute(sql`update sales_order set status = ${was?.status} where id = ${order?.id}`);
+      return { status: answer.status, message: ((await answer.json()) as { error: { message: string } }).error.message };
+    };
+    const invoice = await pressAt("ready_for_invoice", (id) => `/api/finance/orders/${id}/invoice`);
+    expect(invoice.status, invoice.message).toBe(403);
+    expect(invoice.message).toContain("Only the people seated at Finance");
+    const pack = await pressAt("ready_for_dispatch", (id) => `/api/dispatch/orders/${id}/pack`);
+    expect(pack.status, pack.message).toBe(403);
+    expect(pack.message).toContain("Only the people seated at Dispatch");
+    for (const role of ["finance", "dispatch"]) {
+      const [more] = await rows<{ id: number }>(db, sql`select id::int as id from authz.account_role where person_id = ${ids.helen} and role = ${role} and ended_at is null`);
+      await ok("admin", `/api/access/grants/${more?.id}/end`, { reason: "Test over" });
+    }
+
     const [grant] = await rows<{ id: number }>(db, sql`select id::int as id from authz.account_role where person_id = ${ids.helen} and role = 'management' and ended_at is null`);
     await ok("admin", `/api/access/grants/${grant?.id}/end`, { reason: "Test over" });
     expect((await read<{ total: number }>("helen", "/api/orders")).total).toBe(before);

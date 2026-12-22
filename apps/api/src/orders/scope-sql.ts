@@ -45,19 +45,7 @@ export const inApprovalScopeSql = (me: Me): SQL =>
 
 export const COMPANY_ORDERS = "sales.company_orders.view";
 
-/** The steps of the order line and the desk whose seats do each, at the status it is done at
- *  (orders/rules.ts orderActions decides; this only names the desk for the refusal's words). */
-export const LINE_STEP: Partial<Record<OrderAction, { desk: string; at: OrderStatus }>> = {
-  approve: { desk: "Management", at: "pending_approval" },
-  send_back: { desk: "Management", at: "pending_approval" },
-  confirm_payment: { desk: "Finance", at: "finance_check" },
-  make_invoice: { desk: "Finance", at: "ready_for_invoice" },
-  pack: { desk: "Dispatch", at: "ready_for_dispatch" },
-  unpack: { desk: "Dispatch", at: "packing" },
-  ship: { desk: "Dispatch", at: "packing" },
-  deliver: { desk: "Dispatch", at: "shipped" },
-  failed: { desk: "Dispatch", at: "shipped" },
-};
+export { LINE_STEP } from "./line-seat";
 
 /** Which orders (alias `o`) this person may see: by their seat (below), and (phase C, 5 Dec 2026)
  *  those of the channels, areas and units a role given to them over part of the company covers,

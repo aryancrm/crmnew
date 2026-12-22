@@ -1,7 +1,7 @@
 // Customer points: the program (on or off, its rate), every customer's balance by their phone,
 // one customer's history, and adjusting it by hand (the Admin and the CEO, with why).
 
-import type { PointsAccountDetail, PointsList } from "@2mg/api/types";
+import type { PointsAccountDetail, PointsList, PointsRequestRow } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -46,7 +46,8 @@ export function PointsPage() {
     <div className="mx-auto max-w-screen-2xl">
       <PageHead title="Points" />
       <Program data={data} />
-      {data.can.adjust && <AddPoints />}
+      {data.can.adjust && <AddPoints limit={data.handLimit} />}
+      <Waiting requests={data.waiting} decide={data.can.decide} />
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-3">
           <div className="relative w-full max-w-sm">
@@ -216,6 +217,8 @@ export function PointsAccountPage() {
         </div>
         {data.can.adjust && <Adjust id={id} />}
       </section>
+      <Waiting requests={data.requests.filter((request) => request.status === "waiting")} decide={data.can.decide} />
+      <Decided requests={data.requests.filter((request) => request.status === "refused")} />
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white">
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-[13px] font-semibold">History</h2>
         <ul className="divide-y divide-slate-100">
@@ -267,8 +270,9 @@ export function PointsAccountPage() {
 
 /** Points to a customer by their mobile number (Aryan, 19 Nov): the number of points typed is
  *  theirs (one point is one peso off); a number with no points yet gets its account. */
-function AddPoints() {
+function AddPoints({ limit }: { limit: number }) {
   const [open, setOpen] = useState(false);
+  const [waits, setWaits] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [points, setPoints] = useState("");
   const [name, setName] = useState("");
@@ -278,17 +282,26 @@ function AddPoints() {
   const navigate = useNavigate();
   async function submit(event: FormEvent) {
     event.preventDefault();
-    let made: { id: number } | null = null;
+    let made: { id: number; waiting: boolean } | null = null;
+    setWaits(null);
     if (
       await action.run(async () => {
-        made = await api<{ id: number; balance: number }>("/api/points/add", {
+        made = await api<{ id: number; balance: number; waiting: boolean }>("/api/points/add", {
           body: { phone, points: Math.round(Number(points)), name: name.trim() || null, reason: reason.trim() || null },
         });
       })
     ) {
       await queries.invalidateQueries({ queryKey: ["points"] });
-      const done = made as { id: number } | null;
-      if (done) navigate(`/points/${done.id}`);
+      const done = made as { id: number; waiting: boolean } | null;
+      if (done?.waiting) {
+        // Above the day's limit: nothing is added yet, so stay here and say so.
+        setWaits(`${count(Math.round(Number(points)))} points are waiting for the CEO's yes. Nothing is added until then.`);
+        setPhone("");
+        setPoints("");
+        setName("");
+        setReason("");
+        setOpen(false);
+      } else if (done) navigate(`/points/${done.id}`);
     }
   }
   if (!open)
@@ -297,6 +310,11 @@ function AddPoints() {
         <Button variant="primary" small onClick={() => setOpen(true)}>
           Add points
         </Button>
+        {waits && (
+          <p role="status" className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+            {waits}
+          </p>
+        )}
       </div>
     );
   return (
@@ -326,13 +344,13 @@ function AddPoints() {
           <input {...field} className={INPUT} value={name} onChange={(event) => setName(event.target.value)} />
         )}
       </Field>
-      <Field label="Why (optional)" error={action.at("reason")}>
+      <Field label="Why" error={action.at("reason")}>
         {(field) => (
           <input {...field} className={INPUT} value={reason} onChange={(event) => setReason(event.target.value)} />
         )}
       </Field>
       <div className="flex items-end gap-1.5">
-        <Button type="submit" small variant="primary" disabled={action.busy || !phone.trim() || !Number(points)}>
+        <Button type="submit" small variant="primary" disabled={action.busy || !phone.trim() || !Number(points) || !reason.trim()}>
           Add
         </Button>
         <button
@@ -346,7 +364,8 @@ function AddPoints() {
       </div>
       <p className="text-[11px] text-slate-500 sm:col-span-5">
         One point is one peso off their next order. A number with no points yet gets its points
-        account, tied to the patient with that number if there is one.
+        account, tied to the patient with that number if there is one. You add up to {count(limit)} points
+        a day yourself; more waits for the CEO's yes.
       </p>
       <div className="sm:col-span-5">
         <Problem message={action.general(["phone", "points", "name", "reason"])} />
@@ -364,9 +383,9 @@ function Adjust({ id }: { id: number }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (
-      await action.run(async () =>
-        api(`/api/points/${id}/adjust`, { body: { points: Math.round(Number(points)), reason } }),
-      )
+      await action.run(async () => {
+        await api<{ waiting: boolean }>(`/api/points/${id}/adjust`, { body: { points: Math.round(Number(points)), reason } });
+      })
     ) {
       setPoints("");
       setReason("");
@@ -430,5 +449,107 @@ function Adjust({ id }: { id: number }) {
         <Problem message={action.general(["points", "reason"])} />
       </div>
     </form>
+  );
+}
+
+/** Adds by hand above the day's limit: waiting for the CEO, who says yes or no here. */
+function Waiting({ requests, decide }: { requests: PointsRequestRow[]; decide: boolean }) {
+  if (requests.length === 0) return null;
+  return (
+    <section className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60">
+      <h2 className="border-b border-amber-200 px-4 py-2.5 text-[13px] font-semibold text-amber-900">
+        Waiting for the CEO's yes · {count(requests.length)}
+      </h2>
+      <ul className="divide-y divide-amber-100">
+        {requests.map((request) => (
+          <WaitingRow key={request.id} request={request} decide={decide} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function WaitingRow({ request, decide }: { request: PointsRequestRow; decide: boolean }) {
+  const action = useAction();
+  const queries = useQueryClient();
+  const [refusing, setRefusing] = useState(false);
+  const [note, setNote] = useState("");
+  async function send(approve: boolean) {
+    if (
+      await action.run(async () =>
+        api(`/api/points/requests/${request.id}/decide`, { body: { approve, note: approve ? null : note.trim() } }),
+      )
+    )
+      await queries.invalidateQueries({ queryKey: ["points"] });
+  }
+  return (
+    <li className="px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <Link to={`/points/${request.accountId}`} className="font-medium text-ink hover:underline">
+            {request.name}
+          </Link>{" "}
+          <span className="text-slate-500">{request.phone}</span>
+          <div className="mt-0.5 text-[13px] text-slate-700">
+            <span className="font-semibold tabular-nums">+{count(request.points)} points</span> (₱{count(request.points)}) · asked by{" "}
+            {request.askedBy} · {timeLabel(request.askedAt)}
+          </div>
+          <div className="mt-0.5 text-[13px] text-slate-600">Why: {request.reason}</div>
+        </div>
+        {decide && !refusing && (
+          <div className="flex gap-1.5">
+            <Button small variant="primary" disabled={action.busy} onClick={() => send(true)}>
+              Approve
+            </Button>
+            <Button small disabled={action.busy} onClick={() => setRefusing(true)}>
+              Not approved
+            </Button>
+          </div>
+        )}
+      </div>
+      {decide && refusing && (
+        <form
+          className="mt-2 flex flex-wrap items-end gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send(false);
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <Field label="Why not" error={action.at("note")}>
+              {(field) => <input {...field} className={INPUT} value={note} onChange={(event) => setNote(event.target.value)} />}
+            </Field>
+          </div>
+          <Button type="submit" small variant="primary" disabled={action.busy || !note.trim()}>
+            Send
+          </Button>
+          <Button small onClick={() => setRefusing(false)}>
+            Back
+          </Button>
+        </form>
+      )}
+      <Problem message={action.general(["note"])} />
+    </li>
+  );
+}
+
+/** Adds the CEO did not approve, kept with why. */
+function Decided({ requests }: { requests: PointsRequestRow[] }) {
+  if (requests.length === 0) return null;
+  return (
+    <section className="mt-4 rounded-2xl border border-slate-200 bg-white">
+      <h2 className="border-b border-slate-100 px-4 py-2.5 text-[13px] font-semibold">Not approved</h2>
+      <ul className="divide-y divide-slate-100">
+        {requests.map((request) => (
+          <li key={request.id} className="px-4 py-2.5 text-[13px] text-slate-700">
+            <span className="font-semibold tabular-nums">+{count(request.points)} points</span> · asked by {request.askedBy} ·{" "}
+            {timeLabel(request.askedAt)} · why: {request.reason}
+            <div className="text-slate-500">
+              {request.decidedBy}: {request.decidedNote}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -271,6 +271,7 @@ export async function toCards(
             returning,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
+          { used: row.pointsUsed ?? 0, total: row.total },
         )
       : [];
     // An Online case's order is checked as every channel's (Aryan, 19 Nov).

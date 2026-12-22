@@ -1,5 +1,6 @@
 // Finance's addresses. The service checks who may do what.
 
+import { customerMoneyOpen } from "../customers/service";
 import { sql } from "drizzle-orm";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -209,14 +210,15 @@ export function financeRoutes(
       }),
     ),
   );
-  app.get("/api/finance/statement/:id", async (c) =>
-    c.json(
+  app.get("/api/finance/statement/:id", async (c) => {
+    customerMoneyOpen(c.get("me"));
+    return c.json(
       await customerStatement(db, c.get("me"), idParam(c), {
         from: c.req.query("from"),
         to: c.req.query("to"),
       }),
-    ),
-  );
+    );
+  });
 
   app.get("/api/invoices", async (c) => {
     const query = c.req.query();
