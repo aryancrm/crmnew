@@ -22,7 +22,7 @@ import type {
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { useMe } from "../auth";
@@ -36,6 +36,7 @@ import { manilaToday } from "../team/range";
 import { Button, CARD, Dialog, Label, PageHead, PageState, Pager, Problem, Tabs, useAction, usePaged } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
+import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
 import { MySignatureCard } from "./signature";
 import { EmptyState } from "../no-results";
@@ -838,6 +839,7 @@ export function FormLineRow({
   const action = useAction();
   const [refusing, setRefusing] = useState<"refuse" | "return" | null>(null);
   const [resending, setResending] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [note, setNote] = useState("");
   // On Leave & forms the person shows after their HQ, "TAFT · Marwin Dy" (28 Nov).
   const { named } = useHqNames();
@@ -959,6 +961,11 @@ export function FormLineRow({
             )}
           </>
         )}
+        {line.status !== "cancelled" && (
+          <Button small variant="quiet" onClick={() => setViewing(true)}>
+            <FileText size={14} /> View form
+          </Button>
+        )}
         {line.canPrint && <PrintLink to={`/hr/print/form/${line.id}`} />}
         {line.canResend && (
           <Button small variant="primary" onClick={() => setResending(true)}>
@@ -978,6 +985,14 @@ export function FormLineRow({
       </div>
       {resending && (
         <FormDialog approver={approver ?? line.approver ?? "HR"} line={line} onClose={() => setResending(false)} />
+      )}
+      {viewing && (
+        <WordForm
+          title={`${FORM_WORDS[line.kind]} form`}
+          load={formFile(line.id)}
+          onClose={() => setViewing(false)}
+          downloadable
+        />
       )}
     </li>
   );
@@ -1032,9 +1047,10 @@ function FormDialog({
     enabled: lead && !line && kind === "ot",
   });
   const timed = kind === "ob" || kind === "ot";
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const body: FormInput = {
+  // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
+  const [checked, setChecked] = useState(false);
+  const [previewing, setPreviewing] = useState<FormInput | null>(null);
+  const input = (): FormInput => ({
       kind,
       day,
       from: timed ? from : null,
@@ -1045,16 +1061,54 @@ function FormDialog({
       forPersonId: kind === "ot" && forPerson ? Number(forPerson) : null,
       activities: kind === "eod" ? activities : null,
       incident: kind === "incident" ? incident : null,
-    };
+  });
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!checked) {
+      setChecked(true);
+      return;
+    }
+    const body = input();
     const done = await action.run(() =>
       api(line ? `/api/hr/forms/${line.id}/resend` : "/api/hr/forms", { body }),
     );
     if (done) {
       await queries.invalidateQueries({ queryKey: ["leave"] });
       onClose();
-    }
+    } else setChecked(false);
   }
   const toHr = kind === "eod" || kind === "incident" || (kind === "ot" && forPerson);
+  const clockOf = (time: string) => {
+    const [h, m] = time.split(":").map(Number) as [number, number];
+    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  };
+  /** What was typed, as the HR Portal's "Check your answers". */
+  const answers = (): [string, string][] => {
+    const list: [string, string][] = [
+      ["Form", FORM_WORDS[kind]],
+      [kind === "incident" ? "Date of incident" : kind === "ob" ? "Date of OB" : kind === "ot" ? "Date of overtime" : "Date", day],
+    ];
+    if (kind === "ob") list.push(["Destination", place], ["Departure – return", `${clockOf(from)} – ${clockOf(to)}`]);
+    if (kind === "ot") {
+      list.push(["Type of OT", otType ? OT_WORDS[otType] : "The day's own kind"], ["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
+      if (forPerson)
+        list.push(["Employee (Head Requisition)", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? ""]);
+    }
+    if (kind === "incident")
+      list.push(
+        ["Time", clockOf(incident.time)],
+        ["Location", incident.location],
+        ["Type of incident", incident.type === "Other" ? `Other: ${incident.otherText}` : incident.type],
+        ["Persons involved", incident.persons],
+        ["Immediate action taken", incident.action],
+      );
+    list.push([kind === "incident" ? "Description" : kind === "eod" ? "Purpose or project" : kind === "ot" ? "Reason" : "Purpose", reason]);
+    if (kind === "eod")
+      activities.forEach((one, at) =>
+        list.push([`Activity ${at + 1}`, `${one.timeIn ? clockOf(one.timeIn) : ""} – ${one.timeOut ? clockOf(one.timeOut) : ""}  ${one.details}`]),
+      );
+    return list;
+  };
   const setActivity = (index: number, patch: Partial<EodActivity>) =>
     setActivities((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
   return (
@@ -1066,6 +1120,20 @@ function FormDialog({
       wide={kind === "eod"}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
+        {checked && (
+          <div className="flex flex-col gap-2">
+            <div className="text-sm font-semibold text-slate-900">Check your answers</div>
+            <dl className="grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-slate-200 p-3 text-sm">
+              {answers().map(([label, value]) => (
+                <Fragment key={label}>
+                  <dt className="text-slate-500">{label}</dt>
+                  <dd className="whitespace-pre-wrap text-slate-900">{value || "—"}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </div>
+        )}
+        <div className={checked ? "hidden" : "flex flex-col gap-4"}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Label text="Form *" error={action.at("kind")}>
             <select
@@ -1303,6 +1371,7 @@ function FormDialog({
             {action.at("activities") && <span className="text-xs text-rose-700">{action.at("activities")}</span>}
           </div>
         )}
+        </div>
         <Problem
           message={action.general([
             "kind",
@@ -1323,14 +1392,32 @@ function FormDialog({
           ])}
         />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancel
-          </Button>
+          {checked ? (
+            <>
+              <Button onClick={() => setChecked(false)} disabled={action.busy}>
+                Edit answers
+              </Button>
+              <Button onClick={() => setPreviewing(input())} disabled={action.busy}>
+                Preview form
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose} disabled={action.busy}>
+              Cancel
+            </Button>
+          )}
           <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Sending…" : line ? "Send again" : "File the form"}
+            {!checked ? "Confirm" : action.busy ? "Sending…" : line ? "Send again" : "Send"}
           </Button>
         </div>
       </form>
+      {previewing && (
+        <WordForm
+          title="Preview — not sent yet"
+          load={() => previewForm(previewing)}
+          onClose={() => setPreviewing(null)}
+        />
+      )}
     </Dialog>
   );
 }
