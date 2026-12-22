@@ -389,11 +389,11 @@ function OtherEmails({ emails, work }: { emails: ProfileEmail[]; work: Profile["
 
   return (
     <Section
-      title="Other emails"
+      title="Other email addresses"
       note={
         work.mailbox
-          ? `You sign in with ${work.signInEmail}, which has no mailbox yet: its emails go to ${work.mailbox}. Add the other emails you read, personal or work.`
-          : "Emails you also read, personal or work. Seen only by you, HR, the CEO and the Admin."
+          ? `You sign in with ${work.signInEmail}, but it has no inbox of its own yet. Its emails go to ${work.mailbox}. Add any other email addresses you use, personal or work.`
+          : "Add any other email addresses you use, personal or work. Only you, HR, the CEO and the Admin can see them."
       }
     >
       {emails.length > 0 && (
@@ -419,8 +419,8 @@ function OtherEmails({ emails, work }: { emails: ProfileEmail[]; work: Profile["
       )}
       <form onSubmit={add} noValidate className="flex flex-col gap-3">
         <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
-          <Input label="Email" type="email" autoComplete="email" maxLength={200} value={email} onValue={setEmail} error={action.at("email")} />
-          <Field label="It is">
+          <Input label="Email address" type="email" autoComplete="email" maxLength={200} value={email} onValue={setEmail} error={action.at("email")} />
+          <Field label="Type">
             {(props) => (
               <select {...props} value={label} onChange={(event) => setLabel(event.target.value as ProfileEmail["label"])} className="field">
                 <option value="personal">Personal</option>
@@ -433,7 +433,7 @@ function OtherEmails({ emails, work }: { emails: ProfileEmail[]; work: Profile["
         <Problem message={action.general(["email"])} />
         <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={!email.trim() || action.busy}>
-            {action.busy ? "Adding…" : "Add email"}
+            {action.busy ? "Adding…" : "Add email address"}
           </Button>
         </div>
       </form>
