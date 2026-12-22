@@ -136,6 +136,7 @@ const HISTORY_VIEWS = ["all", "asked", "approved", "refused", "cancelled", "revo
 type HistoryView = (typeof HISTORY_VIEWS)[number];
 
 export function MyLeavePage() {
+  const me = useMe().data;
   const [params] = useSearchParams();
   const query = useQuery({
     queryKey: ["leave", "mine"],
@@ -145,7 +146,8 @@ export function MyLeavePage() {
   // Request a Form (/me/leave?of=forms: forms and days to fix).
   const formsOnly = params.get("of") === "forms";
   const [asking, setAsking] = useState(params.get("new") === "1");
-  const [filing, setFiling] = useState(false);
+  const [filing, setFiling] = useState<{ kind: FormKind; head: boolean } | null>(null);
+  const [formsView, setFormsView] = useState<FormsView>("forms");
   const [fixing, setFixing] = useState(false);
   const fixes = useQuery({
     queryKey: ["leave", "fixes", "mine"],
@@ -168,7 +170,12 @@ export function MyLeavePage() {
   const creditsPaged = usePaged(data?.credits ?? [], "", 10);
   const leavePaged = usePaged(waiting, "", 10);
   const historyPaged = usePaged(history, view, 10);
-  const formsPaged = usePaged(forms.data?.lines ?? [], "", 10);
+  const formLines = forms.data?.lines ?? [];
+  const inView = (key: FormsView) =>
+    key === "incident"
+      ? formLines.filter((line) => line.kind === "incident")
+      : formLines.filter((line) => line.kind !== "incident" && line.status === key);
+  const formsPaged = usePaged(formsView === "forms" ? [] : inView(formsView), formsView, 20);
   const fixesPaged = usePaged(fixes.data?.lines ?? [], "", 10);
   if (!data) return <PageState query={query} what="your leave" />;
   const b = data.balances;
@@ -200,7 +207,11 @@ export function MyLeavePage() {
     <div className="flex flex-col gap-4">
       <PageHead
         title={formsOnly ? "Request a Form" : "My Leave"}
-        sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
+        sub={
+          formsOnly
+            ? "Pick a form, fill it in, and it goes straight to your supervisor. You'll be told here and in the bell once it's decided."
+            : `${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`
+        }
         actions={
           // Actions, not tabs (5 Dec: a tab changes the page, a button does something): each page's
           // usual one is the blue button (File a leave; File a form, Ask to fix a day beside it).
@@ -208,9 +219,6 @@ export function MyLeavePage() {
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => setFixing(true)} className={OUTLINED}>
                 <Clock size={15} aria-hidden="true" /> Ask to fix a day
-              </Button>
-              <Button variant="primary" onClick={() => setFiling(true)}>
-                <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
               </Button>
             </div>
           ) : (
@@ -319,22 +327,53 @@ export function MyLeavePage() {
       )}
       {formsOnly && (
         <>
-      <section className={`${CARD} overflow-hidden`}>
-        <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-          Forms: official business, work from home, overtime, reports
-        </h2>
-        <ul className="divide-y divide-slate-100">
-          {formsPaged.shown.map((line) => (
-            <FormLineRow key={line.id} line={line} approver={data.approver} />
-          ))}
-          {forms.data && forms.data.lines.length === 0 && (
-            <li>
-              <EmptyState title="No forms filed this year.">Forms you file with File a form show here.</EmptyState>
-            </li>
-          )}
-        </ul>
-        <Pager paged={formsPaged} />
-      </section>
+      <Tabs<FormsView>
+        value={formsView}
+        onChange={setFormsView}
+        wrap
+        tabs={FORMS_VIEWS.filter((one) => one.key !== "cancelled" || inView("cancelled").length).map((one) => ({
+          key: one.key,
+          label: one.label,
+          count: one.key === "forms" ? undefined : inView(one.key).length,
+        }))}
+      />
+      {formsView === "forms" ? (
+        <section className={`${CARD} overflow-hidden`}>
+          <ul className="divide-y divide-slate-100">
+            {FORM_CARDS.filter((card) => !card.head || LEAD_ROLES.includes(me?.role ?? "")).map((card) => (
+              <li key={card.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-50 text-sky-700" aria-hidden="true">
+                  <card.icon size={16} />
+                </span>
+                <div className="min-w-40 flex-1">
+                  <div className="font-semibold text-slate-900">{card.label}</div>
+                  <div className="text-sm text-slate-600">{card.about}</div>
+                  <div className="text-xs text-slate-500">
+                    No form to download: fill in the details, preview the filled-in form, then send. The system writes and signs it for you.
+                  </div>
+                </div>
+                <Button variant="primary" onClick={() => setFiling({ kind: card.kind, head: Boolean(card.head) })}>
+                  Send
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <section className={`${CARD} overflow-hidden`}>
+          <ul className="divide-y divide-slate-100">
+            {formsPaged.shown.map((line) => (
+              <FormLineRow key={line.id} line={line} approver={data.approver} />
+            ))}
+            {forms.data && formsPaged.shown.length === 0 && (
+              <li>
+                <EmptyState title="No records found.">Forms you send from the Forms tab appear here.</EmptyState>
+              </li>
+            )}
+          </ul>
+          <Pager paged={formsPaged} />
+        </section>
+      )}
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
           Attendance Corrections
@@ -356,7 +395,9 @@ export function MyLeavePage() {
       )}
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
       {fixing && <FixDialog approver={data.approver} onClose={() => setFixing(false)} />}
-      {filing && <FormDialog approver={data.approver} onClose={() => setFiling(false)} />}
+      {filing && (
+        <FormDialog approver={data.approver} start={filing.kind} head={filing.head} onClose={() => setFiling(null)} />
+      )}
     </div>
   );
 }
@@ -803,12 +844,40 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
 }
 
 export const FORM_WORDS: Record<FormKind, string> = {
-  ob: "Official business",
-  wfh: "Work from home",
-  ot: "Overtime",
-  eod: "Daily accomplishment report",
-  incident: "Incident report",
+  ob: "Official Business",
+  wfh: "Work From Home",
+  ot: "Overtime Form",
+  eod: "Daily Accomplishment Report",
+  incident: "Incident Report",
 };
+/** The HR Portal's Request a Form cards, in its order, with its words. */
+const FORM_CARDS: { key: string; kind: FormKind; head?: boolean; label: string; about: string; icon: typeof FileText }[] = [
+  { key: "ob", kind: "ob", label: "Official Business", about: "For official business outside the office — client visits, errands, fieldwork.", icon: BriefcaseBusiness },
+  { key: "ot", kind: "ot", label: "Overtime Form", about: "File your overtime before you render it. Your supervisor signs it, then HR.", icon: Clock },
+  {
+    key: "ot_head",
+    kind: "ot",
+    head: true,
+    label: "Overtime Form (Head Requisition)",
+    about: "For heads: file overtime for someone you are borrowing. You sign for the employee and as head, then it goes to HR.",
+    icon: Clock,
+  },
+  { key: "wfh", kind: "wfh", label: "Work From Home", about: "A daily accomplishment report for a day worked from home or in the field.", icon: BriefcaseBusiness },
+  { key: "eod", kind: "eod", label: "Daily Accomplishment Report", about: "What you worked on today, sent to HR and the reviewers at the end of the day.", icon: BriefcaseBusiness },
+  { key: "incident", kind: "incident", label: "Incident Report", about: "Report a workplace incident (safety, conduct, or property) to your supervisor and HR.", icon: FileText },
+];
+/** The HR Portal's chips on Request a Form. */
+type FormsView = "forms" | "asked" | "approved" | "refused" | "returned" | "revoked" | "cancelled" | "incident";
+const FORMS_VIEWS: { key: FormsView; label: string }[] = [
+  { key: "forms", label: "Forms" },
+  { key: "asked", label: "Waiting" },
+  { key: "approved", label: "Approved" },
+  { key: "refused", label: "Denied" },
+  { key: "returned", label: "Returned" },
+  { key: "revoked", label: "Revoked" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "incident", label: "Incident reports" },
+];
 export const OT_WORDS: Record<OtType, string> = {
   regular: "Regular day",
   rest: "Rest day",
@@ -988,7 +1057,7 @@ export function FormLineRow({
       )}
       {viewing && (
         <WordForm
-          title={`${FORM_WORDS[line.kind]} form`}
+          title={FORM_WORDS[line.kind]}
           load={formFile(line.id)}
           onClose={() => setViewing(false)}
           downloadable
@@ -1011,10 +1080,16 @@ const blankActivity = (): EodActivity => ({
 function FormDialog({
   approver,
   line,
+  start,
+  head = false,
   onClose,
 }: {
   approver: string;
   line?: FormLine;
+  /** The card it was opened from (Request a Form): that form, not a choice. */
+  start?: FormKind;
+  /** Head Requisition: overtime for someone the lead borrows. */
+  head?: boolean;
   onClose: () => void;
 }) {
   const queries = useQueryClient();
@@ -1022,10 +1097,10 @@ function FormDialog({
   const me = useMe().data;
   const lead = Boolean(me && LEAD_ROLES.includes(me.role));
   const incidentWas = line?.details && "persons" in line.details ? line.details : null;
-  const [kind, setKind] = useState<FormKind>(line?.kind ?? "ob");
+  const [kind, setKind] = useState<FormKind>(line?.kind ?? start ?? "ob");
   const [day, setDay] = useState(line?.day ?? manilaToday());
-  const [from, setFrom] = useState(line?.from ?? "09:00");
-  const [to, setTo] = useState(line?.to ?? "12:00");
+  const [from, setFrom] = useState(line?.from ?? (start === "ot" ? "16:00" : "09:00"));
+  const [to, setTo] = useState(line?.to ?? (start === "ot" ? "18:00" : "12:00"));
   const [place, setPlace] = useState(line?.place ?? "");
   const [reason, setReason] = useState(line?.reason ?? "");
   const [otType, setOtType] = useState<OtType | "">(line?.otType ?? "");
@@ -1113,7 +1188,7 @@ function FormDialog({
     setActivities((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
   return (
     <Dialog
-      title={line ? "Fix and send again" : "File a form"}
+      title={line ? "Fix and send again" : head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}
       sub={`It goes to ${toHr ? "HR" : approver}.`}
       onClose={onClose}
       busy={action.busy}
@@ -1135,7 +1210,7 @@ function FormDialog({
         )}
         <div className={checked ? "hidden" : "flex flex-col gap-4"}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Label text="Form *" error={action.at("kind")}>
+          {!start && (<Label text="Form *" error={action.at("kind")}>
             <select
               value={kind}
               disabled={Boolean(line)}
@@ -1155,7 +1230,7 @@ function FormDialog({
                 </option>
               ))}
             </select>
-          </Label>
+          </Label>)}
           <Label text="Day *" error={action.at("day")}>
             <input
               type="date"
@@ -1181,7 +1256,7 @@ function FormDialog({
                 ))}
               </select>
             </Label>
-            {lead && !line && (
+            {lead && !line && (head || !start) && (
               <Label text="For (Head Requisition: straight to HR)" error={action.at("forPersonId")}>
                 <select value={forPerson} onChange={(event) => setForPerson(event.target.value)} className={FIELD}>
                   <option value="">Myself</option>
