@@ -32,7 +32,7 @@ import type {
 } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, formSpan, schedulesOf } from "./attendance";
 import { approverOf, approversOf, hasReports, inTeamOf, isSecondApprover, LEAD_ROLES, pickedBy } from "./leave";
-import { dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
+import { type DayKind, dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
 import { holidaysOf } from "./holidays";
 
@@ -295,6 +295,27 @@ function incidentOf(raw: FormInput["incident"]): IncidentDetails {
   if (!action)
     throw new Refusal(400, "invalid", 'Say what was done at once (write "None" if nothing).', "action");
   return { time: raw.time, location, type: raw.type, otherText, persons, action };
+}
+
+/** What kind of day a date is for the person's overtime (the HR Portal's Type of OT filling
+ *  itself), with their working hours; a lead may ask for someone under them (Head Requisition). */
+export async function overtimeDay(
+  db: Runner,
+  me: Me,
+  day: string,
+  forId: number | null,
+): Promise<{ dayKind: DayKind; label: string; workStart: string; workEnd: string }> {
+  if (!DAY.test(day)) throw new Refusal(400, "invalid", "Pick the date of the overtime.", "day");
+  let personId = me.id;
+  if (forId !== null && forId !== me.id) {
+    if (!LEAD_ROLES.includes(me.role) || !(await inTeamOf(db, me.id, forId)))
+      throw new Refusal(403, "not_allowed", "A team lead or manager files overtime for someone under them.");
+    personId = forId;
+  }
+  const schedule = (await schedulesOf(db, [personId])).get(personId) ?? DEFAULT_SCHEDULE;
+  const holiday = (await holidaysOf(db, [personId], day, day)).get(personId)?.get(day);
+  const dayKind = dayKindOf(day, schedule.days, holiday?.kind ?? null);
+  return { dayKind, label: OT_TYPES[dayKind], workStart: schedule.start, workEnd: schedule.end };
 }
 
 /** Checks a form and works out whom it goes to; `fixed` keeps the kind and the person of a

@@ -47,6 +47,7 @@ import {
   decideForm,
   formList,
   myForms,
+  overtimeDay,
   requestForm,
   resendForm,
   returnForm,
@@ -322,6 +323,13 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.get("/api/hr/print/leave/:id", async (c) => c.json(await leavePrintout(db, c.get("me"), idParam(c))));
   app.get("/api/hr/print/form/:id", async (c) => c.json(await formPrintout(db, c.get("me"), idParam(c))));
   app.get("/api/hr/forms/mine", async (c) => c.json({ lines: await myForms(db, c.get("me")) }));
+  // The Overtime Form's Type of OT fills itself from the date, as the HR Portal's.
+  app.get("/api/hr/forms/overtime-day", async (c) => {
+    const forId = Number(c.req.query("for") ?? "");
+    return c.json(
+      await overtimeDay(db, c.get("me"), c.req.query("day") ?? "", Number.isInteger(forId) && forId > 0 ? forId : null),
+    );
+  });
   app.get("/api/hr/forms/list", async (c) =>
     c.json(
       await formList(db, c.get("me"), { view: c.req.query("view"), month: c.req.query("month") }),

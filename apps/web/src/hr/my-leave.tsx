@@ -1103,7 +1103,9 @@ function FormDialog({
   const [to, setTo] = useState(line?.to ?? (start === "ot" ? "18:00" : "12:00"));
   const [place, setPlace] = useState(line?.place ?? "");
   const [reason, setReason] = useState(line?.reason ?? "");
-  const [otType, setOtType] = useState<OtType | "">(line?.otType ?? "");
+  // "" = the date's own type of overtime (Regular day, Rest day, a holiday…); the only other
+  // choice is Broken time, as on the HR Portal.
+  const [otType, setOtType] = useState<"" | "broken">(line?.otType === "broken" ? "broken" : "");
   const [forPerson, setForPerson] = useState("");
   const [activities, setActivities] = useState<EodActivity[]>(
     line?.details && "activities" in line.details ? line.details.activities : [blankActivity()],
@@ -1120,6 +1122,14 @@ function FormDialog({
     queryKey: ["attendance", "today", "team"],
     queryFn: () => api<AttendanceToday>("/api/hr/attendance"),
     enabled: lead && !line && kind === "ot",
+  });
+  const otDay = useQuery({
+    queryKey: ["leave", "overtime-day", day, forPerson],
+    queryFn: () =>
+      api<{ dayKind: OtType; label: string; workStart: string; workEnd: string }>(
+        `/api/hr/forms/overtime-day?day=${day}${forPerson ? `&for=${forPerson}` : ""}`,
+      ),
+    enabled: kind === "ot" && /^\d{4}-\d{2}-\d{2}$/.test(day),
   });
   const timed = kind === "ob" || kind === "ot";
   // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
@@ -1165,7 +1175,7 @@ function FormDialog({
     ];
     if (kind === "ob") list.push(["Destination", place], ["Departure – return", `${clockOf(from)} – ${clockOf(to)}`]);
     if (kind === "ot") {
-      list.push(["Type of OT", otType ? OT_WORDS[otType] : "The day's own kind"], ["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
+      list.push(["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")], ["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
       if (forPerson)
         list.push(["Employee (Head Requisition)", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? ""]);
     }
@@ -1231,7 +1241,7 @@ function FormDialog({
               ))}
             </select>
           </Label>)}
-          <Label text="Day *" error={action.at("day")}>
+          <Label text={kind === "ot" ? "Date of overtime *" : "Day *"} error={action.at("day")}>
             <input
               type="date"
               value={day}
@@ -1242,18 +1252,14 @@ function FormDialog({
         </div>
         {kind === "ot" && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Type of overtime" error={action.at("otType")}>
+            <Label text="Type of OT *" error={action.at("otType")}>
               <select
                 value={otType}
-                onChange={(event) => setOtType(event.target.value as OtType | "")}
+                onChange={(event) => setOtType(event.target.value as "" | "broken")}
                 className={FIELD}
               >
-                <option value="">The day's own kind</option>
-                {(Object.keys(OT_WORDS) as OtType[]).map((key) => (
-                  <option key={key} value={key}>
-                    {OT_WORDS[key]}
-                  </option>
-                ))}
+                <option value="">{otDay.data?.label ?? "Checking the date…"}</option>
+                <option value="broken">{OT_WORDS.broken}</option>
               </select>
             </Label>
             {lead && !line && (head || !start) && (
@@ -1274,7 +1280,7 @@ function FormDialog({
         )}
         {timed && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="From *" error={action.at("from")}>
+            <Label text={kind === "ot" ? "Time in *" : "From *"} error={action.at("from")}>
               <input
                 type="time"
                 step={kind === "ot" ? 1800 : undefined}
@@ -1283,7 +1289,7 @@ function FormDialog({
                 className={FIELD}
               />
             </Label>
-            <Label text="To *" error={action.at("to")}>
+            <Label text={kind === "ot" ? "Time out *" : "To *"} error={action.at("to")}>
               <input
                 type="time"
                 step={kind === "ot" ? 1800 : undefined}
@@ -1296,8 +1302,10 @@ function FormDialog({
         )}
         {kind === "ot" && (
           <p className="-mt-2 text-xs text-slate-500">
-            On the hour or half hour; past midnight is fine. Working hours don't count on a regular day; 10 PM to 6 AM is
-            night differential.
+            Times must be on the hour or half hour; overtime may run past midnight.
+            {otDay.data?.dayKind === "regular" &&
+              ` On a regular day, only time outside your schedule (${clockOf(otDay.data.workStart)} – ${clockOf(otDay.data.workEnd)}) counts.`}{" "}
+            10:00 PM – 6:00 AM counts as night differential.
           </p>
         )}
         {kind === "ob" && (
