@@ -404,6 +404,19 @@ export async function readForm(
         `That day is a ${OT_TYPES[dayKind].toLowerCase()}: pick ${OT_TYPES[dayKind].toLowerCase()} or broken time.`,
         "otType",
       );
+    // A regular day's overtime is morning (ends by the time work starts) or afternoon (starts once
+    // work ends); both, or across work hours, is broken time (HR Portal's Step 3).
+    if (otType === "regular") {
+      const morning = fromTime < toTime && toTime <= schedule.start;
+      const afternoon = fromTime >= schedule.end;
+      if (!morning && !afternoon)
+        throw new Refusal(
+          400,
+          "invalid",
+          `On a regular day, overtime ends by ${schedule.start} (morning) or starts from ${schedule.end} (afternoon). For both, pick broken time.`,
+          "to",
+        );
+    }
     const worked = overtimeOf({
       from: fromTime,
       to: toTime,

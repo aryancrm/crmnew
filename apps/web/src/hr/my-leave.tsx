@@ -22,7 +22,7 @@ import type {
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, X } from "lucide-react";
-import { type FormEvent, Fragment, type ReactNode, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { useMe } from "../auth";
@@ -1131,6 +1131,29 @@ function FormDialog({
       ),
     enabled: kind === "ot" && /^\d{4}-\d{2}-\d{2}$/.test(day),
   });
+  // A regular day's overtime is either before work (morning: it ends when the schedule starts)
+  // or after it (afternoon: it starts when the schedule ends), as the HR Portal's Step 3.
+  const [half, setHalf] = useState<"am" | "pm">(
+    line?.from && line.to && line.from < line.to && line.to <= "12:00" ? "am" : "pm",
+  );
+  const halved = kind === "ot" && otType === "" && otDay.data?.dayKind === "regular";
+  const shift = (clock: string, minutes: number) => {
+    const [h, m] = clock.split(":").map(Number) as [number, number];
+    const at = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+  };
+  useEffect(() => {
+    if (!halved || !otDay.data) return;
+    const { workStart, workEnd } = otDay.data;
+    if (half === "pm") {
+      setFrom(workEnd);
+      setTo((now) => (now > workEnd ? now : shift(workEnd, 60)));
+    } else {
+      setTo(workStart);
+      setFrom((now) => (now < workStart ? now : shift(workStart, -60)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [halved, half, otDay.data?.workStart, otDay.data?.workEnd]);
   const timed = kind === "ob" || kind === "ot";
   // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
   const [checked, setChecked] = useState(false);
@@ -1175,7 +1198,9 @@ function FormDialog({
     ];
     if (kind === "ob") list.push(["Destination", place], ["Departure – return", `${clockOf(from)} – ${clockOf(to)}`]);
     if (kind === "ot") {
-      list.push(["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")], ["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
+      list.push(["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
+      if (halved) list.push(["Morning or afternoon", half === "am" ? "Morning (before work)" : "Afternoon (after work)"]);
+      list.push(["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
       if (forPerson)
         list.push(["Employee (Head Requisition)", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? ""]);
     }
@@ -1278,6 +1303,14 @@ function FormDialog({
             )}
           </div>
         )}
+        {halved && otDay.data && (
+          <Label text="Morning or afternoon *">
+            <select value={half} onChange={(event) => setHalf(event.target.value as "am" | "pm")} className={FIELD}>
+              <option value="am">Morning: before work, ends at {clockOf(otDay.data.workStart)}</option>
+              <option value="pm">Afternoon: after work, starts at {clockOf(otDay.data.workEnd)}</option>
+            </select>
+          </Label>
+        )}
         {timed && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text={kind === "ot" ? "Time in *" : "From *"} error={action.at("from")}>
@@ -1285,6 +1318,7 @@ function FormDialog({
                 type="time"
                 step={kind === "ot" ? 1800 : undefined}
                 value={from}
+                disabled={halved && half === "pm"}
                 onChange={(event) => setFrom(event.target.value)}
                 className={FIELD}
               />
@@ -1294,6 +1328,7 @@ function FormDialog({
                 type="time"
                 step={kind === "ot" ? 1800 : undefined}
                 value={to}
+                disabled={halved && half === "am"}
                 onChange={(event) => setTo(event.target.value)}
                 className={FIELD}
               />
