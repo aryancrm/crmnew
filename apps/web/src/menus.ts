@@ -1038,6 +1038,17 @@ export function salesHub(me: Me, space: Space): Space {
     }
     groups.push({ ...group, ...(group.title === "Team" ? { title: "My team" } : {}), items: group.items.flatMap(rest) });
   });
+  // The seller's customers in Sales Hub too (15 Dec, the developer: "where are my customers here?"):
+  // the same page as the CRM's, first under Look up, so a seller doesn't switch apps to find them.
+  // Its own name on this seller's menu (Patients, Doctors & patients…), as the CRM calls it.
+  const theirs = allItems(space.groups.flatMap((group) => group.items)).find((item) => item.to === "/customers" && !item.children);
+  const customersLink: MenuItem = { to: "/customers", label: theirs?.label ?? "Customers", icon: theirs?.icon ?? Users };
+  const lookUpAt = groups.findIndex((group) => group.title === "Look up");
+  if (!groups.some((group) => allItems(group.items).some((item) => pathOf(item.to) === "/customers"))) {
+    const found = groups[lookUpAt];
+    if (found) groups[lookUpAt] = { ...found, items: [customersLink, ...found.items] };
+    else groups.push({ title: "Look up", items: [customersLink] });
+  }
   const { cta2: _visit, ...plain } = space;
   return {
     ...plain,
@@ -2698,7 +2709,8 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
       const to = app?.groups[0]?.items[0]?.to;
       return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: one.about }] : [];
     }),
-  ];
+    // Less the apps the company doesn't have (PLAN 51, our control panel's switches).
+  ].filter((one) => !me.appsOff?.includes(one.key));
 }
 
 export function portalSpace(me: Me): Space {

@@ -401,6 +401,32 @@ describe("the control panel", () => {
     expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["feature_on", "feature_off"]));
   });
 
+  it("switches an app off and on per company: nobody signs in to it, its tile goes, it can't be given (PLAN 51)", async () => {
+    const home = list.home().ref.orgId;
+    expect(list.home().ref.appsOff ?? []).toEqual([]);
+    const hrLogin = () => send("/api/auth/login", { body: { email: "helen@2mg.test", password: PASSWORD, workspace: "hr" } });
+    expect((await hrLogin()).status).toBe(200);
+
+    const off = await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "hr", on: false } });
+    expect(off.status, await off.clone().text()).toBe(200);
+    expect(list.home().ref.appsOff).toEqual(["hr"]);
+    // HR's own people can't sign in to HR; nothing of theirs is gone.
+    expect(await codeOf(await hrLogin())).toBe("wrong_department");
+    // Another app of the company still opens; it is told which apps it hasn't.
+    const helen = jar("", await login("helen@2mg.test", PASSWORD));
+    expect(((await (await send("/api/me", { cookie: helen })).json()) as { me: { appsOff: string[] } }).me.appsOff).toEqual(["hr"]);
+    // The always-on apps can't be switched off.
+    expect(await codeOf(await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "admin", on: false } }))).toBe("invalid");
+
+    expect((await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "hr", on: true } })).status).toBe(200);
+    expect(list.home().ref.appsOff).toEqual([]);
+    expect((await hrLogin()).status).toBe(200);
+    const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as { companies: { code: string; appsOff: string[] }[] };
+    expect(listed.companies.find((one) => one.code === "2MG")?.appsOff).toEqual([]);
+    const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
+    expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["app_off", "app_on"]));
+  });
+
   it("changes a company's login ID: the first company's becomes info@, and signs in with it", async () => {
     const home = list.home().ref.orgId;
     const taken = await send(`/api/control/companies/${home}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "helen@2mg.test" } });

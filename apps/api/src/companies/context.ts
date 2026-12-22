@@ -7,6 +7,7 @@
 // everything is as it was: the login domain comes from LOGIN_DOMAIN (2mginc.com).
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { WorkspaceKey } from "../auth/workspaces";
 
 export type CompanyRef = {
   /** The company's account number with us: six digits. */
@@ -20,6 +21,8 @@ export type CompanyRef = {
   home: boolean;
   /** The extras it has, switched in our control panel (FEATURES); a ref without them has none. */
   features?: readonly FeatureKey[];
+  /** The apps it doesn't have, switched off in our control panel (PLAN 51); none by default. */
+  appsOff?: readonly WorkspaceKey[];
 };
 
 /** Extras a company has or not, switched in our control panel (11 Dec 2026, the developer: "PAP is an
@@ -59,6 +62,19 @@ export const hasFeature = (key: FeatureKey): boolean => {
 };
 /** The extras this company has (all of them with one company). */
 export const companyFeatures = (): FeatureKey[] => FEATURE_KEYS.filter((key) => hasFeature(key));
+
+/** Whether this company has an app (PLAN 51): all of them unless switched off in our control panel;
+ *  with one company (COMPANIES not on), every app. */
+export const companyHasApp = (key: string): boolean => !(companyNow()?.appsOff ?? []).includes(key as WorkspaceKey);
+/** The apps this company doesn't have (none with one company). */
+export const companyAppsOff = (): WorkspaceKey[] => [...(companyNow()?.appsOff ?? [])];
+
+/** A person's apps on top of their own, less the ones this company doesn't have (PLAN 51). */
+export const keepCompanyApps = <T extends { apps: WorkspaceKey[]; roleApps: WorkspaceKey[] }>(given: T): T => ({
+  ...given,
+  apps: given.apps.filter(companyHasApp),
+  roleApps: given.roleApps.filter(companyHasApp),
+});
 
 /** Runs work (a request, a timed job) as one company's. */
 export const asCompany = <T>(company: CompanyRef, work: () => T): T => current.run(company, work);

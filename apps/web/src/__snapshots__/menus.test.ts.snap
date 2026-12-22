@@ -254,6 +254,11 @@ exports[`each MedRep's menu > Any other MedRep sees the same menu 1`] = `
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -537,6 +542,11 @@ exports[`each MedRep's menu > B2B CRR sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -829,6 +839,11 @@ exports[`each MedRep's menu > B2B NBD sees the same menu 1`] = `
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1115,6 +1130,11 @@ exports[`each MedRep's menu > CLIDP sees the same menu 1`] = `
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -1334,6 +1354,11 @@ exports[`each MedRep's menu > Government Bidding sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -1686,6 +1711,11 @@ exports[`each MedRep's menu > Hospital CHC sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -2080,6 +2110,11 @@ exports[`each MedRep's menu > Hospital bidding coachee sees the same menu 1`] = 
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -2365,6 +2400,11 @@ exports[`each MedRep's menu > MD Telesales Anesthesia sees the same menu 1`] = `
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -2613,6 +2653,11 @@ exports[`each MedRep's menu > MD Telesales Oncology sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -2923,6 +2968,11 @@ exports[`each MedRep's menu > MedRep with no channel sees the same menu 1`] = `
     {
       "items": [
         {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
+        {
           "icon": "Pill",
           "label": "Medicines & stock",
           "short": "Stock",
@@ -3184,6 +3234,11 @@ exports[`each MedRep's menu > Online B2C sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Patients",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -3503,6 +3558,11 @@ exports[`each MedRep's menu > PAP MedRep sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",
@@ -3856,6 +3916,11 @@ exports[`each MedRep's menu > Rx CHC sees the same menu 1`] = `
     },
     {
       "items": [
+        {
+          "icon": "Users",
+          "label": "Customers",
+          "to": "/customers",
+        },
         {
           "icon": "Pill",
           "label": "Medicines & stock",

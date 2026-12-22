@@ -158,7 +158,7 @@ export function OrderTop({ f }: { f: OrderForm }) {
                   // "Patient's ID" reads "patient's ID"; "BIR 2303" stays as it is.
                   .map((label) => (/^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1)))
                   .join(" and ")}{" "}
-                under Documents
+                under Attachments
               </button>
             )}
           </div>

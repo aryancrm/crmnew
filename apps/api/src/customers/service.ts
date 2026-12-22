@@ -153,6 +153,30 @@ export const team = (me: Me): SQL => sql`
     select p.id from person p join team t on p.reports_to = t.id
   )`;
 
+/** Whose dealings with a customer a seller sees (15 Dec, the developer): a customer may be served by
+ *  two or more teams, and each team sees only its own history. A MedRep sees their whole team's (their
+ *  team lead and the MedReps under them); a team lead their team; a head every team under them.
+ *  Everyone else (Management, Finance, the Admin, the CEO, the desks) sees all of it. Null: no limit. */
+export function historyCircle(me: Me): SQL | null {
+  if (!["medrep", "team_lead", "manager"].includes(me.role)) return null;
+  const top =
+    me.role === "medrep"
+      ? sql`coalesce((select r.id from person m join person r on r.id = m.reports_to where m.id = ${me.id} and r.role = 'team_lead'), ${me.id})`
+      : sql`${me.id}`;
+  // Typed: a bare number sent alone reads as text, and "bigint = text" fails for a lead or a head.
+  return sql`(with recursive hist as (select (${top})::bigint as id union all select p.id from person p join hist h on p.reports_to = h.id) select id from hist)`;
+}
+/** A person column (who did it) inside the circle; `true` when there's no limit. */
+export const byCircle = (me: Me, column: SQL): SQL => {
+  const circle = historyCircle(me);
+  return circle ? sql`${column} in ${circle}` : sql`true`;
+};
+/** An order (its alias) the team's: placed by or for someone in the circle. */
+export const orderInCircle = (me: Me, order: SQL): SQL => {
+  const circle = historyCircle(me);
+  return circle ? sql`(${order}.medrep_id in ${circle} or ${order}.raised_by in ${circle})` : sql`true`;
+};
+
 /** The areas of the seats a person sits in or covers today. */
 const seatAreasOf = (
   me: Me,

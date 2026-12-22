@@ -2,24 +2,25 @@
 import { PhoneInput } from "../../phone-input";
 import { dayLabel } from "../../ui";
 import { CustomerCombo, DoctorHqPick } from "./customer-pick";
-import { AGENCY_OF_SOURCE, DOCTOR_WAYS, FIELD, HELP, Label, SELECT, SubHead, codeOf, manilaToday } from "./kit";
+import { AGENCY_OF_SOURCE, DOCTOR_WAYS, FIELD, HELP, Label, SELECT, codeOf, manilaToday } from "./kit";
 import { PapHandoffFields } from "./pap";
 import type { OrderForm } from "./state";
 import { TermPreview } from "./terms";
 import { REFERRAL_SOURCE } from "@2mg/api/divisions";
-import { CalendarClock, Stethoscope, Truck } from "lucide-react";
 import { AddressInput } from "../../places/address-input";
 
 /** Create order, delivery, the receiver and payment. */
-export function DeliverySection({ f }: { f: OrderForm }) {
+/** Create order, one of three parts by `show` (15 Dec, the developer's five parts): the delivery
+ *  address, the order's own details (source, date needed, doctor, remarks), or the terms. */
+export function DeliverySection({ f, show }: { f: OrderForm; show: "address" | "order" | "terms" }) {
   const { action, address, asked, canAddDoctor, cashAdded, customer, division, doctor, doctorAreaId, doctorHqs, doctors, expectedOn, filledFrom, findDoctor, fulfilment, glAgency, glAmount, glDate, glNumber, glSources, handsToPap, kindLabel, letterPatient, lines, management, me, note, onFile, otherKinds, otherSources, pap, papers, paymentTerm, paysFirst, pickSource, picked, pickedDivision, proofPaper, receiver, receiverPhone, renderPaper, rule, setAddingDoctor, setAddress, setCashAdded, setDoctor, setDoctorAreaId, setExpectedOn, setFindDoctor, setFulfilment, setGlAgency, setGlAmount, setGlDate, setGlNumber, setNote, setPaymentTerm, setReceiver, setReceiverPhone, setTermMode, shown, shownHq, source, termChoices, termMode, terms, total, townOnlyAddress, usual, usualTerms } = f;
   return (
     <>
-        <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2">
           {/* Handed to PAP and picked up: no delivery part; payment, the doctor and the remarks stay. */}
-          {(!handsToPap || fulfilment === "deliver") && (
+          {show === "address" && (!handsToPap || fulfilment === "deliver") && (
           <>
-          <SubHead icon={Truck}>Delivery</SubHead>
+
           <div className="flex flex-col gap-1 sm:col-span-2">
             <Label text="Delivery address" needed={asked("deliveryAddress")} />
             {/* Filled from the customer; "Change" asks it with our place library. */}
@@ -46,7 +47,7 @@ export function DeliverySection({ f }: { f: OrderForm }) {
           )}
           </>
           )}
-          <SubHead icon={CalendarClock}>Payment and timing</SubHead>
+          {show === "terms" && (<>
           <div className="flex flex-col gap-1" hidden={!shown("paymentTerm")}>
             <Label text="Payment terms" needed={asked("paymentTerm")} />
             {/* Any terms the customer agreed (Aryan, 18 Nov: "30, 45, 60 days, three months, a
@@ -142,6 +143,8 @@ export function DeliverySection({ f }: { f: OrderForm }) {
               </span>
             )}
           </div>
+          </>)}
+          {show === "order" && (<>
           <label className="flex flex-col gap-1">
             <Label text="Source" needed={asked("source")} />
             <select
@@ -203,7 +206,7 @@ export function DeliverySection({ f }: { f: OrderForm }) {
             <div className="text-[13px] font-semibold text-slate-900">Guarantee letter</div>
             <span className={HELP}>
               {/* Its HQ as the order shows it (PLAN 293: the seller's own, TAFT), not "Telesales". */}
-              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Documents.
+              Sub-division {rule?.sub ?? "Telesales"} · Headquarter {shownHq || "Telesales"}; attach the guarantee letter under Attachments.
             </span>
             {/* The agency writes on the letter what it pays for our quotation (Aryan, 19 Nov): typed
                 here when the letter is already in, else on the order when it comes. */}
@@ -259,7 +262,7 @@ export function DeliverySection({ f }: { f: OrderForm }) {
             )}
           </label>
           )}
-          <SubHead icon={Stethoscope}>Doctor and remarks</SubHead>
+
           <div className="sm:col-span-2 flex flex-col gap-1">
             {doctor && <Label text={source === REFERRAL_SOURCE ? "Doctor who sent them" : "Doctor (if any)"} needed={source === REFERRAL_SOURCE} />}
             {doctor ? (
@@ -321,6 +324,7 @@ export function DeliverySection({ f }: { f: OrderForm }) {
             />
           </label>
           )}
+          </>)}
         </div>
     </>
   );

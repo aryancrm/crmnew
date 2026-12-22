@@ -22,7 +22,7 @@ import { GL_SOURCES } from "../rx/doctors";
 import type { CustomerPage, DeductionKind, InvoiceState, Me, OrderStatus, PaymentMethod, PaymentTerms } from "../types";
 import { doctorMaster } from "./doctor";
 import { refillOf } from "./reorders";
-import { customerDetail, letterWay, seesCustomerMoney, wayWords } from "./service";
+import { byCircle, customerDetail, historyCircle, letterWay, orderInCircle, seesCustomerMoney, wayWords } from "./service";
 
 const LIMIT = 100;
 
@@ -46,6 +46,11 @@ const stateOn = (state: InvoiceState, noDueDay: boolean, paid: number, total: nu
   noDueDay ? { word: paid > 0 && total > paid ? partPaidWords(total - paid) : "Not paid yet", tone: "info", overdueDays: 0 } : state;
 
 export async function customerPage(db: Database, me: Me, id: number): Promise<CustomerPage> {
+  // Only the seller's team's dealings with them (15 Dec): another team's orders, bills and payments
+  // stay with that team. What they owe in all still shows, as a warning (Finance decides).
+  const team = (order: ReturnType<typeof sql>) => orderInCircle(me, order);
+  const teamInvoice = (invoice: ReturnType<typeof sql>) =>
+    historyCircle(me) ? sql`exists (select 1 from sales_order ho where ho.id = ${invoice}.order_id and ${orderInCircle(me, sql`ho`)})` : sql`true`;
   // The access check: refuses a customer this person may not see.
   const detail = await customerDetail(db, me, id, true);
   const today = todayManila();
@@ -97,7 +102,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         join person m on m.id = o.medrep_id
         join person r on r.id = o.raised_by
         left join invoice v on v.order_id = o.id and v.status <> 'cancelled'
-        where o.customer_id = ${id} and o.status <> 'draft'
+        where o.customer_id = ${id} and o.status <> 'draft' and ${team(sql`o`)}
         order by o.created_at desc, o.id desc limit ${LIMIT}`,
       ),
       // Bought is what was billed: an order's invoice once it has one (returns credited come off
@@ -112,11 +117,11 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
           -- ₱215.59" where ₱15.59 was let go).
           (select coalesce(sum(lp.amount), 0) from payment lp join invoice lv on lv.id = lp.invoice_id
             join sales_order lo on lo.id = lv.order_id
-            where lo.customer_id = ${id} and lo.status not in ('draft', 'cancelled') and lv.status <> 'cancelled'
+            where lo.customer_id = ${id} and lo.status not in ('draft', 'cancelled') and lv.status <> 'cancelled' and ${team(sql`lo`)}
               and lp.active and lp.method = 'deduction' and lp.deduction_kind = 'gl_waived')::float8 as "letGo",
           ${iso("min(o.created_at)")} as "firstAt", ${iso("max(o.created_at)")} as "lastAt"
         from sales_order o left join invoice v on v.order_id = o.id and v.status <> 'cancelled'
-        where o.customer_id = ${id} and o.status not in ('draft', 'cancelled')`,
+        where o.customer_id = ${id} and o.status not in ('draft', 'cancelled') and ${team(sql`o`)}`,
       ),
       rows<CustomerPage["medicines"][number]>(
         db,
@@ -128,7 +133,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         from order_item i
         join sales_order o on o.id = i.order_id
         join medicine md on md.id = i.medicine_id
-        where o.customer_id = ${id} and o.status not in ('draft', 'cancelled')
+        where o.customer_id = ${id} and o.status not in ('draft', 'cancelled') and ${team(sql`o`)}
         group by i.medicine_id, md.name, md.strength, md.unit
         order by max(o.created_at) desc limit ${LIMIT}`,
       ),
@@ -157,7 +162,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
           ${letterOrderSql} as letter, ${letterAgencyOfOrderSql} as agency, ${noDueDaySql} as "noDueDay",
           ${letGoOf(sql`v.id`)}::bigint::float8 as "letGo"
         from invoice v join sales_order o on o.id = v.order_id
-        where v.customer_id = ${id}
+        where v.customer_id = ${id} and ${team(sql`o`)}
         order by v.issued_on desc, v.id desc limit ${LIMIT}`,
       ),
       rows<{
@@ -175,7 +180,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         sql`select p.id::int as id, p.amount::bigint::float8 as amount, p.method, p.reference, ${day("p.paid_on")} as "paidOn",
           v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, p.deduction_kind as "deductionKind"
         from payment p join invoice v on v.id = p.invoice_id join person b on b.id = p.by_person
-        where p.customer_id = ${id} and p.active
+        where p.customer_id = ${id} and p.active and ${teamInvoice(sql`v`)}
         order by p.paid_on desc, p.id desc limit ${LIMIT}`,
       ),
       // What went back to them (29 Nov, R6: money given back showed only in Activity): given back as
@@ -195,7 +200,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         sql`select r.id::int as id, r.amount::bigint::float8 as amount, r.method, r.reference, ${day("r.refunded_on")} as "refundedOn",
           v.id::int as "invoiceId", v.code as "invoiceCode", b.name as by, ${keptUsedOnSql} as "usedOn"
         from refund r join invoice v on v.id = r.invoice_id join person b on b.id = r.by_person
-        where v.customer_id = ${id}
+        where v.customer_id = ${id} and ${teamInvoice(sql`v`)}
         order by r.refunded_on desc, r.id desc limit ${LIMIT}`,
       ),
       readsCases
@@ -220,7 +225,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
         from order_event e
         join sales_order o on o.id = e.order_id
         left join person p on p.id = e.by_person
-        where o.customer_id = ${id}
+        where o.customer_id = ${id} and ${team(sql`o`)}
         order by e.at desc, e.id desc limit 40`,
       ),
       // Who looks after them first: whoever holds the seat of their area today, their HQ's person,
@@ -290,12 +295,31 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
   // letter's order is owed like any other, in the one figure, as Collections lists him (Aryan, 29
   // Nov: "it is just one way"), but never overdue on a fixed day while the agency hasn't paid (it
   // pays when it pays). Each invoice still shows below with its own balance and its way.
-  const [dues] = await rows<{ owed: number; overdue: number }>(
+  const [dues] = await rows<{ owed: number; overdue: number; teamOverdue: number }>(
     db,
     sql`select coalesce(sum(dd.balance) filter (where not dd.cod_waiting), 0)::float8 as owed,
-        coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue
+        coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting), 0)::float8 as overdue,
+        coalesce(sum(dd.balance) filter (where not dd.on_delivery and dd.late > 0 and not dd.gl_waiting
+          and exists (select 1 from sales_order tx where tx.id = dd.order_id and ${team(sql`tx`)})), 0)::float8 as "teamOverdue"
       from ${duesSql(today)} dd where dd.customer_id = ${detail.customer.id}`,
   );
+  // Who has dealt with them, for those who see every team (the Admin, Management…): each seller,
+  // their team lead, how many orders, and when last (15 Dec, the developer).
+  const dealtWith = historyCircle(me)
+    ? null
+    : await rows<{ name: string; lead: string | null; orders: number; lastAt: string }>(
+        db,
+        sql`select p.name, l.name as lead, count(*) filter (where x.what = 'order')::int as orders,
+            ${iso("max(x.at)")} as "lastAt"
+          from (
+            select o.medrep_id as pid, 'order' as what, coalesce(o.submitted_at, o.created_at) as at from sales_order o
+              where o.customer_id = ${id} and o.status not in ('draft', 'cancelled')
+            union all select q.raised_by, 'quotation', q.created_at from quotation q where q.customer_id = ${id}
+            union all select v.person_id, 'visit', coalesce(v.done_at, v.day::timestamptz) from visit v where v.customer_id = ${id} and v.status = 'done'
+            union all select ac.by_person, 'call', ac.at from account_call ac where ac.customer_id = ${id}
+          ) x join person p on p.id = x.pid left join person l on l.id = p.reports_to
+          group by p.id, p.name, l.name order by max(x.at) desc limit 30`,
+      );
   const owed = dues?.owed ?? 0;
   const overdue = dues?.overdue ?? 0;
   // Both sellers (docs/PLAN.md 29): who visits (the field seller of their area, or of the B2B
@@ -342,6 +366,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
   const page: CustomerPage = {
     ...detail,
     line: line.map((person) => ({ name: person.name, title: person.title, role: person.role })),
+    dealtWith,
     // A patient is never visited (29 Nov, the walk: "Visits: Marwin Dy" on a patient's page).
     sellers: { field: patient ? null : (sellers?.field ?? null), office: sellers?.office ?? null },
     totals: {
@@ -349,6 +374,7 @@ export async function customerPage(db: Database, me: Me, id: number): Promise<Cu
       bought: counted[0]?.bought ?? 0,
       owed,
       overdue,
+      teamOverdue: historyCircle(me) ? (dues?.teamOverdue ?? 0) : null,
       zohoOwed: zoho?.owed ?? 0,
       zohoOverdue: zoho?.overdue ?? 0,
       zohoDays: zoho?.days ?? 0,

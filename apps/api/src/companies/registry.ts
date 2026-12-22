@@ -21,6 +21,7 @@ import { ensureCompanyTree, makeFirstAdmin } from "../first-admin";
 import { Refusal } from "../http";
 import { freshPassword } from "../org/service";
 import { asCompany, blankDetails, type CompanyRef, FEATURE_KEYS, type FeatureKey } from "./context";
+import { SWITCHABLE_APPS, type WorkspaceKey } from "../auth/workspaces";
 import { copyStock, type StockCopied } from "./copy-stock";
 
 export type CompanyRow = {
@@ -36,6 +37,8 @@ export type CompanyRow = {
   pausedReason: string | null;
   /** The extras it has (context.ts FEATURES), switched in the panel. */
   features: string[];
+  /** The apps it doesn't have (PLAN 51), switched off in the panel. */
+  appsOff: string[];
   createdAt: Date;
 };
 
@@ -138,7 +141,7 @@ export function memoryPlaces(main?: Database): Places {
 }
 
 const COMPANY_COLUMNS = sql`id::int as id, org_id as "orgId", name, code, login_domain as "loginDomain",
-  database, paused_at as "pausedAt", paused_reason as "pausedReason", features, created_at as "createdAt"`;
+  database, paused_at as "pausedAt", paused_reason as "pausedReason", features, apps_off as "appsOff", created_at as "createdAt"`;
 
 const refOf = (row: CompanyRow): CompanyRef => ({
   orgId: row.orgId,
@@ -148,6 +151,7 @@ const refOf = (row: CompanyRow): CompanyRef => ({
   loginDomain: row.loginDomain ?? row.orgId,
   home: row.database === null,
   features: FEATURE_KEYS.filter((key) => (row.features ?? []).includes(key)),
+  appsOff: SWITCHABLE_APPS.filter((key) => (row.appsOff ?? []).includes(key)),
 });
 
 export type NewCompany = {
@@ -438,6 +442,21 @@ export async function openCompanies(options: {
         const next = on ? [...(row.features ?? []), key] : (row.features ?? []).filter((one) => one !== key);
         await control.execute(sql`update company set features = ${`{${next.join(",")}}`}::text[] where id = ${row.id}`);
         await event(by, row.id, on ? "feature_on" : "feature_off", { feature: key });
+      }
+      return refresh(orgId);
+    },
+
+    /** Switches an app on or off for a company (PLAN 51). Off: nobody of it signs in to the app, its
+     *  tile goes, the Admin can't give it. Nothing of its data is touched; on again, all is as it was. */
+    async setApp(orgId: string, key: WorkspaceKey, on: boolean, by: number | null) {
+      const row = await rowOf(orgId);
+      if (!row) throw new Refusal(404, "not_found", "No such company.");
+      if (!SWITCHABLE_APPS.includes(key)) throw new Refusal(400, "invalid", "That app is always on.", "key");
+      const off = row.appsOff ?? [];
+      if (off.includes(key) === on) {
+        const next = on ? off.filter((one) => one !== key) : [...off, key];
+        await control.execute(sql`update company set apps_off = ${`{${next.join(",")}}`}::text[] where id = ${row.id}`);
+        await event(by, row.id, on ? "app_on" : "app_off", { app: key });
       }
       return refresh(orgId);
     },
