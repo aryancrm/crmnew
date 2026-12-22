@@ -38,6 +38,7 @@ import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
 import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
+import { DateInput, TimeInput } from "../pickers";
 import { MySignatureCard } from "./signature";
 import { EmptyState } from "../no-results";
 
@@ -1267,12 +1268,7 @@ function FormDialog({
             </select>
           </Label>)}
           <Label text={kind === "ot" ? "Date of overtime *" : "Day *"} error={action.at("day")}>
-            <input
-              type="date"
-              value={day}
-              onChange={(event) => setDay(event.target.value)}
-              className={FIELD}
-            />
+            <DateInput value={day} onChange={setDay} />
           </Label>
         </div>
         {kind === "ot" && (
@@ -1354,23 +1350,21 @@ function FormDialog({
         {timed && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text={kind === "ot" ? "Time in *" : "From *"} error={action.at("from")}>
-              <input
-                type="time"
-                step={kind === "ot" ? 1800 : undefined}
+              <TimeInput
                 value={from}
+                step={kind === "ot" ? 30 : 15}
+                startAt={otDay.data?.workStart}
                 disabled={halved && half === "pm"}
-                onChange={(event) => setFrom(event.target.value)}
-                className={FIELD}
+                onChange={setFrom}
               />
             </Label>
             <Label text={kind === "ot" ? "Time out *" : "To *"} error={action.at("to")}>
-              <input
-                type="time"
-                step={kind === "ot" ? 1800 : undefined}
+              <TimeInput
                 value={to}
+                step={kind === "ot" ? 30 : 15}
+                startAt={from || otDay.data?.workEnd}
                 disabled={halved && half === "am"}
-                onChange={(event) => setTo(event.target.value)}
-                className={FIELD}
+                onChange={setTo}
               />
             </Label>
           </div>
@@ -1397,12 +1391,7 @@ function FormDialog({
           <>
             <div className="grid gap-3 sm:grid-cols-3">
               <Label text="Time *" error={action.at("time")}>
-                <input
-                  type="time"
-                  value={incident.time}
-                  onChange={(event) => setIncident({ ...incident, time: event.target.value })}
-                  className={FIELD}
-                />
+                <TimeInput value={incident.time} onChange={(time) => setIncident({ ...incident, time })} />
               </Label>
               <Label text="Where *" error={action.at("location")}>
                 <input
@@ -1481,20 +1470,19 @@ function FormDialog({
             <div className="text-xs font-semibold text-slate-600">Activities *</div>
             {activities.map((one, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited in place.
-              <div key={index} className="grid gap-2 sm:grid-cols-[6rem_6rem_1fr_8rem_auto]">
-                <input
-                  type="time"
-                  aria-label="Time in"
+              <div key={index} className="grid gap-2 sm:grid-cols-[8rem_8rem_1fr_8rem_auto]">
+                <TimeInput
+                  ariaLabel="Time in"
+                  placeholder="Time in"
                   value={one.timeIn}
-                  onChange={(event) => setActivity(index, { timeIn: event.target.value })}
-                  className={FIELD}
+                  onChange={(timeIn) => setActivity(index, { timeIn })}
                 />
-                <input
-                  type="time"
-                  aria-label="Time out"
+                <TimeInput
+                  ariaLabel="Time out"
+                  placeholder="Time out"
                   value={one.timeOut}
-                  onChange={(event) => setActivity(index, { timeOut: event.target.value })}
-                  className={FIELD}
+                  startAt={one.timeIn || undefined}
+                  onChange={(timeOut) => setActivity(index, { timeOut })}
                 />
                 <input
                   aria-label="What was done"
