@@ -132,11 +132,11 @@ jobs:
           ls -lS apps/web/dist/assets | head -8 | awk '{print "- " $9 ": " int($5/1024) " KB"}' >> "$GITHUB_STEP_SUMMARY"
 
   api:
-    name: API (types, tests)
+    name: API (types)
     runs-on: ubuntu-latest
     needs: detect
     if: needs.detect.outputs.api == 'true'
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -146,16 +146,39 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @2mg/api typecheck
-      - name: Tests (every one, or the ones the change reaches)
+
+  # The API's tests in four parts at once (22 Dec 2026: one run took 24 minutes): each part a quarter
+  # of the test files, so the whole is done in about a quarter of the time. One part failing fails
+  # "CI passed".
+  api-tests:
+    name: API tests (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    needs: detect
+    if: needs.detect.outputs.api == 'true'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tests (every one, or the ones the change reaches), this part
         working-directory: apps/api
         run: |
           related="${{ needs.detect.outputs.apiRelated }}"
+          part="--shard=${{ matrix.part }}/4 --passWithNoTests"
           if [ "${{ needs.detect.outputs.apiAll }}" = "true" ] || [ -z "$related" ]; then
-            echo "Every API test."
-            pnpm exec vitest run
+            echo "Every API test, part ${{ matrix.part }} of 4."
+            pnpm exec vitest run $part
           else
-            echo "Tests related to: $related"
-            pnpm exec vitest related --run $related
+            echo "Tests related to: $related (part ${{ matrix.part }} of 4)"
+            pnpm exec vitest related --run $related $part
           fi
 
   database:
@@ -301,7 +324,7 @@ jobs:
   passed:
     name: CI passed
     runs-on: ubuntu-latest
-    needs: [detect, secrets, web, api, database, deps, docker, security, scripts]
+    needs: [detect, secrets, web, api, api-tests, database, deps, docker, security, scripts]
     if: always()
     steps:
       - name: Every group that ran passed (said in plain English)
@@ -311,7 +334,8 @@ jobs:
               detect: "Reading what changed, and migration numbers",
               secrets: "No passwords or keys in the code",
               web: "The screens type-check and build",
-              api: "The API type-checks and its tests pass (sign-in, rate limits, who sees what, the 130-person check)",
+              api: "The API type-checks",
+              "api-tests": "The API tests pass, all four parts (sign-in, rate limits, who sees what, the 130-person check)",
               database: "Every migration runs twice on a real database; data checks green",
               deps: "Libraries match the lockfile; known holes listed",
               docker: "The system builds, starts and answers (smoke test); image scan",
