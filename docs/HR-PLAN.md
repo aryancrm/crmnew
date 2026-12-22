@@ -449,6 +449,8 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       the window lists its days (each whole or half, and without pay), pay, reason, documents, filed,
       routed to, the decision and a revoke; Cancel request and Revoke leave sit there and ask first
       (the revoke's reason typed in the window, no more browser prompt); Print for approved leave.
+      Leave Requests has the same Details for every supervisor and HR (the HR Portal's Approve ·
+      Reject · Details): the person on top with their attendance month, Approve, or Reject with a reason.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.

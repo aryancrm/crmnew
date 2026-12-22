@@ -13,10 +13,10 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction, useOpenOnPress } from "../ui";
+import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixLineRow } from "./corrections";
-import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
+import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeaveDetails, LeavePapers, PrintLink, spanWords } from "./my-leave";
 import { EmptyState } from "../no-results";
 
 type View = "waiting" | "asked" | "approved" | "refused" | "cancelled" | "returned" | "revoked";
@@ -225,9 +225,10 @@ function Line({ line }: { line: LeaveLine }) {
   const action = useAction();
   const [refusing, setRefusing] = useState(false);
   const [note, setNote] = useState("");
-  // The person after their HQ, "TAFT · Marwin Dy"; the whole line opens their month (28 Nov).
+  const [details, setDetails] = useState(false);
+  // The person after their HQ, "TAFT · Marwin Dy"; the name opens their month (28 Nov), the line
+  // its details, as the HR Portal's Leave Requests (the user, 22 Dec: Vanessa couldn't view it).
   const { named } = useHqNames();
-  const open = useOpenOnPress();
   const month = `/hr/attendance/${line.person.id}?month=${line.from.slice(0, 7)}`;
   const status = LEAVE_STATUS[line.status];
   const done = () => queries.invalidateQueries({ queryKey: ["leave"] });
@@ -238,12 +239,12 @@ function Line({ line }: { line: LeaveLine }) {
     });
   return (
     <li
-      onClick={open(month)}
+      onClick={() => setDetails(true)}
       className="flex cursor-pointer flex-col gap-2 px-4 py-3 hover:bg-slate-50/70 lg:flex-row lg:items-start lg:justify-between"
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <Link to={month} className="font-semibold text-slate-900 hover:text-emerald-700">
+          <Link to={month} onClick={(event) => event.stopPropagation()} className="font-semibold text-slate-900 hover:text-emerald-700">
             {named(line.person.id, line.person.name)}
           </Link>
           <span className="text-slate-700">{LEAVE_WORDS[line.kind]} leave</span>
@@ -270,10 +271,21 @@ function Line({ line }: { line: LeaveLine }) {
             .join(" · ")}
         </div>
         {line.decisionNote && <div className="mt-1 text-xs text-rose-700">{line.decisionNote}</div>}
-        <LeavePapers line={line} />
+        <div onClick={(event) => event.stopPropagation()}>
+          <LeavePapers line={line} />
+        </div>
         <Problem message={action.problem?.message} />
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {details && (
+        <div onClick={(event) => event.stopPropagation()}>
+          <LeaveDetails
+            line={line}
+            who={{ name: named(line.person.id, line.person.name), team: line.person.team, month }}
+            onClose={() => setDetails(false)}
+          />
+        </div>
+      )}
+      <div className="flex shrink-0 flex-wrap items-center gap-2" onClick={(event) => event.stopPropagation()}>
         {line.canDecide &&
           (refusing ? (
             <form
@@ -310,6 +322,9 @@ function Line({ line }: { line: LeaveLine }) {
               </Button>
             </>
           ))}
+        <Button small variant="quiet" onClick={() => setDetails(true)}>
+          Details
+        </Button>
         {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
         {line.canRevoke ? (
           <Button

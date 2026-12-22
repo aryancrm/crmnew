@@ -400,12 +400,22 @@ function MyLine({ line }: { line: LeaveLine }) {
 }
 
 /** The whole leave, as the HR Portal's details window: its days, pay, reason, papers, when it was
- *  filed, whom it went to and the decision; the person's own buttons under it (cancel while it
- *  waits, take back approved leave before it starts, print), each asking first. */
-function LeaveDetails({ line, onClose }: { line: LeaveLine; onClose: () => void }) {
+ *  filed, whom it went to and the decision; the buttons under it (cancel while it waits, take back
+ *  approved leave before it starts, print), each asking first. With `who` it is a supervisor's or
+ *  HR's look at someone's leave (Leave Requests): the person on top, Approve and Reject with a
+ *  reason when it is theirs to decide (the user, 22 Dec: Vanessa couldn't view the leave). */
+export function LeaveDetails({
+  line,
+  onClose,
+  who,
+}: {
+  line: LeaveLine;
+  onClose: () => void;
+  who?: { name: string; team: string | null; month: string };
+}) {
   const queries = useQueryClient();
   const action = useAction();
-  const [asking, setAsking] = useState<"cancel" | "revoke" | null>(null);
+  const [asking, setAsking] = useState<"cancel" | "revoke" | "reject" | null>(null);
   const [reason, setReason] = useState("");
   const status = LEAVE_STATUS[line.status];
   const act = (path: string, body: unknown = {}) =>
@@ -423,8 +433,19 @@ function LeaveDetails({ line, onClose }: { line: LeaveLine; onClose: () => void 
   );
   return (
     <Dialog title={`${ASK_WORDS[line.kind]}`} onClose={onClose} busy={action.busy}>
-      <div className="mb-2">
-        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}>{status.word}</span>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {who && (
+          <span className="min-w-0 text-sm text-slate-800">
+            <strong>{who.name}</strong>
+            {who.team ? <span className="text-slate-500"> · {who.team}</span> : null}{" "}
+            <Link to={who.month} className="text-xs font-semibold text-emerald-700 hover:underline">
+              Attendance month
+            </Link>
+          </span>
+        )}
+        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone} ${who ? "ml-auto" : ""}`}>
+          {status.word}
+        </span>
       </div>
       <dl className="divide-y divide-slate-100">
         {row(
@@ -484,10 +505,21 @@ function LeaveDetails({ line, onClose }: { line: LeaveLine; onClose: () => void 
           off after all, file again.
         </div>
       )}
+      {asking === "reject" && (
+        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-900">
+          <strong>Reject this leave?</strong>
+          <span>{who?.name ?? "The person"} is told, with your reason.</span>
+          <Label text="Reason for rejection">
+            <textarea className={FIELD} rows={2} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+          </Label>
+        </div>
+      )}
       {asking === "revoke" && (
         <div className="mt-3 flex flex-col gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           <strong>Revoke this approved leave?</strong>
-          <span>It is kept as revoked, its days go back to your credits, and whom it went to is told.</span>
+          <span>
+            It is kept as revoked, its days go back to {who ? "the person's" : "your"} credits, and whom it went to is told.
+          </span>
           <Label text="Why (optional)">
             <textarea
               className={FIELD}
@@ -509,21 +541,37 @@ function LeaveDetails({ line, onClose }: { line: LeaveLine; onClose: () => void 
             </Button>
             <Button
               variant="primary"
-              disabled={action.busy}
-              onClick={() => (asking === "cancel" ? act("cancel") : act("revoke", { reason: reason.trim() || null }))}
+              disabled={action.busy || (asking === "reject" && !reason.trim())}
+              onClick={() =>
+                asking === "cancel"
+                  ? act("cancel")
+                  : asking === "reject"
+                    ? act("decide", { approve: false, note: reason.trim() })
+                    : act("revoke", { reason: reason.trim() || null })
+              }
             >
-              {asking === "cancel" ? "Cancel request" : "Revoke leave"}
+              {asking === "cancel" ? "Cancel request" : asking === "reject" ? "Reject" : "Revoke leave"}
             </Button>
           </>
         ) : (
           <>
             {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
+            {line.canDecide && (
+              <>
+                <Button className={OUTLINED} onClick={() => setAsking("reject")}>
+                  Reject
+                </Button>
+                <Button variant="primary" disabled={action.busy} onClick={() => act("decide", { approve: true, note: null })}>
+                  Approve
+                </Button>
+              </>
+            )}
             {line.canRevoke && (
               <Button className={OUTLINED} onClick={() => setAsking("revoke")}>
                 Revoke leave
               </Button>
             )}
-            {!line.canRevoke && line.canCancel && (
+            {!line.canRevoke && line.canCancel && !line.canDecide && (
               <Button className={OUTLINED} onClick={() => setAsking("cancel")}>
                 Cancel request
               </Button>
