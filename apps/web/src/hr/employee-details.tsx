@@ -42,7 +42,7 @@ import { api } from "../api";
 import { ComboPick, PickNote, type PickRow } from "../combo-pick";
 import { FIELD } from "../org/dialogs";
 import { sayNext } from "../toast";
-import { Button, CARD, Problem, peso, useAction } from "../ui";
+import { Button, CARD, Dialog, Problem, peso, useAction } from "../ui";
 import { LeaveCreditsBox } from "./credits";
 import { type WorkTown, WorkTownPicker } from "./work-town";
 
@@ -317,6 +317,75 @@ function bodyOf(form: Form, data: HrPerson, workTown: WorkTown): HrRecordInput {
   };
 }
 
+/** The words for each field, for the "Save these changes?" box (22 Dec, the user: "there should be a
+ *  confirmation to all edits"), and the tab each is on, to open when a save is refused there. */
+const FIELD_WORDS: Record<string, [string, Tab]> = {
+  employeeCode: ["Employee ID", "employment"],
+  firstName: ["First Name", "employment"],
+  middleName: ["Middle Name", "employment"],
+  lastName: ["Last Name", "employment"],
+  reportsTo: ["Reports To", "employment"],
+  classification: ["Classification", "employment"],
+  position: ["Position", "employment"],
+  department: ["Department", "employment"],
+  hireDate: ["Date Hired", "employment"],
+  regularizedOn: ["Regularization Date", "employment"],
+  trainingDate: ["Training Date", "employment"],
+  newDesignation: ["New Designation", "employment"],
+  positionCategory: ["Position Category", "employment"],
+  contractStatus: ["Contract", "employment"],
+  jobDescriptionStatus: ["Job Description", "employment"],
+  companyRulesStatus: ["Company Rules", "employment"],
+  workArrangement: ["Work Arrangement", "employment"],
+  workTown: ["Territory", "employment"],
+  workProvince: ["Territory", "employment"],
+  jobDescription: ["Job Description Notes", "employment"],
+  leftReason: ["Reason for Leaving", "employment"],
+  leftOn: ["Last Day", "employment"],
+  zohoEmail: ["Zoho Email", "personal"],
+  workEmail: ["Work Email", "personal"],
+  personalEmail: ["Personal Email", "personal"],
+  contactNumber: ["Contact Number", "personal"],
+  mobile: ["Mobile", "personal"],
+  birthDate: ["Birthdate", "personal"],
+  gender: ["Gender", "personal"],
+  civilStatus: ["Marital Status", "personal"],
+  citizenship: ["Citizenship", "personal"],
+  spouseName: ["Spouse", "personal"],
+  fatherName: ["Father", "personal"],
+  motherName: ["Mother", "personal"],
+  address: ["Home Address", "personal"],
+  currentAddress: ["Current Address", "personal"],
+  education: ["Education", "personal"],
+  school: ["School", "personal"],
+  course: ["Course", "personal"],
+  emergencyName: ["Emergency Contact", "personal"],
+  emergencyRelation: ["Emergency Contact's Relation", "personal"],
+  emergencyPhone: ["Emergency Contact's Number", "personal"],
+  companyPhone: ["Company Issued No.", "personal"],
+  issuedEquipment: ["Issued Equipment", "personal"],
+  salary: ["Salary", "comp"],
+  allowance: ["Allowance", "comp"],
+  bankName: ["Bank", "comp"],
+  bankAccount: ["Bank Account", "comp"],
+  sss: ["SSS", "comp"],
+  philhealth: ["PhilHealth", "comp"],
+  pagibig: ["Pag-IBIG", "comp"],
+  tin: ["TIN", "comp"],
+  noSss: ["No SSS", "comp"],
+  noPhilhealth: ["No PhilHealth", "comp"],
+  noPagibig: ["No Pag-IBIG", "comp"],
+  noTax: ["No tax", "comp"],
+};
+
+/** The fields changed from what is saved, in words (each once). */
+function changedWords(before: HrRecordInput, after: HrRecordInput): string[] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const keys = Object.keys(after) as (keyof HrRecordInput)[];
+  const words = keys.filter((key) => !same(before[key], after[key])).map((key) => FIELD_WORDS[key]?.[0] ?? key);
+  return [...new Set(words)];
+}
+
 // ------------------------------------------------------------------ The pieces
 
 function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
@@ -579,9 +648,17 @@ export function EmployeeDetails({
     ...(pay ? ([["comp", "Compensation & IDs", "Pay & IDs", <Wallet key="w" size={14} />]] as [Tab, string, string, ReactNode][]) : []),
   ];
 
+  // Asked first (22 Dec, the user): Save shows what changed; Cancel with changes asks before dropping them.
+  const [asking, setAsking] = useState<"save" | "drop" | null>(null);
+  const savedTown: WorkTown = r.workTown && r.workProvince ? { town: r.workTown, province: r.workProvince } : null;
+  const changed = form ? changedWords(bodyOf(formOf(data), data, savedTown), bodyOf(form, data, workTown)) : [];
   function start() {
     setForm(formOf(data));
-    setWorkTown(r.workTown && r.workProvince ? { town: r.workTown, province: r.workProvince } : null);
+    setWorkTown(savedTown);
+  }
+  function cancel() {
+    if (changed.length) setAsking("drop");
+    else setForm(null);
   }
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((now) => (now ? { ...now, [key]: value } : now));
   async function save() {
@@ -590,10 +667,12 @@ export function EmployeeDetails({
     const payMoved = pay && ((body.salary ?? null) !== r.salary || (body.allowance ?? null) !== r.allowance);
     sayNext(`/api/hr/people/${data.personId}`, payMoved ? "Saved · the pay change waits for the CEO's yes" : null);
     const done = await action.run(() => api(`/api/hr/people/${data.personId}`, { method: "PATCH", body }));
+    setAsking(null);
     if (done) {
       await queries.invalidateQueries({ queryKey: ["hr"] });
       await queries.invalidateQueries({ queryKey: ["me"] });
       setForm(null);
+      setTab("employment");
     }
   }
 
@@ -678,10 +757,10 @@ export function EmployeeDetails({
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
             <>
-              <Button onClick={() => setForm(null)} disabled={action.busy}>
+              <Button onClick={cancel} disabled={action.busy}>
                 Cancel
               </Button>
-              <Button variant="primary" onClick={() => void save()} disabled={action.busy}>
+              <Button variant="primary" onClick={() => (changed.length ? setAsking("save") : setForm(null))} disabled={action.busy}>
                 {action.busy ? "Saving…" : "Save"}
               </Button>
             </>
@@ -716,10 +795,52 @@ export function EmployeeDetails({
           </button>
         ))}
       </div>
-      {editing && (
+      {editing && action.problem && (
+        // A refused save says so on top, whichever tab the field is on, with a link to it (22 Dec:
+        // "why when I saved it, I was still in this window?").
         <div className="px-5 pt-4 sm:px-6">
-          <Problem message={action.general(Object.keys(form ?? {}).concat(["workTown", "workProvince", "company"]))} />
+          <Problem
+            message={(() => {
+              const where = FIELD_WORDS[action.problem.field ?? ""]?.[1];
+              const tabName = where && where !== tab ? tabs.find(([key]) => key === where)?.[1] : undefined;
+              return `Not saved: ${action.problem.message}${tabName ? ` (on the ${tabName} tab)` : ""}`;
+            })()}
+          />
         </div>
+      )}
+      {asking === "save" && (
+        <Dialog small title="Save these changes?" sub={data.name} onClose={() => setAsking(null)} busy={action.busy}>
+          <p className="text-slate-600">
+            {changed.length === 1 ? "1 field changed:" : `${changed.length} fields changed:`} {changed.join(", ")}.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button onClick={() => setAsking(null)} disabled={action.busy}>
+              Keep editing
+            </Button>
+            <Button variant="primary" onClick={() => void save()} disabled={action.busy}>
+              {action.busy ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {asking === "drop" && (
+        <Dialog small title="Discard your changes?" sub={data.name} onClose={() => setAsking(null)}>
+          <p className="text-slate-600">
+            {changed.length === 1 ? "1 field changed" : `${changed.length} fields changed`} and not saved: {changed.join(", ")}.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button onClick={() => setAsking(null)}>Keep editing</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setAsking(null);
+                setForm(null);
+              }}
+            >
+              Discard
+            </Button>
+          </div>
+        </Dialog>
       )}
       <div className="flex flex-col gap-4 bg-slate-50/60 p-4 sm:p-6">
         {tab === "employment" && (
