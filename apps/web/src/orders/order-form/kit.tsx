@@ -119,6 +119,11 @@ export function typesFor(kind: string): OrderTypeKey[] {
 export function typeOf(kind: string): OrderTypeKey {
   return kind === "patient" ? "patient" : kind === "hospital" || kind === "government" ? "po" : "no_po";
 }
+/** A doctor may send a PO, or may not (22 Dec, the developer: "sometimes they ask for it, sometimes
+ *  not"): No PO by itself, with a tick for when they did. */
+export function poOptional(kind: string | undefined): boolean {
+  return kind === "doctor";
+}
 
 export const TYPE_LOOK: Record<OrderTypeKey, { icon: typeof Pill; tone: string }> = {
   po: { icon: ReceiptText, tone: "bg-emerald-50 text-emerald-700" },

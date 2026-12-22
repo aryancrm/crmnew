@@ -10,7 +10,7 @@ import { hqName } from "../../team/hq-name";
 import { count, dayLabel, peso, timeLabel, useAction } from "../../ui";
 import { nextDeliveryDay, papersAskedIn } from "../form-helps";
 import { EMPTY_FILL, FILLS, type FillKey, type FillPaper } from "./customer-pick";
-import { AGENCY_OF_SOURCE, type Draft, GL_SOURCES, type Line, NEED_ALIAS, PAPERS, type Relief, USUAL, centavos, typeOf, draftKey, exVat, manilaToday, needSay, plainName, readDraft, reliefOf } from "./kit";
+import { AGENCY_OF_SOURCE, type Draft, GL_SOURCES, type Line, NEED_ALIAS, PAPERS, type Relief, USUAL, centavos, typeOf, draftKey, exVat, manilaToday, needSay, plainName, poOptional, readDraft, reliefOf } from "./kit";
 import { readRules } from "@2mg/api/app-settings";
 import { DIVISION_BUYERS, NO_SUB_DIVISION, ORDER_SOURCES, type OrderTypeKey, PAP_DIVISIONS, PAP_PROGRAMS, PAYMENT_TERMS, REFERRAL_SOURCE, RX_DIVISIONS, divisionOf, divisionRule, isPatientType, subDivisionOfArea, termsOfLabel } from "@2mg/api/divisions";
 import { lineAmount, priceText, typedPrice } from "@2mg/api/price";
@@ -383,6 +383,8 @@ export function useOrderForm({ fix = false, change: management = false }: OrderN
         setRelief(null);
         setProgram("");
       }
+    } else if (poOptional(picked.kind) && (orderType === "po" || orderType === "no_po")) {
+      // A doctor's order keeps the tick: with their PO or without.
     } else if (orderType !== typeOf(picked.kind)) {
       setOrderType(typeOf(picked.kind));
       setRelief(null);

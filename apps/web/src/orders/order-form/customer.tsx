@@ -4,7 +4,7 @@ import { initials } from "../../look";
 import { Notice } from "../../notice";
 import { PageState, dayLabel, peso } from "../../ui";
 import { CustomerCombo } from "./customer-pick";
-import { BOX, FIELD, FIELD_LABEL, HELP, Label, SELECT, monthYear } from "./kit";
+import { BOX, FIELD, FIELD_LABEL, HELP, Label, SELECT, monthYear, poOptional } from "./kit";
 import type { OrderForm } from "./state";
 import { priceText } from "@2mg/api/price";
 import { Banknote, Wallet } from "lucide-react";
@@ -368,6 +368,17 @@ export function CustomerSection({ f }: { f: OrderForm }) {
             )}
           </div>
         ) : null}
+          {/* A doctor sometimes sends a PO (22 Dec): a tick, off by itself. */}
+          {poOptional(picked?.kind) && !management && (
+            <label className="flex items-center gap-2 text-[13px] text-slate-700">
+              <input
+                type="checkbox"
+                checked={orderType === "po"}
+                onChange={(event) => setOrderType(event.target.checked ? "po" : "no_po")}
+              />
+              They sent a PO
+            </label>
+          )}
           {/* Their PO number: asked on an order with their PO, never on a patient's own (19 Nov). */}
           {orderType === "po" && (
             <label data-need="Their PO number" className="flex max-w-md flex-col gap-1">

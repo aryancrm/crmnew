@@ -162,7 +162,8 @@ export function historyCircle(me: Me): SQL | null {
     me.role === "medrep"
       ? sql`coalesce((select r.id from person m join person r on r.id = m.reports_to where m.id = ${me.id} and r.role = 'team_lead'), ${me.id})`
       : sql`${me.id}`;
-  return sql`(with recursive hist as (select ${top} as id union all select p.id from person p join hist h on p.reports_to = h.id) select id from hist)`;
+  // Typed: a bare number sent alone reads as text, and "bigint = text" fails for a lead or a head.
+  return sql`(with recursive hist as (select (${top})::bigint as id union all select p.id from person p join hist h on p.reports_to = h.id) select id from hist)`;
 }
 /** A person column (who did it) inside the circle; `true` when there's no limit. */
 export const byCircle = (me: Me, column: SQL): SQL => {
