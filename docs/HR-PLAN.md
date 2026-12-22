@@ -445,6 +445,10 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       Portal's Returned chip waits for returning a leave to the person. A supervisor's team pages
       (Attendance Today, Leave Requests, Form Requests) now open in the Employee portal, where their
       My Team is: a Head clicking Leave Requests was taken into Sales Hub.
+      Each leave is the HR Portal's card with **Details** (the user, 22 Dec: "it has a view details"):
+      the window lists its days (each whole or half, and without pay), pay, reason, documents, filed,
+      routed to, the decision and a revoke; Cancel request and Revoke leave sit there and ask first
+      (the revoke's reason typed in the window, no more browser prompt); Print for approved leave.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.

@@ -360,67 +360,181 @@ export function MyLeavePage() {
   );
 }
 
+/** When something happened, as a day (Manila). */
+const onDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
+
+/** One leave as the HR Portal's card (the user, 22 Dec: "it has a view details"): what, when, how
+ *  long and where it stands, filed when and with whom; Details opens the whole of it. */
 function MyLine({ line }: { line: LeaveLine }) {
-  const queries = useQueryClient();
-  const action = useAction();
+  const [open, setOpen] = useState(false);
   const status = LEAVE_STATUS[line.status];
-  const act = (path: string, body: unknown = {}) =>
-    action.run(async () => {
-      await api(`/api/hr/leave/${line.id}/${path}`, { body });
-      await queries.invalidateQueries({ queryKey: ["leave"] });
-    });
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-slate-900">{LEAVE_WORDS[line.kind]} leave</span>
           <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
-          <span
-            className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}
-          >
-            {status.word}
-          </span>
+          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}>{status.word}</span>
         </div>
         <div className="text-xs text-slate-500">
           {[
-            line.reason,
+            `filed ${onDay(line.madeAt)}`,
             line.status === "asked"
               ? `with ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
-              : null,
-            line.decidedBy && line.status !== "asked" ? `by ${line.decidedBy}` : null,
-            line.revokedBy ? `revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
+              : line.decidedAt
+                ? `${status.word.toLowerCase()} ${onDay(line.decidedAt)}`
+                : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </div>
-        {line.decisionNote && <div className="mt-1 text-xs text-rose-700">{line.decisionNote}</div>}
-        <LeavePapers line={line} />
-        <Problem message={action.problem?.message} />
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
-        {line.canRevoke ? (
-          <Button
-            small
-            variant="quiet"
-            disabled={action.busy}
-            onClick={() => {
-              const reason = window.prompt("Why take it back? (optional)") ?? null;
-              void act("revoke", { reason });
-            }}
-          >
-            Revoke
-          </Button>
-        ) : (
-          line.canCancel && (
-            <Button small variant="quiet" disabled={action.busy} onClick={() => act("cancel")}>
-              Cancel it
+      <Button small className={OUTLINED} onClick={() => setOpen(true)}>
+        Details
+      </Button>
+      {open && <LeaveDetails line={line} onClose={() => setOpen(false)} />}
+    </li>
+  );
+}
+
+/** The whole leave, as the HR Portal's details window: its days, pay, reason, papers, when it was
+ *  filed, whom it went to and the decision; the person's own buttons under it (cancel while it
+ *  waits, take back approved leave before it starts, print), each asking first. */
+function LeaveDetails({ line, onClose }: { line: LeaveLine; onClose: () => void }) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [asking, setAsking] = useState<"cancel" | "revoke" | null>(null);
+  const [reason, setReason] = useState("");
+  const status = LEAVE_STATUS[line.status];
+  const act = (path: string, body: unknown = {}) =>
+    action.run(async () => {
+      await api(`/api/hr/leave/${line.id}/${path}`, { body });
+      await queries.invalidateQueries({ queryKey: ["leave"] });
+      onClose();
+    });
+  const paid = Math.max(0, line.days - line.unpaidDays);
+  const row = (label: string, value: ReactNode) => (
+    <div className="grid gap-1 py-2 sm:grid-cols-[9rem_1fr] sm:gap-3">
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="text-sm text-slate-800">{value}</dd>
+    </div>
+  );
+  return (
+    <Dialog title={`${ASK_WORDS[line.kind]}`} onClose={onClose} busy={action.busy}>
+      <div className="mb-2">
+        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}>{status.word}</span>
+      </div>
+      <dl className="divide-y divide-slate-100">
+        {row(
+          "Dates",
+          <>
+            {datesWords(line)} · {daysWords(line)}
+            {line.dates.length > 1 && (
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {line.dates.map((one) => (
+                  <li key={one.day} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700">
+                    {dayWords(one.day)}
+                    {one.half ? " · half" : ""}
+                    {one.unpaid ? " · without pay" : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>,
+        )}
+        {line.unpaidDays > 0 &&
+          row(
+            "Pay",
+            <>
+              <strong>{line.unpaidDays} without pay</strong>
+              {line.kind === "vl" || line.kind === "sl" ? ` · ${paid} charged to ${LEAVE_WORDS[line.kind].toLowerCase()} leave credits` : ""}
+              <div className="text-xs text-slate-500">
+                The credits did not cover the whole request; the rest was agreed as leave without pay when it was filed.
+              </div>
+            </>,
+          )}
+        {row("Reason", line.reason ? `“${line.reason}”` : "—")}
+        {row(
+          line.files.length > 1 ? "Documents" : "Document",
+          line.files.length || line.file ? <LeavePapers line={line} /> : <span className="text-slate-500">none attached</span>,
+        )}
+        {row("Filed", `${onDay(line.madeAt)}${line.madeBy ? ` by ${line.madeBy}` : ""}`)}
+        {row("Routed to", `${line.approver ?? "HR"}${line.secondApprover ? `, also ${line.secondApprover}` : ""}`)}
+        {line.decidedAt &&
+          row(
+            "Decision",
+            <>
+              <strong>{status.word}</strong>
+              {line.decidedBy ? ` by ${line.decidedBy}` : ""} on {onDay(line.decidedAt)}
+              {line.decisionNote ? ` — “${line.decisionNote}”` : ""}
+            </>,
+          )}
+        {line.revokedAt &&
+          row(
+            "Revoked",
+            `${line.revokedBy ? `by ${line.revokedBy} ` : ""}on ${onDay(line.revokedAt)}${line.revokeReason ? ` — “${line.revokeReason}”` : ""}`,
+          )}
+      </dl>
+
+      {asking === "cancel" && (
+        <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Cancel this leave request?</strong> It is kept as cancelled and its days are free again; to take them
+          off after all, file again.
+        </div>
+      )}
+      {asking === "revoke" && (
+        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Revoke this approved leave?</strong>
+          <span>It is kept as revoked, its days go back to your credits, and whom it went to is told.</span>
+          <Label text="Why (optional)">
+            <textarea
+              className={FIELD}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Label>
+        </div>
+      )}
+      <Problem message={action.problem?.message} />
+
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        {asking ? (
+          <>
+            <Button className={OUTLINED} disabled={action.busy} onClick={() => setAsking(null)}>
+              Keep it
             </Button>
-          )
+            <Button
+              variant="primary"
+              disabled={action.busy}
+              onClick={() => (asking === "cancel" ? act("cancel") : act("revoke", { reason: reason.trim() || null }))}
+            >
+              {asking === "cancel" ? "Cancel request" : "Revoke leave"}
+            </Button>
+          </>
+        ) : (
+          <>
+            {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
+            {line.canRevoke && (
+              <Button className={OUTLINED} onClick={() => setAsking("revoke")}>
+                Revoke leave
+              </Button>
+            )}
+            {!line.canRevoke && line.canCancel && (
+              <Button className={OUTLINED} onClick={() => setAsking("cancel")}>
+                Cancel request
+              </Button>
+            )}
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
+          </>
         )}
       </div>
-    </li>
+    </Dialog>
   );
 }
 
