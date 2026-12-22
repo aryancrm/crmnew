@@ -39,6 +39,7 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { Avatar } from "../account/avatar";
 import { api } from "../api";
+import { ComboPick, PickNote, type PickRow } from "../combo-pick";
 import { FIELD } from "../org/dialogs";
 import { sayNext } from "../toast";
 import { Button, CARD, Problem, peso, useAction } from "../ui";
@@ -443,7 +444,8 @@ function EmailBox({
   );
 }
 
-/** Reports To while editing: the supervisor, then up to four more approvers. */
+/** Reports To while editing: a search box (22 Dec, the user: "make it a search bar"); the first one
+ *  picked is the supervisor, then up to four more approvers, shown as tags in that order. */
 function ReportsToPicker({
   list,
   choices,
@@ -455,45 +457,41 @@ function ReportsToPicker({
   onChange: (list: string[]) => void;
   error?: string;
 }) {
-  const options = (index: number) => {
-    const others = new Set(list.filter((one, j) => j !== index && one));
-    return choices.filter((one) => !others.has(String(one.id)));
-  };
+  const [typed, setTyped] = useState("");
+  const picked = list.filter(Boolean);
+  const full = picked.length >= APPROVERS_MAX;
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = choices.filter((person) => words.every((word) => person.name.toLowerCase().includes(word)));
+  const SHOWN = 30;
+  const rows: PickRow[] = found.slice(0, SHOWN).map((person) => ({ key: String(person.id), title: person.name, label: person.name }));
+  const nameOf = (id: string) => choices.find((person) => String(person.id) === id)?.name ?? "Someone no longer on the list";
   return (
     <Typed label="Reports To" error={error} full>
-      <div className="flex flex-col gap-2">
-        {list.map((one, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the places are in a fixed order.
-          <div key={index} className="flex items-center gap-2">
-            <select
-              value={one}
-              onChange={(event) => onChange(list.map((x, j) => (j === index ? event.target.value : x)))}
-              className={`${FIELD} min-w-0 flex-1`}
-              aria-label={index ? `Approver ${index + 1}` : "Supervisor"}
-            >
-              <option value="">{index ? "Pick an approver" : "— (follows the company chart)"}</option>
-              {options(index).map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
-            {index > 0 && (
-              <Button small variant="quiet" onClick={() => onChange(list.filter((_, j) => j !== index))}>
-                Remove
-              </Button>
-            )}
-          </div>
-        ))}
-        {list.length < APPROVERS_MAX && list.every(Boolean) && (
-          <Button small variant="quiet" className="self-start" onClick={() => onChange([...list, ""])}>
-            + Add another approver
-          </Button>
-        )}
-        <span className="text-xs text-slate-500">
-          Each one gets their leave and forms; the first to decide closes it. Left empty, it follows the company chart.
-        </span>
-      </div>
+      <ComboPick
+        rows={rows}
+        query={typed}
+        onQuery={setTyped}
+        picked={picked.map((id, at) => ({ key: id, label: at === 0 ? `${nameOf(id)} (supervisor)` : nameOf(id) }))}
+        onToggle={(row) => {
+          if (picked.includes(row.key)) onChange(picked.filter((id) => id !== row.key));
+          else if (!full) onChange([...picked, row.key]);
+        }}
+        label="Search who they report to"
+        placeholder={full ? `${APPROVERS_MAX} picked: remove one to pick another` : picked.length ? "Search another approver" : "Search a name"}
+        footer={
+          full ? (
+            <PickNote>Up to {APPROVERS_MAX}: remove one to pick another.</PickNote>
+          ) : found.length === 0 ? (
+            <PickNote>No one by that name.</PickNote>
+          ) : found.length > SHOWN ? (
+            <PickNote>Showing the first {SHOWN} of {found.length}: type more of the name.</PickNote>
+          ) : null
+        }
+      />
+      <span className="text-xs text-slate-500">
+        The first one picked is the supervisor; each one gets their leave and forms, and the first to decide closes it. Left empty, it follows
+        the company chart.
+      </span>
     </Typed>
   );
 }
