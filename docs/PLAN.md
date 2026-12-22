@@ -3996,6 +3996,39 @@ per person; a lead's view is one row per person, capped.
 - **Sample data:** `scripts/sample-crm.ts` adds field days, visits, today's route, visit classes, a
   target and samples for each field sample seller.
 
+## 51. Each app on its own: a company has only the apps it pays for; Finance in four steps (22 Dec 2026, plan; step 1 built)
+
+The developer, 22 Dec: "sige simulan na". A company on Bishnoi One may take only some apps (Sales Hub
+and Finance without Books, or Books alone). Pharma only for now (the developer, 22 Dec: "focus muna
+sa pharma"): no work to make the screens fit other kinds of business.
+
+**Money in four steps, each able to stand alone:**
+1. **Money in:** invoices and customer payments (Finance).
+2. **Its record:** the ledger entries for them (Books).
+3. **Money out:** supplier bills and payments, expenses, staff reimbursements, payroll (Books, Finance).
+4. **Its record:** the ledger entries for them (Books).
+
+**What ties them today (15 Dec read of the code):**
+- An invoice is made only when Management approves a Sales Hub order; Finance can't make one alone.
+- An invoice comes due only when Dispatch marks the order completed; without Dispatch none comes due.
+- Books' medicine bills and receiving need Inventory's medicines, batches and warehouses; Books'
+  customers are the CRM's customer list.
+- Reimbursements read Field's claims; the payroll journal reads HR.
+- Finance and Books check only the role, never whether the company has the app.
+
+**Steps:**
+1. **The company's apps switch (built, 22 Dec).** In our control panel each company has its apps on
+   or off; every company starts with all of them, so nothing changes for the ones on the list. An app
+   switched off: nobody of that company signs in to it, switches to it, or sees its tile; the Admin
+   can't give it. Administration, CEO and Office staff are always on. Nothing of its data is touched;
+   switched on again, all is as it was. Each switch is on the panel's activity.
+2. Each app's calls refuse when the company hasn't it (the door is step 1; the calls are this one).
+3. Finance alone: an invoice made in Finance without a Sales Hub order; due by its own date when the
+   company has no Dispatch.
+4. Books alone: its own customers and items when the company has no CRM or Inventory.
+5. The record steps (2 and 4) post only when the company has Books; without it, Finance keeps its
+   own lists.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -6071,3 +6104,5 @@ per person; a lead's view is one row per person, capped.
 - 15 Dec (506), the developer ("practice:live eats too much RAM"): the practice app on a computer runs the API and the web app as one plain process each (no pnpm or shell in between), each with a memory ceiling, and a database pool of 3 per company; Postgres starts in its own process group so Ctrl+C no longer leaves it stuck holding its port, and a database that holds the port but doesn't answer is restarted by itself. Development only.
 - 15 Dec (507), the developer: (1) Add Customer asks the Customer Type first, on its own: Individual (Patient, Doctor) and Business (Distributor, Hospital, Drugstore, Government); Individual or Business is a tag that follows the type, never picked. (2) No Order Type to pick on Create New Order: it follows the customer, what we receive from them: a hospital or a government buyer is With their PO (its PO number asked), a distributor, a drugstore or a doctor is No PO, a patient's is the patient's with Senior / PWD a choice in their card (a guarantee letter still picked in the Source). (3) Both forms in five headed parts, no numbers: Customer Details, Delivery Address, Attachments, Order Details, Terms and Conditions. On the order: the medicines, Whose order / Division and the source, date needed, doctor and remarks under Order Details; the payment terms and placing under Terms and Conditions. On the customer form: how they order (price and PO) and the More about them questions under Order Details; how they pay and the credit limit under Terms and Conditions (set by Management).
 - 17 Dec (508), the developer: (1) Sales Hub's menu has the seller's customers again (Look up, the CRM's same page and name). (2) A customer served by two or more teams: each team sees only its own dealings on the customer's page and timeline (orders, invoices, payments, refunds, quotations, calls, visits, samples, follow-ups). A MedRep sees their whole team's (their team lead and the MedReps under them), a team lead their team, a head every team under them; Management, Finance, the Admin, the CEO and the desks see all, with a new card "Who has dealt with them" (each seller, their team lead, orders, when last). Which customers each sees is as before. (3) Overdue: the customer's whole past-due amount shows as a warning on their page and the order form, never a stop (Finance has the final say); a seller is told how much is on their own team's orders, another team's is never named.
+- 22 Dec (509), the developer: (1) A Doctor may send a PO or not ("baka may time na hingin or minsan hindi"): on Create New Order a Doctor's order is No PO by itself, with a tick "They sent a PO" that asks for their PO number and the PO, as a hospital's. (2) Pharma only for now ("focus muna sa pharma"): no work to fit the screens to other kinds of business. (3) Fixed: a team lead's or a head's customer page failed to read its orders (the team circle of 508 sent their own ID untyped).
+- 22 Dec (510), the developer ("sige simulan na"): PLAN 51, each app on its own, step 1: in our control panel each company's apps are switched on or off (a company's row ⋯ → Apps). An app switched off: nobody of the company signs in or switches to it, its tile goes, the Admin can't give it; nothing of its data is touched. Administration, CEO and Office staff are always on; every company starts with all apps on. Each switch is on the panel's activity.

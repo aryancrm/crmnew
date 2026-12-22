@@ -2699,7 +2699,8 @@ export function workspaceApps(me: Me): (MenuItem & { key: string; about: string 
       const to = app?.groups[0]?.items[0]?.to;
       return app && to ? [{ key, to, label: app.label, icon: logoIcon(key), about: one.about }] : [];
     }),
-  ];
+    // Less the apps the company doesn't have (PLAN 51, our control panel's switches).
+  ].filter((one) => !me.appsOff?.includes(one.key));
 }
 
 export function portalSpace(me: Me): Space {

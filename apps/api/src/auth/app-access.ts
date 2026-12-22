@@ -7,6 +7,7 @@
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
+import { companyHasApp, keepCompanyApps } from "../companies/context";
 import { allow, Refusal } from "../http";
 import { ROLE_LABEL, ROLES } from "../people/roles";
 import { inBiddingTeam } from "../tenders/service";
@@ -36,10 +37,12 @@ export async function appsGiven(db: Database, personId: number, seatRole: Role):
         join authz.group a on a.id = g.group_id and a.retired_at is null
       where m.person_id = ${personId} and g.ended_at is null`,
   );
-  return appsFrom(
-    seatRole,
-    roles.map((one) => one.role),
-    found.map((one) => one.app),
+  return keepCompanyApps(
+    appsFrom(
+      seatRole,
+      roles.map((one) => one.role),
+      found.map((one) => one.app),
+    ),
   );
 }
 
@@ -49,6 +52,8 @@ export async function givenApps(db: Database, personId: number, seatRole: Role):
 
 /** May this person sign in at this department: their role's own (Bidding: its team too), or given. */
 export async function opensApp(db: Database, key: WorkspaceKey, personId: number, role: Role): Promise<boolean> {
+  // An app this company doesn't have opens for nobody (PLAN 51).
+  if (!companyHasApp(key)) return false;
   const team = workspaceByKey(key)?.team;
   if (
     workspaceAllows(key, role) &&
@@ -106,7 +111,7 @@ export async function readAppAccess(db: Database, me: Me): Promise<AppAccess> {
       grantedBy: one.by_name,
       grantedAt: one.granted_at,
     })),
-    apps: GIVABLE_APPS.map((key) => {
+    apps: GIVABLE_APPS.filter(companyHasApp).map((key) => {
       const app = workspaceByKey(key);
       return { key, label: app?.label ?? key, roles: [...(app?.roles ?? [])], team: Boolean(app?.team) };
     }),
@@ -121,6 +126,7 @@ export async function giveApp(db: Database, me: Me, input: AppGrantInput): Promi
   const key = input.app as WorkspaceKey;
   const app = workspaceByKey(key);
   if (!app || !GIVABLE_APPS.includes(key)) throw new Refusal(400, "invalid", "That app can't be given.", "app");
+  if (!companyHasApp(key)) throw new Refusal(400, "invalid", `The company doesn't have ${app.label}: ask us to switch it on.`, "app");
   const targets = [input.role, input.groupId, input.personId].filter((one) => one !== null && one !== undefined);
   if (targets.length !== 1) throw new Refusal(400, "invalid", "Pick a role, a group or a person.", "to");
   let toLabel = "";

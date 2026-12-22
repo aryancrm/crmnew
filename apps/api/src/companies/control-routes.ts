@@ -29,6 +29,7 @@ import { readBody, Refusal } from "../http";
 import { freshPassword } from "../org/service";
 import type { CompanyList } from "./registry";
 import { FEATURE_KEYS, FEATURES, type FeatureKey } from "./context";
+import { SWITCHABLE_APPS, type WorkspaceKey, workspaceByKey } from "../auth/workspaces";
 
 export const CONTROL_COOKIE = "bo_control";
 const SESSION_HOURS = 12;
@@ -256,6 +257,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         running: !!one,
         problem: list.brokenWhy(row.orgId),
         features: row.features ?? [],
+        appsOff: row.appsOff ?? [],
         people,
         loginId,
       });
@@ -316,6 +318,16 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     const input = await readBody(c, z.object({ key: z.enum(FEATURE_KEYS as [FeatureKey, ...FeatureKey[]]), on: z.boolean() }));
     const one = await list.setFeature(c.req.param("orgId") ?? "", input.key, input.on, c.get("controlId"));
     return c.json({ orgId: one.ref.orgId, features: one.ref.features ?? [] });
+  });
+
+  // An app switched on or off for a company (PLAN 51): a company has only the apps it pays for.
+  app.get("/api/control/apps", signedIn, (c) =>
+    c.json({ apps: SWITCHABLE_APPS.map((key) => ({ key, label: workspaceByKey(key)?.label ?? key })) }),
+  );
+  app.post("/api/control/companies/:orgId/apps", signedIn, superAdmin, async (c) => {
+    const input = await readBody(c, z.object({ key: z.enum(SWITCHABLE_APPS as [WorkspaceKey, ...WorkspaceKey[]]), on: z.boolean() }));
+    const one = await list.setApp(c.req.param("orgId") ?? "", input.key, input.on, c.get("controlId"));
+    return c.json({ orgId: one.ref.orgId, appsOff: one.ref.appsOff ?? [] });
   });
 
   app.post("/api/control/companies/:orgId/admin-password", signedIn, async (c) => {

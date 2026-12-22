@@ -88,6 +88,11 @@ export const workspaceAllows = (key: WorkspaceKey, role: Role): boolean =>
  *  Admin's places are never given: they are the role itself. */
 export const GIVABLE_APPS: WorkspaceKey[] = ["management", "finance", "dispatch", "inventory", "online", "hr", "books", "bidding"];
 
+/** The apps every company has, never switched off (PLAN 51): the Admin's, the CEO's, Office staff's. */
+export const ALWAYS_ON_APPS: WorkspaceKey[] = ["admin", "ceo", "office"];
+/** The apps our control panel switches on or off for a company (PLAN 51, 22 Dec 2026). */
+export const SWITCHABLE_APPS: WorkspaceKey[] = WORKSPACE_KEYS.filter((key) => !ALWAYS_ON_APPS.includes(key));
+
 /** The apps a person has on top of their own (PLAN 45): the app of each role given on top (Head
  *  brings Heads; never Admin), and the apps given by name that may be given. One reading for the
  *  sign-in check and for /api/me, which reads both lists in the same query as who is asking. */
