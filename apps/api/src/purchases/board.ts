@@ -5,7 +5,7 @@
 // desks act on: what is still to come in, to bill, to pay; what to buy again before it runs out;
 // what each vendor sells us and at what price last time; what a purchase order's goods landed at.
 
-import { levelSql } from "../inventory/rules";
+import { levelSql, OWN_SHELF } from "../inventory/rules";
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow } from "../http";
@@ -71,7 +71,7 @@ export async function purchaseBoard(db: Database, me: Me): Promise<PurchaseBoard
       db,
       sql`with shelf as (
             select s_b.medicine_id, sum(s.qty)::int as qty from stock s join batch s_b on s_b.id = s.batch_id
-            where s.qty > 0 and s_b.expires_on >= ${today}::date group by 1),
+            where s.qty > 0 and s_b.expires_on >= ${today}::date and ${OWN_SHELF} group by 1),
           -- Pieces on placed orders not packed yet: on the shelf, but sold. "Free" is what is left
           -- after them (it was the whole shelf, so a medicine its orders had already taken, or
           -- wanted more of than there was, never came up to buy; 23 Nov).

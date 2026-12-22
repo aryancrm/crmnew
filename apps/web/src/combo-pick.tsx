@@ -102,6 +102,7 @@ export function ComboPick({
               event.preventDefault();
               tap(rows[active]);
             } else if (event.key === "Escape" && open) {
+              event.preventDefault();
               event.stopPropagation();
               setOpen(false);
             }
@@ -177,3 +178,160 @@ export function ComboPick({
 export function PickNote({ children }: { children: ReactNode }) {
   return <li className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-500">{children}</li>;
 }
+
+/** One choice from a list, in our own box (16 Dec, Aryan: the browser's own drop-down "is very bad";
+ *  use the website's). Type to narrow (every word, in the name or the line under it), arrows and
+ *  Enter, or tap. `free`: what is typed stays when nothing is picked (an item that is no medicine).
+ *  `extra`: a last row of its own ("Add … as a new medicine"), shown whatever is typed. */
+export type OneRow = { key: string; label: string; sub?: ReactNode; words?: string };
+export function PickOne({
+  rows,
+  value,
+  text = "",
+  onPick,
+  placeholder,
+  label,
+  free = false,
+  extra,
+  max = 40,
+  className = "",
+}: {
+  rows: OneRow[];
+  value: string | null;
+  text?: string;
+  onPick: (row: OneRow | null, typed: string) => void;
+  placeholder: string;
+  label: string;
+  free?: boolean;
+  extra?: (typed: string, close: () => void) => ReactNode;
+  max?: number;
+  className?: string;
+}) {
+  const picked = rows.find((one) => one.key === value) ?? null;
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setTyped(null);
+      }
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const query = typed ?? "";
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = words.length ? rows.filter((one) => words.every((word) => `${one.label} ${one.words ?? ""}`.toLowerCase().includes(word))) : rows;
+  const shown = all.slice(0, max);
+  const close = () => {
+    setOpen(false);
+    setTyped(null);
+  };
+  const choose = (row: OneRow) => {
+    onPick(row, row.label);
+    close();
+  };
+  return (
+    <div ref={box} className={`relative ${className}`}>
+      <input
+        className={FIELD}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-label={label}
+        placeholder={placeholder}
+        name="pick-one"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        data-1p-ignore="true"
+        data-lpignore="true"
+        data-form-type="other"
+        value={typed ?? picked?.label ?? text}
+        onFocus={(event) => {
+          setOpen(true);
+          event.target.select();
+        }}
+        onClick={() => setOpen(true)}
+        onChange={(event) => {
+          const now = event.target.value;
+          setTyped(now);
+          setActive(0);
+          setOpen(true);
+          if (free) {
+            // The exact name (or the line under it, a SKU) typed whole picks it; else the text stays.
+            const exact = rows.find((one) => one.label.toLowerCase() === now.trim().toLowerCase() || (one.words ?? "").toLowerCase().split(" ").includes(now.trim().toLowerCase()));
+            onPick(exact && now.trim() ? exact : null, now);
+          }
+        }}
+        onBlur={() => {
+          if (free && typed !== null && !open) setTyped(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setOpen(true);
+            setActive((at) => Math.min(at + 1, shown.length - 1));
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setActive((at) => Math.max(at - 1, 0));
+          } else if (event.key === "Enter" && open && shown[active]) {
+            event.preventDefault();
+            choose(shown[active]);
+          } else if (event.key === "Escape" && open) {
+            // Closes the list only: inside a pop-up, the pop-up and what is typed in it stay.
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          } else if (event.key === "Tab") close();
+        }}
+      />
+      {open && (
+        <ul id={listId} role="listbox" className="absolute top-full right-0 left-0 z-30 mt-1 max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+          {shown.map((row, at) => (
+            <li
+              key={row.key}
+              role="option"
+              aria-selected={row.key === value}
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActive(at)}
+              onClick={(event) => {
+                // Inside a <label> the click would go on to the box and open the list again.
+                event.preventDefault();
+                choose(row);
+              }}
+              className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm ${at === active ? "bg-slate-50" : ""} ${row.key === value ? "bg-sky-50" : ""}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-slate-900">{row.label}</span>
+                {row.sub && <span className="block truncate text-xs leading-snug text-slate-500">{row.sub}</span>}
+              </span>
+              {row.key === value && <Check className="size-4 shrink-0 text-sky-600" />}
+            </li>
+          ))}
+          {!shown.length && <PickNote>Nothing matches “{query.trim()}”.</PickNote>}
+          {all.length > shown.length && <PickNote>Showing {shown.length} of {all.length}: type more of the name.</PickNote>}
+          {extra?.(query.trim(), close)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The purchase tax choices (16 Dec, Aryan: "No tax, 5%, 12%"); a rate a line already has stays. */
+export const taxRows = (now: string): OneRow[] => {
+  const rows = [
+    { key: "0", label: "No tax" },
+    { key: "5", label: "5%" },
+    { key: "12", label: "12%" },
+  ];
+  const had = now && Number(now) ? String(Number(now)) : "0";
+  return rows.some((one) => one.key === had) ? rows : [...rows, { key: had, label: `${had}%` }];
+};

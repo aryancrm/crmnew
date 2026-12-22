@@ -260,7 +260,7 @@ Every person on HR's 2026 chart (`docs/company-map.units.js`) is in the CRM with
 |---|---|---|---|---|
 | Jade Atyla Madigal | Employee Happiness Coachee | staff3 | — | Jade Atyla Madigal |
 | Linus Aurin | Employee Happiness Coachee | staff4 | — | Linus Aurin |
-| Cendric Angelo Gencianos | Employee Happiness Coachee | staff8 | — | Cendric Angelo Gencianos |
+| Cedric Angelo Gencianos | Employee Happiness Coachee | staff8 | — | Cedric Angelo Gencianos |
 | Aaron Manila | Employee Happiness Coachee | staff9 | — | Aaron Manila |
 | Zildian Bermas | Employee Happiness Coachee | staff10 | — | Zildian Bermas |
 

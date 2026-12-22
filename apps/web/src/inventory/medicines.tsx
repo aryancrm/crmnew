@@ -332,7 +332,7 @@ function AllMedicines() {
                       for pieces already promised to another was refused). */}
                   {row.promised > 0 && (
                     <div className="text-xs font-semibold text-amber-700" title={`${count(row.promised)} of it is on placed orders not packed yet`}>
-                      {count(row.free)} free to sell
+                      {count(row.free)} physically available
                     </div>
                   )}
                 </td>
@@ -522,7 +522,7 @@ function MedicineCard({ row, data }: { row: CatalogueRow; data: Catalogue }) {
         </div>
         {row.promised > 0 && (
           <div className="flex justify-between gap-2">
-            <dt className="text-ink-2">Free to sell</dt>
+            <dt className="text-ink-2">Physically available</dt>
             <dd className="font-semibold text-amber-700">{count(row.free)}</dd>
           </div>
         )}

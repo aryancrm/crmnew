@@ -11,7 +11,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState, NoFilesArt } from "../no-results";
-import { Button, Dialog, Field, INPUT, manilaDay, PageHead, PageState, Panel, Pill, Problem, useAction } from "../ui";
+import { Button, Dialog, Field, INPUT, manilaDay, PageHead, PageState, Pager, Panel, Pill, Problem, useAction, usePaged } from "../ui";
 import { LetterheadBlock, PaperFoot, PaperPage, SignerBoxes } from "./paper";
 
 const TONE: Record<HrDocRow["status"], "good" | "warn" | "plain" | "bad"> = {
@@ -31,8 +31,21 @@ const daysOn = (day: string, by: number) => {
   return at.toISOString().slice(0, 10);
 };
 
-function DocTable({ rows, showPerson = true, empty }: { rows: HrDocRow[]; showPerson?: boolean; empty?: ReactNode }) {
+function DocTable({
+  rows,
+  showPerson = true,
+  empty,
+  resetKey = "",
+}: {
+  rows: HrDocRow[];
+  showPerson?: boolean;
+  empty?: ReactNode;
+  /** Back to page 1 when this changes (a search, another kind). */
+  resetKey?: string;
+}) {
   const navigate = useNavigate();
+  // Twenty at a time, as the HR Portal's lists (the user, 12 Dec: no long lists).
+  const paged = usePaged(rows, resetKey);
   if (!rows.length) return <>{empty ?? <div className="px-4 py-6 text-center text-sm text-slate-500">None yet.</div>}</>;
   return (
     <div className="overflow-x-auto">
@@ -47,7 +60,7 @@ function DocTable({ rows, showPerson = true, empty }: { rows: HrDocRow[]; showPe
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {rows.map((one) => (
+          {paged.shown.map((one) => (
             <tr key={one.id} className="cursor-pointer hover:bg-slate-50/70" onClick={() => navigate(`/hr/documents/${one.id}`)}>
               <td className="px-4 py-2.5 font-mono text-xs font-semibold">
                 <Link to={`/hr/documents/${one.id}`} onClick={(event) => event.stopPropagation()} className="hover:text-brand">
@@ -75,6 +88,7 @@ function DocTable({ rows, showPerson = true, empty }: { rows: HrDocRow[]; showPe
           ))}
         </tbody>
       </table>
+      <Pager paged={paged} />
     </div>
   );
 }
@@ -101,7 +115,7 @@ export function DocumentsPage() {
   return (
     <div className="mx-auto max-w-screen-2xl">
       <PageHead
-        title={who ? `Documents for ${who.name}` : "Documents"}
+        title={who ? `Documents for ${who.name}` : "HR Documents"}
         sub={
           who ? (
             <>
@@ -169,7 +183,7 @@ export function DocumentsPage() {
           </>
         }
       >
-        <DocTable rows={data.rows} />
+        <DocTable rows={data.rows} resetKey={`${person}|${kind}|${q}`} />
       </Panel>
       {making && (
         <NewDocument

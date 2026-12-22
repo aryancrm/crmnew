@@ -22,7 +22,7 @@ import { FixDialog, FixLineRow, fixable } from "./corrections";
 import { BiometricDialog, sheetWords } from "./timekeeping";
 import { EmptyState, NoResults } from "../no-results";
 
-const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", other: "Other" };
+const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", ml: "ML", other: "Other" };
 const leaveWord = (day: AttendanceDay) =>
   day.leave ? `${day.halfDay ? "Half-day " : ""}${LEAVE_SHORT[day.leave]}` : "";
 
@@ -133,7 +133,7 @@ export function AttendancePage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title="Who's working"
+        title="Attendance Today"
         sub={
           data.holiday
             ? `${weekday(day)} · Holiday: ${data.holiday}`

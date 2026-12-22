@@ -79,6 +79,13 @@ export function medicineLabel(name: string, strength: string | null | undefined)
 }
 
 /** Days before expiry at which a batch is flagged. */
+/** Our own warehouses, the only ones stock is sold and shipped from (16 Dec): a pharmacy's stock
+ *  (consignment) and stock not for sale (expired, damaged) are kept apart. `s` is the stock row.
+ *  Use as `and ${OWN_SHELF}` wherever "physically available" is counted. */
+export const OWN_SHELF = sql`s.warehouse_id in (select ow.id from warehouse ow where ow.kind = 'own')`;
+export const WAREHOUSE_KINDS = ["own", "consignment", "held"] as const;
+export type WarehouseKind = (typeof WAREHOUSE_KINDS)[number];
+
 export const EXPIRING_DAYS = 90;
 
 /** Today in Manila, "YYYY-MM-DD": the business's day, whatever the server's clock says. */

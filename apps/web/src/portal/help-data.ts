@@ -564,7 +564,7 @@ export const GUIDES: Guide[] = [
     title: "Approve leave and forms",
     summary: "For team leads, heads and HR: answer the leave and forms waiting for you.",
     who: ["leads", "heads", "hr"],
-    where: "Team attendance → Leave & forms → Waiting for you.",
+    where: "Team attendance → Leave Requests or Form Requests → Waiting for you.",
     steps: [
       { head: "Open what waits", text: "Use the Waiting for you tab, and switch between Leave, Forms and Attendance if you like." },
       { head: "Answer leave", text: "Press Approve, or Not approved and write why not." },

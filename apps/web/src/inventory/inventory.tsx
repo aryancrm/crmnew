@@ -209,7 +209,7 @@ export function Inventory() {
               </th>
               <th className="border-b border-line px-3 py-3 text-right font-medium">Promised</th>
               <th className="border-b border-line px-3 py-3 text-right font-medium">
-                Free to sell
+                Physically available
               </th>
               <th className="border-b border-line px-3 py-3 font-medium">Coming</th>
               <th className="border-b border-line px-3 py-3 font-medium">Nearest expiry</th>
@@ -313,7 +313,7 @@ export function Inventory() {
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
               <span>
-                <span className="font-semibold">{count(row.free)}</span> free to sell
+                <span className="font-semibold">{count(row.free)}</span> physically available
                 {inPacks(row.free, row.packSize) && (
                   <span className="text-ink-2"> ({inPacks(row.free, row.packSize)})</span>
                 )}

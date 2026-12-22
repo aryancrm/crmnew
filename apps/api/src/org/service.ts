@@ -1178,7 +1178,7 @@ export async function endHoldingIn(
       sql`select 1 as one from seat_holder h where h.person_id = ${found.personId} and h.id <> ${found.id} and h.kind = 'holder' and ${inForce("h", today)} limit 1`,
     );
     if (!other)
-      throw new Refusal(409, "only_seat", "This is their only seat. Use Has left, or put them in another seat first.");
+      throw new Refusal(409, "only_seat", "This is their only seat. Use Mark as left, or assign them to another seat first.");
   }
   await tx.execute(
     sql`update seat_holder set ends_on = greatest(${addDays(today, -1)}::date, starts_on - 1),

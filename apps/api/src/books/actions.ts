@@ -66,7 +66,7 @@ export async function bookChoices(db: Database, me: Me): Promise<BookChoices> {
         ) ba on true
         where s.active order by lower(s.name)`,
     ),
-    rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active order by is_default desc, name`),
+    rows<BookChoices["warehouses"][number]>(db, sql`select id::int as id, name from warehouse where active and kind = 'own' order by is_default desc, name`),
     rows<BookChoices["medicines"][number]>(
       db,
       sql`select m.id::int as id, m.name || coalesce(' ' || m.strength, '') as name,

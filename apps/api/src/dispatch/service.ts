@@ -85,7 +85,7 @@ async function shipsFrom(
     db,
     warehouseId
       ? sql`select id::int as id, name from warehouse where id = ${warehouseId}`
-      : sql`select id::int as id, name from warehouse where active order by is_default desc, id limit 1`,
+      : sql`select id::int as id, name from warehouse where active and kind = 'own' order by is_default desc, id limit 1`,
   );
   if (!place) throw new Refusal(409, "no_warehouse", "There is no warehouse to ship from.");
   return place;

@@ -108,7 +108,7 @@ export function PurchasesBoard() {
                   <thead>
                     <tr>
                       <th className={TH}>Medicine</th>
-                      <th className={`${TH} text-right`}>Free on the shelf</th>
+                      <th className={`${TH} text-right`}>Physically available</th>
                       <th className={`${TH} text-right`}>Low at</th>
                       <th className={`${TH} text-right`}>Sold, 30 days</th>
                       <th className={`${TH} text-right`}>Lasts</th>

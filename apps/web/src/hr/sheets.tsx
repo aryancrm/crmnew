@@ -21,7 +21,7 @@ export function SheetsPage() {
   return (
     <div className="mx-auto flex max-w-screen-2xl flex-col gap-4">
       <PageHead
-        title="Import & export"
+        title="Import & Export"
         sub="Download a sheet, put it right in Excel and bring it back: the same columns go out and come in. A test run shows every change before anything is saved."
       />
       {data.kinds.map((kind) => (

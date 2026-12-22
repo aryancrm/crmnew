@@ -4,6 +4,7 @@
 // a payment on one or more bills (the rest stays an advance), a vendor credit, putting a credit or
 // an advance on bills, and void.
 
+import { type VendorChoice, VendorPick } from "./vendor-pick";
 import type { BookDoc, BookKind } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ban, Plus, Trash2, TriangleAlert, Wallet } from "lucide-react";
@@ -16,6 +17,7 @@ import { EmptyState, NoInvoicesArt, NoResults } from "../no-results";
 import { Notice } from "../notice";
 import { useChoices, useMay } from "../books/forms";
 import { NewVendorDialog } from "./vendors";
+import { PickOne, taxRows } from "../combo-pick";
 import { Button, count, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
 import {
   Box,
@@ -561,53 +563,12 @@ type Line = { key: number; medicineId: number | null; text: string; account: str
 let lineKey = 0;
 const freshLine = (): Line => ({ key: ++lineKey, medicineId: null, text: "", account: "", description: "", qty: "1", rate: "", taxPct: "" });
 
-function VendorField({ vendors, value, onChange, error }: { vendors: { id: number; name: string; currency: string }[]; value: number | null; onChange: (id: number | null) => void; error?: string }) {
-  const [text, setText] = useState(vendors.find((one) => one.id === value)?.name ?? "");
-  // A vendor not in the list yet is added from here, as on a purchase order (7 Dec: a bill from a
-  // new vendor was refused with "Pick the vendor." and no way to add them without leaving the form).
-  const [adding, setAdding] = useState(false);
-  const unknown = text.trim() !== "" && value === null;
+function VendorField({ vendors, value, onChange, error }: { vendors: VendorChoice[]; value: number | null; onChange: (id: number | null) => void; error?: string }) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="flex flex-col gap-1">
-        <span className={LABEL}>Vendor *</span>
-        <span className="flex gap-2">
-          <input
-            className={FIELD}
-            list="docs-vendors"
-            placeholder="Type the vendor's name"
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              onChange(vendors.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase())?.id ?? null);
-            }}
-          />
-          <Button onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden="true" /> New vendor
-          </Button>
-        </span>
-      </label>
-      <datalist id="docs-vendors">
-        {vendors.map((one) => (
-          <option key={one.id} value={one.name} />
-        ))}
-      </datalist>
-      {error ? (
-        <span className="text-[12px] text-rose-700">{unknown ? `"${text.trim()}" is not in the vendors list yet: pick one from the list, or press New vendor.` : error}</span>
-      ) : (
-        unknown && <span className="text-[12px] text-slate-500">Not in the vendors list yet: pick one from the list, or press New vendor.</span>
-      )}
-      {adding && (
-        <NewVendorDialog
-          name={unknown ? text : undefined}
-          onClose={() => setAdding(false)}
-          onSaved={(id, name) => {
-            setText(name);
-            onChange(id);
-            setAdding(false);
-          }}
-        />
-      )}
+      <span className={LABEL}>Vendor *</span>
+      <VendorPick vendors={vendors} value={value} onChange={(vendor) => onChange(vendor?.id ?? null)} />
+      {error && <span className="text-[12px] text-rose-700">{error}</span>}
     </div>
   );
 }
@@ -619,32 +580,32 @@ function LinesEditor({ lines, setLines, currency, accounts, medicines, errorAt }
   const total = lines.reduce((sum, line) => sum + amount(line) + tax(line), 0);
   return (
     <div className="flex flex-col">
-      <datalist id="docs-accounts">
-        {accounts.map((one) => (
-          <option key={one} value={one} />
-        ))}
-      </datalist>
-      <datalist id="docs-medicines">
-        {medicines.map((one) => (
-          <option key={one.id} value={one.name} />
-        ))}
-      </datalist>
       {lines.map((line, n) => (
         <div key={line.key} className="flex flex-col gap-1.5 border-b border-slate-100 py-3 last:border-b-0">
-          <div className="grid items-end gap-3 md:grid-cols-[1fr_12rem_5.5rem_7.5rem_4.5rem_7.5rem_2.5rem]">
+          <div className="grid items-end gap-3 md:grid-cols-[1fr_12rem_5.5rem_7.5rem_7rem_7.5rem_2.5rem]">
             <label className="flex flex-col gap-1">
               <span className={LABEL}>Item or service</span>
-              <input
-                className={FIELD}
-                list="docs-medicines"
+              <PickOne
+                free
+                label={`Line ${n + 1}: item or service`}
                 placeholder="Air freight, airfare, travel, customs, rent…"
-                value={line.medicineId ? (medicines.find((one) => one.id === line.medicineId)?.name ?? line.text) : line.text}
-                onChange={(event) => set(line.key, { text: event.target.value, medicineId: medicines.find((one) => one.name.toLowerCase() === event.target.value.trim().toLowerCase())?.id ?? null })}
+                rows={medicines.map((one) => ({ key: String(one.id), label: one.name }))}
+                value={line.medicineId ? String(line.medicineId) : null}
+                text={line.text}
+                onPick={(row, typed) => set(line.key, { text: row?.label ?? typed, medicineId: row ? Number(row.key) : null })}
               />
             </label>
             <label className="flex flex-col gap-1">
               <span className={LABEL}>Account</span>
-              <input className={FIELD} list="docs-accounts" placeholder="Freight, Rent…" value={line.account} onChange={(event) => set(line.key, { account: event.target.value })} />
+              <PickOne
+                free
+                label={`Line ${n + 1}: account`}
+                placeholder="Freight, Rent…"
+                rows={accounts.map((one) => ({ key: one, label: one }))}
+                value={accounts.includes(line.account) ? line.account : null}
+                text={line.account}
+                onPick={(row, typed) => set(line.key, { account: row?.label ?? typed })}
+              />
             </label>
             <label className="flex flex-col gap-1">
               <span className={LABEL}>Qty</span>
@@ -655,8 +616,8 @@ function LinesEditor({ lines, setLines, currency, accounts, medicines, errorAt }
               <input className={`${FIELD} text-right`} inputMode="decimal" placeholder="0.00" value={line.rate} onChange={(event) => set(line.key, { rate: event.target.value })} />
             </label>
             <label className="flex flex-col gap-1">
-              <span className={LABEL}>Tax %</span>
-              <input className={`${FIELD} text-right`} inputMode="decimal" placeholder="0" value={line.taxPct} onChange={(event) => set(line.key, { taxPct: event.target.value })} />
+              <span className={LABEL}>Tax</span>
+              <PickOne label={`Line ${n + 1}: tax`} placeholder="No tax" rows={taxRows(line.taxPct)} value={line.taxPct && Number(line.taxPct) ? String(Number(line.taxPct)) : "0"} onPick={(row) => row && set(line.key, { taxPct: row.key === "0" ? "" : row.key })} />
             </label>
             <div className="flex flex-col gap-1">
               <span className={LABEL}>Amount</span>
@@ -885,21 +846,11 @@ export function NewVendorPayment() {
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>How</span>
-            <input className={FIELD} list="pay-modes" placeholder="Bank Transfer" value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value })} />
-            <datalist id="pay-modes">
-              {choices.modes.map((one) => (
-                <option key={one} value={one} />
-              ))}
-            </datalist>
+            <PickOne free label="How" placeholder="Bank Transfer" rows={choices.modes.map((one) => ({ key: one, label: one }))} value={choices.modes.includes(form.mode) ? form.mode : null} text={form.mode} onPick={(row, typed) => setForm({ ...form, mode: row?.label ?? typed })} />
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Paid from (account)</span>
-            <input className={FIELD} list="pay-through" placeholder="BDO current account…" value={form.paidThrough} onChange={(event) => setForm({ ...form, paidThrough: event.target.value })} />
-            <datalist id="pay-through">
-              {choices.paidThrough.map((one) => (
-                <option key={one} value={one} />
-              ))}
-            </datalist>
+            <PickOne free label="Paid from (account)" placeholder="BDO current account…" rows={choices.paidThrough.map((one) => ({ key: one, label: one }))} value={choices.paidThrough.includes(form.paidThrough) ? form.paidThrough : null} text={form.paidThrough} onPick={(row, typed) => setForm({ ...form, paidThrough: row?.label ?? typed })} />
           </label>
           <label className="flex flex-col gap-1">
             <span className={LABEL}>Reference</span>

@@ -21,6 +21,7 @@ import type { Role } from "../people/roles";
 import type {
   Classification,
   LeaveBalance,
+  LeaveDay,
   LeaveCreditLine,
   LeaveKind,
   LeaveLine,
@@ -32,21 +33,27 @@ import type {
 import {
   ATTENDANCE_ALL_ROLES,
   ATTENDANCE_WRITE_ROLES,
-  leaveDays,
   schedulesOf,
 } from "./attendance";
+import { countDays, keepLeaveDays, leaveDatesSql, splitUnpaid } from "./leave-days";
 import { holidaysOf } from "./holidays";
 import {
   earliestVl,
   LEAVE_FILES_MAX,
   leaveStartRefusal,
   ledger,
+  OTHER_DAYS_BACK,
+  SL_DAYS_BACK,
   SL_PROOF_FROM_DAYS,
   VL_NOTICE_DAYS,
 } from "./leave-rules";
-import { DEFAULT_SCHEDULE } from "./work-time";
+import { DEFAULT_SCHEDULE, isWorkDay } from "./work-time";
 
-const KINDS: LeaveKind[] = ["vl", "sl", "lwop", "other"];
+const KINDS: LeaveKind[] = ["vl", "sl", "lwop", "ml", "other"];
+/** What a person files themselves: the HR Portal's kinds ("other" is HR's to record). */
+const ASKED_KINDS: LeaveKind[] = ["vl", "sl", "lwop", "ml"];
+/** Days one request may hold. */
+const DATES_MAX = 60;
 /** Days a year by how a person is employed; leave without pay and other have no limit. */
 export const LEAVE_DAYS: Record<Classification, { vl: number; sl: number }> = {
   regular: { vl: 10, sl: 10 },
@@ -59,6 +66,7 @@ export const KIND_WORDS: Record<LeaveKind, string> = {
   vl: "vacation leave",
   sl: "sick leave",
   lwop: "leave without pay",
+  ml: "maternity / paternity leave",
   other: "leave",
 };
 const FILE_TYPES = [
@@ -71,6 +79,8 @@ const FILE_TYPES = [
 ];
 export const LEAVE_FILE_MAX_BYTES = 10 * 1024 * 1024;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** How far ahead leave may be asked for, in days. */
+const LATEST_AHEAD = 180;
 
 export type LeaveFile = { name: string; mime: string; bytes: Uint8Array };
 
@@ -126,11 +136,12 @@ export async function inTeamOf(db: Runner, leadId: number, personId: number): Pr
   );
 }
 
-/** The working days each line takes, in one go (each person's schedule, the holidays). */
-export async function withDays<T extends { personId: number; from: string; to: string; halfDay: boolean }>(
+/** The working days each line takes, and those without pay, in one go (each person's schedule,
+ *  the holidays), from the line's exact days. */
+export async function withDays<T extends { personId: number; from: string; to: string; dates: LeaveDay[] }>(
   db: Runner,
   lines: T[],
-): Promise<(T & { days: number })[]> {
+): Promise<(T & { days: number; unpaidDays: number })[]> {
   if (!lines.length) return [];
   const first = lines.reduce((low, one) => (one.from < low ? one.from : low), lines[0]?.from ?? "");
   const last = lines.reduce((high, one) => (one.to > high ? one.to : high), lines[0]?.to ?? "");
@@ -140,21 +151,19 @@ export async function withDays<T extends { personId: number; from: string; to: s
     schedulesOf(db, people),
     holidaysOf(db, people, first, last),
   ]);
-  return lines.map((one) => ({
-    ...one,
-    days: leaveDays(
-      one.from,
-      one.to,
-      one.halfDay,
+  return lines.map((one) => {
+    const counted = countDays(
+      one.dates,
       schedules.get(one.personId) ?? DEFAULT_SCHEDULE,
       new Set((holidays.get(one.personId) ?? new Map()).keys()),
-    ),
-  }));
+    );
+    return { ...one, days: counted.days, unpaidDays: counted.unpaid };
+  });
 }
 
 type Row = Omit<
   LeaveLine,
-  "days" | "canDecide" | "canCancel" | "canRevoke" | "canPrint" | "person"
+  "days" | "unpaidDays" | "canDecide" | "canCancel" | "canRevoke" | "canPrint" | "person"
 > & {
   personId: number;
   personName: string;
@@ -171,7 +180,7 @@ const lineColumns = (
     where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= ${today}::date
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
   l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from", to_char(l.to_day, 'YYYY-MM-DD') as "to",
-  l.half_day as "halfDay", l.reason, l.status, l.approver_id::int as "approverId", a.name as approver,
+  l.half_day as "halfDay", ${leaveDatesSql("l")} as dates, l.reason, l.status, l.approver_id::int as "approverId", a.name as approver,
   l.second_approver_id::int as "secondApproverId", s2.name as "secondApprover",
   l.decided_by::int as "decidedById", d.name as "decidedBy", ${iso("l.decided_at")} as "decidedAt", l.decision_note as "decisionNote",
   m.name as "madeBy", ${iso("l.made_at")} as "madeAt",
@@ -301,21 +310,33 @@ export async function balancesOf(
       personId: number;
       from: string;
       to: string;
-      halfDay: boolean;
+      dates: LeaveDay[];
     }>(
       db,
       sql`select kind, status, person_id::int as "personId", to_char(from_day, 'YYYY-MM-DD') as "from",
-          to_char(to_day, 'YYYY-MM-DD') as "to", half_day as "halfDay"
+          to_char(to_day, 'YYYY-MM-DD') as "to", ${leaveDatesSql("person_leave")} as dates
         from person_leave where person_id = ${personId} and status in ('asked', 'approved')
           and extract(year from from_day) = ${year} ${except ? sql`and id <> ${except}` : sql``}`,
     ),
     adjustmentsOf(db, personId, year),
   ]);
   const counted = await withDays(db, found);
+  // A paid kind counts its paid days; days without pay count as leave without pay, whatever the kind.
   const sum = (kind: LeaveKind, status: LeaveStatus) =>
     counted
-      .filter((one) => one.kind === kind && one.status === status)
-      .reduce((total, one) => total + one.days, 0);
+      .filter((one) => one.status === status)
+      .reduce(
+        (total, one) =>
+          total +
+          (kind === "lwop"
+            ? one.kind === "lwop"
+              ? one.days
+              : one.unpaidDays
+            : one.kind === kind
+              ? one.days - one.unpaidDays
+              : 0),
+        0,
+      );
   const balance = (kind: "vl" | "sl"): LeaveBalance => {
     const line = ledger({
       opening: LEAVE_DAYS[classification][kind],
@@ -353,10 +374,18 @@ export async function myLeave(db: Database, me: Me, askedYear?: number | null): 
     askedYear && askedYear > 2000 && askedYear < 2100 ? askedYear : Number(today.slice(0, 4));
   const classification = await classificationOf(db, me.id);
   const approver = await approverOf(db, me.id);
-  const [balances, second, credits, found] = await Promise.all([
+  // The days the calendar offers: a month back (the most any kind goes back) to six months ahead.
+  const earliest = addDays(today, -Math.max(SL_DAYS_BACK, OTHER_DAYS_BACK));
+  const latest = addDays(today, LATEST_AHEAD);
+  const [balances, second, credits, schedules, holidays, title, found] = await Promise.all([
     balancesOf(db, me.id, year, classification),
     secondApproverOf(db, me.id, approver?.id ?? null),
     creditLines(db, me.id, year),
+    schedulesOf(db, [me.id]),
+    holidaysOf(db, [me.id], earliest, latest),
+    approver
+      ? rows<{ title: string | null }>(db, sql`select title from person where id = ${approver.id}`)
+      : Promise.resolve([]),
     rows<Row>(
       db,
       sql`select ${lineColumns(today)} ${fromLines}
@@ -369,6 +398,7 @@ export async function myLeave(db: Database, me: Me, askedYear?: number | null): 
     classification,
     balances,
     approver: approver?.name ?? "HR",
+    approverTitle: title[0]?.title ?? null,
     secondApprover: second?.name ?? null,
     credits,
     rules: {
@@ -376,43 +406,62 @@ export async function myLeave(db: Database, me: Me, askedYear?: number | null): 
       earliestVl: earliestVl(today),
       slProofFromDays: SL_PROOF_FROM_DAYS,
       filesMax: LEAVE_FILES_MAX,
+      earliest,
+      latest,
     },
+    workDays: (schedules.get(me.id) ?? DEFAULT_SCHEDULE).days,
+    holidays: [...(holidays.get(me.id) ?? new Map())].map(([day, one]) => ({ day, name: one.name })),
     lines: await toLines(db, me, found),
   };
 }
 
-/** A person asks for leave, with up to five proof files. */
+/** Days past the credits left: the request isn't filed until the person agrees to file them
+ *  without pay (the HR Portal's way); `fields.unpaid` says how many. */
+export const SPLIT_CODE = "split";
+
+/** A person asks for leave on the days they pick (each whole or half, as the HR Portal), with up
+ *  to five proof files. Days past the credits left go without pay on the same request, once the
+ *  person agrees (`acceptUnpaid`). */
 export async function requestLeave(
   db: Database,
   me: Me,
-  input: { kind: LeaveKind; from: string; to: string; halfDay?: boolean; reason?: string | null },
+  input: {
+    kind: LeaveKind;
+    dates: { day: string; half?: boolean }[];
+    reason?: string | null;
+    acceptUnpaid?: boolean;
+  },
   incoming: LeaveFile | LeaveFile[] | null,
 ): Promise<{ id: number }> {
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
   if (me.role === "ceo" || me.role === "admin")
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's leave is recorded by HR.");
-  if (!KINDS.includes(input.kind))
-    throw new Refusal(400, "invalid", "Pick the kind of leave.", "kind");
+  if (!ASKED_KINDS.includes(input.kind))
+    throw new Refusal(400, "invalid", "Pick the type of leave.", "kind");
   const files = incoming === null ? [] : Array.isArray(incoming) ? incoming : [incoming];
   const today = todayManila();
-  if (!DAY.test(input.from)) throw new Refusal(400, "invalid", "Pick the first day.", "from");
-  const to = input.halfDay ? input.from : input.to;
-  if (!DAY.test(to) || to < input.from)
-    throw new Refusal(400, "invalid", "The last day comes on or after the first.", "to");
-  if (input.from < addDays(today, -30) || to > addDays(today, 180))
-    throw new Refusal(
-      400,
-      "invalid",
-      "Ask for days from a month back to six months ahead.",
-      "from",
-    );
-  const late = leaveStartRefusal(input.kind, input.from, today);
-  if (late) throw new Refusal(400, "invalid", late, "from");
-  if (input.from.slice(0, 4) !== to.slice(0, 4))
-    throw new Refusal(400, "invalid", "Ask for each year's days on their own.", "to");
+  const asked = Array.isArray(input.dates) ? input.dates : [];
+  if (!asked.length) throw new Refusal(400, "invalid", "Pick at least one date.", "dates");
+  if (asked.length > DATES_MAX)
+    throw new Refusal(400, "invalid", `Pick at most ${DATES_MAX} days at a time.`, "dates");
+  const byDay = new Map<string, boolean>();
+  for (const one of asked) {
+    if (typeof one?.day !== "string" || !DAY.test(one.day))
+      throw new Refusal(400, "invalid", "Pick the days on the calendar.", "dates");
+    byDay.set(one.day, Boolean(one.half));
+  }
+  const picked = [...byDay].sort(([a], [b]) => (a < b ? -1 : 1));
+  const from = picked[0]?.[0] as string;
+  const to = picked[picked.length - 1]?.[0] as string;
+  if (from < addDays(today, -Math.max(SL_DAYS_BACK, OTHER_DAYS_BACK)) || to > addDays(today, LATEST_AHEAD))
+    throw new Refusal(400, "invalid", "Ask for days from a month back to six months ahead.", "dates");
+  const late = leaveStartRefusal(input.kind, from, today);
+  if (late) throw new Refusal(400, "invalid", late, "dates");
+  if (from.slice(0, 4) !== to.slice(0, 4))
+    throw new Refusal(400, "invalid", "Ask for each year's days on their own.", "dates");
   const reason = clean(input.reason) ?? null;
-  if (input.kind === "other" && !reason)
-    throw new Refusal(400, "invalid", "Say what the leave is for.", "reason");
+  // The reason is asked of every leave, as in the HR Portal.
+  if (!reason) throw new Refusal(400, "invalid", "Say the reason for the leave.", "reason");
   if (files.length > LEAVE_FILES_MAX)
     throw new Refusal(400, "invalid", `Attach at most ${LEAVE_FILES_MAX} files.`, "file");
   for (const file of files) {
@@ -422,23 +471,28 @@ export async function requestLeave(
       throw new Refusal(400, "invalid", "A file is empty or over 10 MB.", "file");
   }
   const classification = await classificationOf(db, me.id);
-  const [days] = await withDays(db, [
-    { personId: me.id, from: input.from, to, halfDay: Boolean(input.halfDay) },
+  // Only working days are kept: a rest day or a holiday needs no leave.
+  const [schedules, holidays] = await Promise.all([
+    schedulesOf(db, [me.id]),
+    holidaysOf(db, [me.id], from, to),
   ]);
-  if (!days?.days)
-    throw new Refusal(
-      400,
-      "invalid",
-      "Those days are rest days or holidays: no leave needed.",
-      "from",
-    );
-  if (input.kind === "sl" && days.days >= SL_PROOF_FROM_DAYS && !files.length)
+  const schedule = schedules.get(me.id) ?? DEFAULT_SCHEDULE;
+  const holidaySet = new Set((holidays.get(me.id) ?? new Map()).keys());
+  let dates: LeaveDay[] = picked
+    .filter(([day]) => isWorkDay(day, schedule, holidaySet))
+    .map(([day, half]) => ({ day, half, unpaid: false }));
+  if (!dates.length)
+    throw new Refusal(400, "invalid", "Those days are rest days or holidays: no leave needed.", "dates");
+  const days = countDays(dates, schedule, holidaySet).days;
+  if (input.kind === "sl" && days >= SL_PROOF_FROM_DAYS && !files.length)
     throw new Refusal(
       400,
       "invalid",
       `Sick leave of ${SL_PROOF_FROM_DAYS} days or more needs a medical certificate (a photo or a PDF).`,
       "file",
     );
+  const first = dates[0]?.day as string;
+  const last = dates[dates.length - 1]?.day as string;
   const approver = await approverOf(db, me.id);
   const second = await secondApproverOf(db, me.id, approver?.id ?? null);
   // Kept before the transaction, so a slow upload never holds a lock.
@@ -447,23 +501,21 @@ export async function requestLeave(
     kept.push(await keepFile("leave", { ...file, name: file.name.trim().slice(0, 120) || "paper" }));
   const made = await db.transaction(async (tx) => {
     await tx.execute(sql`select id from person where id = ${me.id} for update`);
-    const [overlap] = await rows<{ from: string; to: string }>(
+    const [overlap] = await rows<{ day: string }>(
       tx,
-      sql`select to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
-        from person_leave where person_id = ${me.id} and status in ('asked', 'approved')
-          and from_day <= ${to}::date and to_day >= ${input.from}::date limit 1`,
+      sql`select to_char(d.day, 'YYYY-MM-DD') as day
+        from person_leave l join person_leave_day d on d.leave_id = l.id
+        where l.person_id = ${me.id} and l.status in ('asked', 'approved')
+          and d.day in (${sql.join(
+            dates.map((one) => sql`${one.day}::date`),
+            sql`, `,
+          )})
+        order by d.day limit 1`,
     );
     if (overlap)
-      throw new Refusal(
-        409,
-        "taken",
-        `You already have leave on ${spanWords(overlap.from, overlap.to)}.`,
-        "from",
-      );
+      throw new Refusal(409, "taken", `You already have leave on ${spanWords(overlap.day, overlap.day)}.`, "dates");
     if (input.kind === "vl" || input.kind === "sl") {
-      const balance = (await balancesOf(tx, me.id, Number(input.from.slice(0, 4)), classification))[
-        input.kind
-      ];
+      const balance = (await balancesOf(tx, me.id, Number(first.slice(0, 4)), classification))[input.kind];
       if (!balance.allotted)
         throw new Refusal(
           400,
@@ -471,35 +523,44 @@ export async function requestLeave(
           `${classification === "probationary" ? "On probation" : "As you are employed"} there is no ${KIND_WORDS[input.kind]}: ask for leave without pay.`,
           "kind",
         );
-      if (days.days > balance.left)
-        throw new Refusal(
-          400,
-          "invalid",
-          `Only ${balance.left} days of ${KIND_WORDS[input.kind]} are left this year: ask for the rest as leave without pay.`,
-          "kind",
-        );
+      if (days > balance.left) {
+        const split = splitUnpaid(dates, balance.left);
+        const unpaid = countDays(split, schedule, holidaySet).unpaid;
+        if (!input.acceptUnpaid)
+          throw new Refusal(
+            409,
+            SPLIT_CODE,
+            `Only ${balance.left} ${balance.left === 1 ? "day" : "days"} of ${KIND_WORDS[input.kind]} are left this year: ${unpaid} ${unpaid === 1 ? "day" : "days"} would be filed without pay.`,
+            "unpaid",
+            { unpaid: String(unpaid) },
+          );
+        dates = split;
+      }
     }
+    const halfDay = dates.length === 1 && Boolean(dates[0]?.half);
     const [line] = await rows<{ id: number }>(
       tx,
       sql`insert into person_leave (person_id, kind, from_day, to_day, half_day, reason, status, approver_id,
           second_approver_id, made_by)
-        values (${me.id}, ${input.kind}, ${input.from}::date, ${to}::date, ${Boolean(input.halfDay)}, ${reason},
+        values (${me.id}, ${input.kind}, ${first}::date, ${last}::date, ${halfDay}, ${reason},
           'asked', ${approver?.id ?? null}, ${second?.id ?? null}, ${me.id})
         returning id::int as id`,
     );
     const id = line?.id as number;
+    await keepLeaveDays(tx, id, dates);
     for (const file of kept)
       await tx.execute(
         sql`insert into leave_file (leave_id, name, mime, size, data, key)
           values (${id}, ${file.name}, ${file.mime}, ${file.size}, ${file.data}, ${file.key})`,
       );
+    const unpaid = countDays(dates, schedule, holidaySet).unpaid;
     await notify(tx, {
       to: [
         ...(approver ? [approver.id] : await peopleIn(tx, ["hr"])),
         ...(second ? [second.id] : []),
       ],
       kind: "leave_request",
-      title: `${me.name} asks for ${KIND_WORDS[input.kind]}: ${spanWords(input.from, to)}`,
+      title: `${me.name} asks for ${KIND_WORDS[input.kind]}: ${datesWords(dates)}${unpaid ? ` (${unpaid} without pay)` : ""}`,
       body: reason,
       link: "/hr/leave?view=waiting",
       key: `leave:${id}:asked`,
@@ -507,6 +568,16 @@ export async function requestLeave(
     return { id };
   });
   return made;
+}
+
+/** A leave's days in words: one stretch as "15 Dec – 19 Dec", else each day ("15, 17 Dec"). */
+export function datesWords(dates: readonly LeaveDay[]): string {
+  const first = dates[0]?.day;
+  const last = dates[dates.length - 1]?.day;
+  if (!first || !last) return "";
+  const span = Math.round((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86_400_000) + 1;
+  if (span === dates.length) return spanWords(first, last);
+  return dates.map((one) => dayWords(one.day) + (one.half ? " (half)" : "")).join(", ");
 }
 
 /** An approver (the first, the second, or HR) approves a request or refuses it with a word; the

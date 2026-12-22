@@ -1,7 +1,7 @@
 // What the API sends and takes: hr leave. All of them are re-exported by ../types.ts.
 import type { VisitStatus } from "./field";
 import type { Classification, Company } from "./hr-people";
-import type { LeaveKind } from "./hr-time";
+import type { LeaveDay, LeaveKind } from "./hr-time";
 
 // ---- HR: leave asked for by people, decided by whom they report to (HR when none). ----
 
@@ -27,7 +27,10 @@ export type LeaveLine = {
   from: string;
   to: string;
   halfDay: boolean;
+  /** Its exact days, each whole or half; and the working days of them without pay. */
+  dates: LeaveDay[];
   days: number;
+  unpaidDays: number;
   reason: string | null;
   status: LeaveStatus;
   /** Who decides it while asked (null: HR). */
@@ -112,8 +115,21 @@ export type MyLeave = {
   secondApprover: string | null;
   /** HR's adjustments to this year's credits. */
   credits: LeaveCreditLine[];
-  /** The rules the ask form keeps (vacation notice, proof for sick leave, files). */
-  rules: { vlNoticeDays: number; earliestVl: string; slProofFromDays: number; filesMax: number };
+  /** Whom the request goes to first: their job title too (null for HR). */
+  approverTitle: string | null;
+  /** The rules the ask form keeps (vacation notice, proof for sick leave, files), and the days the
+   *  calendar offers: from `earliest` (a month back) to `latest` (six months ahead). */
+  rules: {
+    vlNoticeDays: number;
+    earliestVl: string;
+    slProofFromDays: number;
+    filesMax: number;
+    earliest: string;
+    latest: string;
+  };
+  /** For the calendar: the weekdays the person works (0 Sunday … 6 Saturday) and their holidays. */
+  workDays: number[];
+  holidays: { day: string; name: string }[];
   lines: LeaveLine[];
 };
 
