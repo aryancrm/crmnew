@@ -163,11 +163,11 @@ export function MyDayButton({ inMenu = false }: { /** In the phone's side menu: 
         />
         {day.working ? (
           <>
-            <span className="hidden sm:inline">In since </span>
+            <span className="hidden sm:inline">Clocked in </span>
             {clock(fieldRunning && fieldDay.data?.day ? fieldDay.data.day.startedAt : day.timeIn)}
           </>
         ) : (
-          `Done · ${hours(day.workedMinutes)}`
+          `Clocked out · ${hours(day.workedMinutes)}`
         )}
       </button>
       {open && (
@@ -274,9 +274,9 @@ export function AtWorkCard() {
           label="working now"
           middle={String(data.counts.working)}
           slices={[
-            { label: "Working now", value: data.counts.working, color: "#059669" },
-            { label: "Done for the day", value: data.counts.done, color: "#0ea5e9" },
-            { label: "Not in yet", value: data.counts.notIn, color: "#f59e0b" },
+            { label: "Clocked in", value: data.counts.working, color: "#059669" },
+            { label: "Clocked out", value: data.counts.done, color: "#0ea5e9" },
+            { label: "Not yet clocked in", value: data.counts.notIn, color: "#f59e0b" },
             { label: "On leave", value: data.counts.onLeave, color: "#8b5cf6" },
           ]}
         />

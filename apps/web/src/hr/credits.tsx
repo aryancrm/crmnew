@@ -122,7 +122,7 @@ function AdjustDialog({ data, onClose }: { data: LeaveCredits; onClose: () => vo
   return (
     <Dialog
       title={`Adjust ${data.name}'s ${data.year} credits`}
-      sub="Add days (2) or take them off (-1); half days allowed. A wrong line is reversed, never changed."
+      sub="Enter days to add (2) or deduct (-1); half days are allowed. An incorrect entry is reversed, never edited."
       onClose={onClose}
       busy={action.busy}
     >

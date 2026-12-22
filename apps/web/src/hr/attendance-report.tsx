@@ -23,6 +23,14 @@ export const LEAVE_WORDS: Record<LeaveKind, string> = {
   ml: "Maternity / Paternity",
   other: "Other",
 };
+/** A leave's full name, as the HR Portal writes it. */
+export const LEAVE_NAMES: Record<LeaveKind, string> = {
+  vl: "Vacation Leave",
+  sl: "Sick Leave",
+  lwop: "Leave Without Pay",
+  ml: "Maternity / Paternity Leave",
+  other: "Other Leave",
+};
 const LEAVE_SHORT: Record<LeaveKind, string> = { vl: "VL", sl: "SL", lwop: "LWOP", ml: "ML", other: "Other" };
 
 type Sort = "hours" | "late" | "absent" | "leave" | "name";
@@ -102,7 +110,7 @@ export function AttendanceReportPage() {
             <div className="mt-1 text-sm text-slate-700">
               {t.present} of {days(askedDays)} working {askedDays === 1 ? "day" : "days"}
             </div>
-            <div className="text-xs text-slate-400">leave days left out</div>
+            <div className="text-xs text-slate-400">leave days not counted</div>
           </div>
         </div>
         <div className={`${CARD} p-4`}>

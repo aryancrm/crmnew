@@ -53,7 +53,7 @@ export function ApprovalsPage() {
         title="Pay Approvals"
         sub={
           data.can.decide
-            ? "Salary changes and payrolls HR sent for your yes. Nothing changes until you approve."
+            ? "Salary changes and payrolls submitted by HR for your approval. No change takes effect until you approve it."
             : "What you sent to the CEO, and the answers. You can take one back until the CEO answers."
         }
       />

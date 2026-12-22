@@ -275,7 +275,7 @@ export function MyLeavePage() {
           ))}
           {waiting.length === 0 && (
             <li>
-              <EmptyState title="Nothing waiting.">
+              <EmptyState title="No pending requests.">
                 {lines.length
                   ? "Every leave you filed has its answer: see History."
                   : "Leave you file with File a leave shows here until it is decided, then under History."}
@@ -307,7 +307,7 @@ export function MyLeavePage() {
             ))}
             {history.length === 0 && (
               <li>
-                <EmptyState title={lines.length ? "Nothing here." : "No leave filed yet."}>
+                <EmptyState title={lines.length ? "No records found." : "No leave filed yet."}>
                   {lines.length ? null : "Press File a leave: it takes under a minute, and you'll see the decision here."}
                 </EmptyState>
               </li>
@@ -619,7 +619,7 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
     event.preventDefault();
     const done = await action.run(async () => {
       if (!picked.length) throw new ApiFailure(400, "invalid", "Pick at least one date.", "dates");
-      if (!reason.trim()) throw new ApiFailure(400, "invalid", "Say the reason for the leave.", "reason");
+      if (!reason.trim()) throw new ApiFailure(400, "invalid", "Please enter the reason for your leave.", "reason");
       if (needProof && !files.length)
         throw new ApiFailure(400, "invalid", `Sick leave of ${mine.rules.slProofFromDays} days or more needs a medical certificate.`, "file");
       const body = new FormData();

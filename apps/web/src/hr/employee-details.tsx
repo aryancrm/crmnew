@@ -71,7 +71,7 @@ const SEPARATION_REASONS = ["Resigned", "Immediate Resignation", "AWOL", "End of
 const APPROVERS_MAX = 5;
 const EMAILS_MAX = 3;
 
-const EMPTY = "Nothing to show yet";
+const EMPTY = "No records yet";
 const longDay = (day: string | null) =>
   day
     ? new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", {
@@ -404,7 +404,7 @@ function Grid({ children }: { children: ReactNode }) {
   return <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">{children}</dl>;
 }
 
-/** A field as read: its label, then the value or "Nothing to show yet". */
+/** A field as read: its label, then the value or "No records yet". */
 function Shown({ label, children, full }: { label: string; children?: ReactNode; full?: boolean }) {
   const empty = children === null || children === undefined || children === "";
   return (

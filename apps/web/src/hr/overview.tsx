@@ -38,7 +38,7 @@ export function PeopleOverviewPage() {
         />
         <Tile label="Vacant seats" value={count(data.vacant)} sub="Positions nobody holds" icon={UserX} tone={data.vacant ? "warn" : "plain"} to="/vacant-seats" />
         <Tile
-          label="Waiting for your yes"
+          label="For Your Approval"
           value={count(waiting)}
           sub={`${data.payChangesWaiting} salary · ${data.payrollWaiting} payroll`}
           icon={BadgeCheck}

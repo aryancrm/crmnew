@@ -62,7 +62,7 @@ export function PortalHome() {
             tone={now && now.kind === "work" && !now.timeIn ? "warn" : "plain"}
           />
           <Tile
-            label="Leave left"
+            label="Leave Balance"
             icon={CalendarDays}
             value={leave.data ? `${leave.data.balances.vl.left} VL · ${leave.data.balances.sl.left} SL` : dash}
             sub={asked ? `${asked} request${asked === 1 ? "" : "s"} waiting` : "Ask for leave or a form"}
@@ -80,7 +80,7 @@ export function PortalHome() {
             label="Papers to sign"
             icon={FileText}
             value={papers.data ? String(toSign) : dash}
-            sub={toSign ? "Waiting for you" : "Nothing waiting"}
+            sub={toSign ? "Awaiting your signature" : "None pending"}
             tone={toSign ? "warn" : "plain"}
             to="/me/documents"
           />

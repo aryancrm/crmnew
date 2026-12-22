@@ -14,7 +14,7 @@ import { useMe } from "../auth";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
 import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
-import { LEAVE_WORDS } from "./attendance-report";
+import { LEAVE_NAMES } from "./attendance-report";
 import { FixLineRow } from "./corrections";
 import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeaveDetails, LeavePapers, PrintLink, spanWords } from "./my-leave";
 import { EmptyState } from "../no-results";
@@ -158,7 +158,7 @@ export function LeaveListPage() {
             )}
             {month && (
               <Button small variant="quiet" onClick={() => set("month", null)}>
-                Every month
+                All months
               </Button>
             )}
             <Button
@@ -170,7 +170,7 @@ export function LeaveListPage() {
               <ChevronLeft size={16} />
             </Button>
             <span className="min-w-28 text-center text-sm font-semibold text-slate-800">
-              {month ? monthName(month) : "Every month"}
+              {month ? monthName(month) : "All months"}
             </span>
             <Button
               small
@@ -247,7 +247,7 @@ function Line({ line }: { line: LeaveLine }) {
           <Link to={month} onClick={(event) => event.stopPropagation()} className="font-semibold text-slate-900 hover:text-emerald-700">
             {named(line.person.id, line.person.name)}
           </Link>
-          <span className="text-slate-700">{LEAVE_WORDS[line.kind]} leave</span>
+          <span className="text-slate-700">{LEAVE_NAMES[line.kind]}</span>
           <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
           <span
@@ -261,11 +261,11 @@ function Line({ line }: { line: LeaveLine }) {
             line.person.team,
             line.reason,
             line.status === "asked"
-              ? `with ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
+              ? `Approver: ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
               : null,
-            line.decidedBy && line.status !== "asked" ? `by ${line.decidedBy}` : null,
-            line.revokedBy ? `revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
-            line.madeBy !== line.person.name ? `recorded by ${line.madeBy}` : null,
+            line.decidedBy && line.status !== "asked" ? `${line.status === "approved" ? "Approved" : line.status === "refused" ? "Rejected" : "Decided"} by ${line.decidedBy}` : null,
+            line.revokedBy ? `Revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
+            line.madeBy !== line.person.name ? `Filed by ${line.madeBy}` : null,
           ]
             .filter(Boolean)
             .join(" · ")}

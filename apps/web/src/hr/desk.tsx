@@ -66,7 +66,7 @@ export function HrDeskPage() {
           to="/hr/attendance"
         />
         <Tile
-          label="Waiting for you"
+          label="For Your Approval"
           value={count(toDo)}
           sub={toDo ? "Leave, forms, fixes and sign-ups" : "All clear"}
           icon={ClipboardList}
@@ -85,7 +85,7 @@ export function HrDeskPage() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-          <Panel title="Waiting for you" count={toDo}>
+          <Panel title="For Your Approval" count={toDo}>
             <ul className="divide-y divide-slate-100">
               <Row icon={CalendarDays} label="Leave requests" n={waiting.leave} to="/hr/leave" />
               <Row icon={ClipboardList} label="Forms (overtime, official business…)" n={waiting.forms} to="/hr/leave" />

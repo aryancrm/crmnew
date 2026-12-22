@@ -605,7 +605,7 @@ const SignBox = ({
 }) => (
   <TextBox
     title={`Sign ${label}'s part`}
-    sub="Sign once they have nothing left to return or settle with your desk. Your signature goes on the clearance."
+    sub="Sign once the employee has no items to return or accounts to settle with your department. Your signature will appear on the clearance."
     label="Anything still owed, or a note (optional)"
     field="note"
     button="Sign"

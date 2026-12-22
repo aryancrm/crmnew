@@ -61,7 +61,7 @@ export function TimekeepingPage() {
         </h2>
         {data.review.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-slate-500">
-            {data.range ? "Nothing to review: the biometrics and the CRM agree." : "No workbook imported yet."}
+            {data.range ? "No discrepancies found between the biometric records and the CRM." : "No workbook imported yet."}
           </p>
         ) : (
           <div className="overflow-x-auto">

@@ -212,7 +212,7 @@ export function ImportPage() {
                 {action.busy ? "Saving…" : `Save ${passing} row${passing === 1 ? "" : "s"}`}
               </Button>
               {result.counts.problem + result.counts.not_found > 0 && (
-                <span className="text-xs text-slate-500">The rows with a problem are left out.</span>
+                <span className="text-xs text-slate-500">Rows with errors are skipped.</span>
               )}
             </div>
           )}
