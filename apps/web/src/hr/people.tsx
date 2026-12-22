@@ -3,21 +3,15 @@
 // hands them over; the system sends nothing. Leaving keeps the record.
 
 import { areaPlace } from "../team/hq-name";
-import { sayNext } from "../toast";
 import type {
-  CivilStatus,
   Classification,
   Company,
-  Gender,
   HrHistory,
   HrPaperKind,
   HrPapers,
-  HrPositions,
-  WorkArrangement,
   HrPeople,
   HrPerson,
   HrPersonRow,
-  HrRecordInput,
   HrSchedules,
   JoinerForm,
   JoinerMade,
@@ -33,7 +27,6 @@ import {
   FilePlus,
   FileText,
   KeyRound,
-  Pencil,
   Search,
   Upload,
   UserPlus,
@@ -45,14 +38,12 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { Avatar } from "../account/avatar";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { FIELD } from "../org/dialogs";
 import { smaller } from "../photo";
-import { LeaveCreditsBox } from "./credits";
+import { EmployeeDetails } from "./employee-details";
 import { weekdaysWords } from "./schedules";
-import { type WorkTown, WorkTownPicker } from "./work-town";
 import {
   Button,
   CARD,
@@ -91,23 +82,11 @@ const dayWords = (day: string | null) =>
         timeZone: "UTC",
       })
     : "—";
-const when = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat("en-PH", {
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: "Asia/Manila",
-      }).format(new Date(iso))
-    : "Not yet";
 /** Pesos typed on a form → whole centavos; empty stays empty. */
 const centavos = (typed: string) => {
   const value = typed.replace(/[₱,\s]/g, "");
   return value === "" ? null : Math.round(Number(value) * 100);
 };
-const pesosOf = (value: number | null) =>
-  value === null ? "" : String(value / 100);
 /** A password HR can read out: 10 letters and digits, no look-alikes. */
 function makePassword(): string {
   const letters = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -722,7 +701,7 @@ export function HrPersonPage() {
     queryKey: ["hr", "person", id],
     queryFn: () => api<HrPerson>(`/api/hr/people/${id}`),
   });
-  const [open, setOpen] = useState<"edit" | "login" | "left" | "schedule" | "move" | null>(null);
+  const [open, setOpen] = useState<"login" | "left" | "schedule" | "move" | null>(null);
   const data = query.data;
   if (!data) return <PageState query={query} what="the record" />;
   const mine = me?.id === data.personId;
@@ -797,233 +776,47 @@ export function HrPersonPage() {
           {mine ? "My record" : data.name}
         </span>
       </nav>
-      <article className={`${CARD} overflow-hidden`}>
-        <div
-          aria-hidden="true"
-          className="m-2 h-24 rounded-xl bg-gradient-to-br from-emerald-100 via-teal-50 to-sky-100 sm:h-32"
-        />
-        <div className="px-5 pb-6 sm:px-8">
-          <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-16">
-            <span className="rounded-full bg-white p-1 shadow-[0_2px_8px_rgb(15_23_42/0.08)]">
-              <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
-            </span>
-            {(data.can.edit || data.can.leave || data.can.back || data.can.login) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {data.can.edit && (
-                  <Button onClick={() => setOpen("edit")}>
-                    <Pencil size={15} /> Edit record
-                  </Button>
-                )}
-                {/* The login, here with the rest (7 Dec: it was only at the page's foot). */}
-                {data.can.login && (
-                  <Button onClick={() => setOpen("login")}>
-                    <KeyRound size={15} /> Login
-                  </Button>
-                )}
-                {data.can.edit && (
-                  <Link
-                    to={`/hr/documents?person=${data.personId}`}
-                    className="inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    <FileText size={15} /> Documents
-                  </Link>
-                )}
-                {data.can.leave && (
-                  <Button onClick={() => setOpen("move")}>
-                    <ArrowRightLeft size={15} /> Move
-                  </Button>
-                )}
-                {data.can.leave && (
-                  <Button variant="danger" onClick={() => setOpen("left")}>
-                    Mark as left
-                  </Button>
-                )}
-                {data.can.back && <BackAtWork personId={data.personId} />}
-              </div>
-            )}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-balance text-slate-900">
-              {data.name}
-            </h1>
-            <StagePill stage={data.stage} hireDate={r.hireDate} />
-          </div>
-          <p className="mt-1 text-sm text-slate-500">
-            {[r.position ?? data.roleLabel, data.seat?.team, ownName]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <dl className="mt-6 grid grid-cols-2 gap-y-5 border-b border-slate-100 pb-6 sm:grid-cols-4">
-            {(
-              [
-                ["Employee ID", r.employeeCode],
-                ["Login ID", data.loginId],
-                ["Reports to", data.seat?.boss ?? null],
-                ["Started", dayWords(r.hireDate)],
-              ] as [string, string | null][]
-            ).map(([label, value], index) => (
-              <div
-                key={label}
-                className={`flex min-w-0 flex-col gap-1 ${index % 2 ? "border-l border-slate-100 pl-5" : "pr-5"} ${index === 2 ? "sm:border-l sm:pl-5" : ""} ${index === 1 ? "sm:pr-5" : ""}`}
-              >
-                <dt className="text-sm text-slate-500">{label}</dt>
-                <dd
-                  className={`truncate text-lg tabular-nums ${value ? "font-semibold text-slate-900" : "text-amber-700"}`}
-                  title={value ?? undefined}
-                >
-                  {value ?? "Not set"}
-                </dd>
-                {label === "Login ID" && data.can.login && (
-                  <button
-                    type="button"
-                    onClick={() => setOpen("login")}
-                    className="self-start text-[13px] font-semibold text-[#c2410c] hover:underline"
-                  >
-                    Change or give to someone
-                  </button>
-                )}
-              </div>
-            ))}
-          </dl>
-          {data.missing.length > 0 && data.stage !== "left" && (
-            <Notice className="mt-5" icon={FileText} title="Missing on the record">
+      <EmployeeDetails
+        data={data}
+        showCredits={Boolean(me && TRAIL_ROLES.includes(me.role) && data.role !== "admin")}
+        onChangeSchedule={data.can.schedule ? () => setOpen("schedule") : undefined}
+        notice={
+          data.missing.length > 0 && data.stage !== "left" ? (
+            <Notice className="mt-4" icon={FileText} title="Missing on the record">
               {data.missing.join(", ")}.
             </Notice>
-          )}
-          <div className="divide-y divide-slate-100">
-            {section(
-              "Job",
-              "Their seat, schedule and where they work.",
-              facts([
-                [
-                  "Seat",
-                  data.seat ? `${data.seat.title} · ${data.seat.team}` : "No seat",
-                ],
-                ["Channel", data.seat?.channel ?? null],
-                ["Area", data.seat?.area ?? null],
-                [
-                  "Schedule",
-                  `${data.schedule.name}${data.schedule.id === null ? " (company default)" : ""} · ${data.schedule.start}–${data.schedule.end}, ${weekdaysWords(data.schedule.days)}`,
-                ],
-                ["Employed as", CLASS[r.classification]],
-                ["Works", r.workArrangement ? ARRANGEMENT[r.workArrangement] : null],
-                [
-                  "Work town",
-                  r.workTown
-                    ? `${r.workTown}, ${r.workProvince}`
-                    : r.holidayPlace
-                      ? `Not set: local holidays follow ${r.holidayPlace.town ?? r.holidayPlace.province} (the seat's area)`
-                      : null,
-                ],
-                ["Company phone", r.companyPhone],
-                ["Equipment", r.issuedEquipment],
-                ["Job description", r.jobDescription],
-                [
-                  "Regular since",
-                  r.regularizedOn ? dayWords(r.regularizedOn) : null,
-                ],
-                ...(data.stage === "left"
-                  ? ([
-                      ["Left", dayWords(r.leftOn)],
-                      ["Why", r.leftReason],
-                    ] as [string, ReactNode][])
-                  : []),
-              ]),
-              data.can.schedule && (
-                <Button small onClick={() => setOpen("schedule")}>
-                  <Pencil size={14} /> Change schedule
-                </Button>
-              ),
+          ) : null
+        }
+        actions={
+          <>
+            {/* The login, here with the rest (7 Dec: it was only at the page's foot). */}
+            {data.can.login && (
+              <Button onClick={() => setOpen("login")}>
+                <KeyRound size={15} /> Login
+              </Button>
             )}
-            {section(
-              "Contact",
-              "How to reach them, and who to call in an emergency.",
-              facts([
-                ["Mobile", r.mobile],
-                ["Personal email", r.personalEmail],
-                ["Birthday", r.birthDate ? dayWords(r.birthDate) : null],
-                ["Address", r.address],
-                [
-                  "Emergency",
-                  r.emergencyName
-                    ? `${r.emergencyName}${r.emergencyRelation ? ` (${r.emergencyRelation})` : ""}${r.emergencyPhone ? ` · ${r.emergencyPhone}` : ""}`
-                    : null,
-                ],
-              ]),
+            {data.can.edit && (
+              <Link
+                to={`/hr/documents?person=${data.personId}`}
+                className="inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <FileText size={15} /> Documents
+              </Link>
             )}
-            {section(
-              "Personal",
-              "Family and schooling, as on their papers.",
-              facts([
-                ["Gender", r.gender ? GENDER[r.gender] : null],
-                ["Civil status", r.civilStatus ? CIVIL[r.civilStatus] : null],
-                ["Citizenship", r.citizenship],
-                ["Spouse", r.spouseName],
-                ["Parents", [r.fatherName, r.motherName].filter(Boolean).join(" · ") || null],
-                [
-                  "Education",
-                  [r.education, r.course, r.school].filter(Boolean).join(" · ") || null,
-                ],
-              ]),
+            {data.can.leave && (
+              <Button onClick={() => setOpen("move")}>
+                <ArrowRightLeft size={15} /> Move
+              </Button>
             )}
-            {(data.can.edit || mine) &&
-              section(
-                "Pay and IDs",
-                mine ? "Only you and HR see this." : "Only HR and they see this.",
-                facts([
-                  [
-                    "Salary",
-                    r.salary !== null ? `${peso(r.salary)} a month` : null,
-                  ],
-                  [
-                    "Allowance",
-                    r.allowance !== null ? `${peso(r.allowance)} a month` : null,
-                  ],
-                  [
-                    "Bank",
-                    [r.bankName, r.bankAccount].filter(Boolean).join(" · ") || null,
-                  ],
-                  ["SSS", shown(r.sss)],
-                  ["PhilHealth", shown(r.philhealth)],
-                  ["Pag-IBIG", shown(r.pagibig)],
-                  ["TIN", shown(r.tin)],
-                  [
-                    "Not covered",
-                    r.payExempt
-                      ? (
-                          [
-                            ["sss", "SSS"],
-                            ["philhealth", "PhilHealth"],
-                            ["pagibig", "Pag-IBIG"],
-                            ["tax", "Tax"],
-                          ] as const
-                        )
-                          .filter(([key]) => r.payExempt?.[key])
-                          .map(([, label]) => label)
-                          .join(", ") || null
-                      : null,
-                  ],
-                ]),
-              )}
-            {section(
-              "Login",
-              "How they sign in to Bishnoi One.",
-              facts([
-                ["Login ID", data.loginId],
-                [
-                  "Last signed in",
-                  data.login === "off" ? "Switched off" : when(data.lastSignIn),
-                ],
-              ]),
-              data.can.login && (
-                <Button small onClick={() => setOpen("login")}>
-                  <KeyRound size={14} /> Change login
-                </Button>
-              ),
+            {data.can.leave && (
+              <Button variant="danger" onClick={() => setOpen("left")}>
+                Mark as left
+              </Button>
             )}
-          </div>
-        </div>
-      </article>
+            {data.can.back && <BackAtWork personId={data.personId} />}
+          </>
+        }
+      />
       {(data.history.length > 0 || data.career.length > 0) &&
         box(
           "Job history",
@@ -1063,14 +856,8 @@ export function HrPersonPage() {
       {(mine || (me && TRAIL_ROLES.includes(me.role))) && (
         <HrPaperList personId={data.personId} name={data.name} />
       )}
-      {me && TRAIL_ROLES.includes(me.role) && data.role !== "admin" && (
-        <LeaveCreditsBox personId={data.personId} />
-      )}
       {me && TRAIL_ROLES.includes(me.role) && (
         <HrTrail personId={data.personId} />
-      )}
-      {open === "edit" && (
-        <RecordDialog person={data} onClose={() => setOpen(null)} />
       )}
       {open === "login" && (
         <LoginDialog person={data} onClose={() => setOpen(null)} />
@@ -1476,390 +1263,6 @@ function HrTrail({ personId }: { personId: number }) {
 }
 
 // ------------------------------------------------------------------ HR's dialogs on a person
-
-const RECORD_TEXT: [keyof HrRecordInput, string, string?][] = [
-  ["employeeCode", "Employee ID"],
-  ["position", "Position"],
-  ["department", "Department"],
-  ["mobile", "Mobile", "0917 555 0101"],
-  ["personalEmail", "Personal email", "name@gmail.com"],
-  ["address", "Address"],
-  ["emergencyName", "Emergency contact"],
-  ["emergencyRelation", "Their relation", "Mother"],
-  ["emergencyPhone", "Emergency mobile"],
-  ["bankName", "Bank"],
-  ["bankAccount", "Account number"],
-  ["sss", "SSS"],
-  ["philhealth", "PhilHealth"],
-  ["pagibig", "Pag-IBIG"],
-  ["tin", "TIN"],
-  // 15 on: personal and work details (HR's portal kept them).
-  ["citizenship", "Citizenship", "Filipino"],
-  ["spouseName", "Spouse"],
-  ["fatherName", "Father"],
-  ["motherName", "Mother"],
-  ["education", "Highest education", "College"],
-  ["school", "School"],
-  ["course", "Course", "BS Pharmacy"],
-  ["companyPhone", "Company phone", "0917 555 0101"],
-  ["issuedEquipment", "Issued equipment", "Laptop, company phone"],
-  ["jobDescription", "Job description"],
-];
-const GENDER: Record<Gender, string> = { female: "Female", male: "Male" };
-const CIVIL: Record<CivilStatus, string> = {
-  single: "Single",
-  married: "Married",
-  widowed: "Widowed",
-  separated: "Separated",
-};
-const ARRANGEMENT: Record<WorkArrangement, string> = {
-  office: "Office",
-  field: "Field",
-  hybrid: "Hybrid",
-  remote: "Remote",
-};
-
-function RecordDialog({
-  person,
-  onClose,
-}: {
-  person: HrPerson;
-  onClose: () => void;
-}) {
-  const queries = useQueryClient();
-  const action = useAction();
-  const r = person.record;
-  const [text, setText] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      RECORD_TEXT.map(([key]) => [
-        key,
-        (r[key as keyof typeof r] as string | null) ?? "",
-      ]),
-    ),
-  );
-  const [company, setCompany] = useState<Company>(r.company);
-  const [classification, setClassification] = useState<Classification>(
-    r.classification,
-  );
-  const [days, setDays] = useState({
-    hireDate: r.hireDate,
-    regularizedOn: r.regularizedOn ?? "",
-    birthDate: r.birthDate ?? "",
-  });
-  const [pay, setPay] = useState({
-    salary: pesosOf(r.salary),
-    allowance: pesosOf(r.allowance),
-  });
-  const [choice, setChoice] = useState({
-    gender: r.gender ?? "",
-    civilStatus: r.civilStatus ?? "",
-    workArrangement: r.workArrangement ?? "",
-  });
-  const [workTown, setWorkTown] = useState<WorkTown>(
-    r.workTown && r.workProvince ? { town: r.workTown, province: r.workProvince } : null,
-  );
-  const positions = useQuery({
-    queryKey: ["hr", "positions"],
-    queryFn: () => api<HrPositions>("/api/hr/positions"),
-  });
-  const offered = (positions.data?.positions ?? []).filter(
-    (one) => !one.archived || one.name === r.position,
-  );
-  const [exempt, setExempt] = useState(
-    r.payExempt ?? {
-      sss: false,
-      philhealth: false,
-      pagibig: false,
-      tax: false,
-    },
-  );
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const body: HrRecordInput = {
-      company,
-      classification,
-      hireDate: days.hireDate,
-      regularizedOn: days.regularizedOn || null,
-      birthDate: days.birthDate || null,
-      salary: centavos(pay.salary),
-      allowance: centavos(pay.allowance),
-      gender: (choice.gender || null) as Gender | null,
-      civilStatus: (choice.civilStatus || null) as CivilStatus | null,
-      workArrangement: (choice.workArrangement || null) as WorkArrangement | null,
-      workTown: workTown?.town ?? null,
-      workProvince: workTown?.province ?? null,
-      ...(r.payExempt
-        ? {
-            noSss: exempt.sss,
-            noPhilhealth: exempt.philhealth,
-            noPagibig: exempt.pagibig,
-            noTax: exempt.tax,
-          }
-        : {}),
-    };
-    for (const [key] of RECORD_TEXT)
-      (body as Record<string, string | null>)[key] = text[key]?.trim() || null;
-    // A new salary or allowance waits for the CEO's yes (1 Dec): said on saving.
-    const payMoved = (body.salary ?? null) !== (r?.salary ?? null) || (body.allowance ?? null) !== (r?.allowance ?? null);
-    sayNext(`/api/hr/people/${person.personId}`, payMoved ? "Saved · the pay change waits for the CEO's yes" : null);
-    const done = await action.run(() =>
-      api(`/api/hr/people/${person.personId}`, { method: "PATCH", body }),
-    );
-    if (done) {
-      await queries.invalidateQueries({ queryKey: ["hr"] });
-      onClose();
-    }
-  }
-  const input = (key: string, label: string, placeholder?: string) => (
-    <Label key={key} text={label} error={action.at(key)}>
-      <input
-        value={text[key] ?? ""}
-        onChange={(event) =>
-          setText((now) => ({ ...now, [key]: event.target.value }))
-        }
-        className={FIELD}
-        placeholder={placeholder}
-      />
-    </Label>
-  );
-  const pick = (from: number, to: number) =>
-    RECORD_TEXT.slice(from, to).map(([key, label, placeholder]) =>
-      input(key, label, placeholder),
-    );
-  const select = <K extends keyof typeof choice>(
-    key: K,
-    label: string,
-    options: Record<string, string>,
-  ) => (
-    <Label key={key} text={label} error={action.at(key)}>
-      <select
-        value={choice[key]}
-        onChange={(event) => setChoice((now) => ({ ...now, [key]: event.target.value }))}
-        className={FIELD}
-      >
-        <option value="">Not said</option>
-        {Object.entries(options).map(([value, words]) => (
-          <option key={value} value={value}>
-            {words}
-          </option>
-        ))}
-      </select>
-    </Label>
-  );
-
-  return (
-    <Dialog
-      title={`${person.name}'s record`}
-      onClose={onClose}
-      busy={action.busy}
-      wide
-    >
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <Section title="Job">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Label text="Employed as" error={action.at("classification")}>
-              <select
-                value={classification}
-                onChange={(event) =>
-                  setClassification(event.target.value as Classification)
-                }
-                className={FIELD}
-              >
-                {Object.entries(CLASS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            {pick(0, 1)}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Position" error={action.at("position")}>
-              <select
-                value={text.position ?? ""}
-                onChange={(event) => setText((now) => ({ ...now, position: event.target.value }))}
-                className={FIELD}
-              >
-                <option value="">None</option>
-                {r.position && !offered.some((one) => one.name === r.position) && (
-                  <option value={r.position}>{r.position}</option>
-                )}
-                {offered.map((one) => (
-                  <option key={one.id} value={one.name}>
-                    {one.name}
-                    {one.archived ? " (archived)" : ""}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1 block text-xs text-slate-500">
-                Not on the list? Add it in <Link to="/hr/positions" className="text-emerald-700 underline">Positions</Link>.
-              </span>
-            </Label>
-            {pick(2, 3)}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {select("workArrangement", "Works", ARRANGEMENT)}
-            {pick(22, 24)}
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">Work town (their local holidays follow it)</span>
-            <WorkTownPicker value={workTown} onChange={setWorkTown} />
-            {!workTown && r.holidayPlace?.from === "area" && (
-              <span className="text-xs text-slate-500">
-                Empty: their seat's area's first city counts ({r.holidayPlace.town ?? r.holidayPlace.province}).
-              </span>
-            )}
-            {action.at("workTown") && (
-              <span className="text-xs font-medium text-rose-700">{action.at("workTown")}</span>
-            )}
-          </div>
-          <Label text="Job description" error={action.at("jobDescription")}>
-            <textarea
-              value={text.jobDescription ?? ""}
-              onChange={(event) => setText((now) => ({ ...now, jobDescription: event.target.value }))}
-              className={`${FIELD} min-h-20`}
-              maxLength={2000}
-            />
-          </Label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Hired on" error={action.at("hireDate")}>
-              <input
-                type="date"
-                value={days.hireDate}
-                onChange={(event) =>
-                  setDays((now) => ({ ...now, hireDate: event.target.value }))
-                }
-                className={FIELD}
-              />
-            </Label>
-            <Label text="Regular since" error={action.at("regularizedOn")}>
-              <input
-                type="date"
-                value={days.regularizedOn}
-                onChange={(event) =>
-                  setDays((now) => ({
-                    ...now,
-                    regularizedOn: event.target.value,
-                  }))
-                }
-                className={FIELD}
-              />
-            </Label>
-          </div>
-        </Section>
-        <Section title="Contact">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {pick(3, 5)}
-            <Label text="Birthday" error={action.at("birthDate")}>
-              <input
-                type="date"
-                value={days.birthDate}
-                onChange={(event) =>
-                  setDays((now) => ({ ...now, birthDate: event.target.value }))
-                }
-                className={FIELD}
-              />
-            </Label>
-            {pick(5, 6)}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">{pick(6, 9)}</div>
-        </Section>
-        <Section title="Personal">
-          <div className="grid gap-3 sm:grid-cols-3">
-            {select("gender", "Gender", GENDER)}
-            {select("civilStatus", "Civil status", CIVIL)}
-            {pick(15, 16)}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">{pick(16, 19)}</div>
-          <div className="grid gap-3 sm:grid-cols-3">{pick(19, 22)}</div>
-        </Section>
-        <Section title="Pay and IDs">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Salary (₱ a month)" error={action.at("salary")}>
-              <input
-                value={pay.salary}
-                onChange={(event) =>
-                  setPay((now) => ({ ...now, salary: event.target.value }))
-                }
-                className={FIELD}
-                inputMode="decimal"
-              />
-            </Label>
-            <Label text="Allowance (₱ a month)" error={action.at("allowance")}>
-              <input
-                value={pay.allowance}
-                onChange={(event) =>
-                  setPay((now) => ({ ...now, allowance: event.target.value }))
-                }
-                className={FIELD}
-                inputMode="decimal"
-              />
-            </Label>
-            {pick(9, 11)}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-4">{pick(11, 15)}</div>
-          {r.payExempt && (
-            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-700">
-              <legend className="mb-1 text-xs font-semibold text-slate-600">
-                Not covered on payslips (a foreign national, Pag-IBIG waived)
-              </legend>
-              {(
-                [
-                  ["sss", "No SSS"],
-                  ["philhealth", "No PhilHealth"],
-                  ["pagibig", "No Pag-IBIG"],
-                  ["tax", "No withholding tax"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={exempt[key]}
-                    onChange={(event) =>
-                      setExempt((now) => ({
-                        ...now,
-                        [key]: event.target.checked,
-                      }))
-                    }
-                    className="size-4 accent-emerald-600"
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
-          )}
-        </Section>
-        <Problem
-          message={action.general([
-            "company",
-            "classification",
-            "hireDate",
-            "regularizedOn",
-            "birthDate",
-            "salary",
-            "allowance",
-            "gender",
-            "civilStatus",
-            "workArrangement",
-            "workTown",
-            "workProvince",
-            ...RECORD_TEXT.map(([key]) => key),
-          ])}
-        />
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Saving…" : "Save"}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 
 function LoginDialog({
   person,

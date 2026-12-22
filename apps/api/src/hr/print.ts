@@ -27,7 +27,7 @@ import type {
 import { schedulesOf } from "./attendance";
 import { countDays, leaveDatesSql } from "./leave-days";
 import { holidayNamesOf } from "./holidays";
-import { mayReadForm, secondOf } from "./forms";
+import { mayReadForm, moreOf, secondOf } from "./forms";
 import { datesWords, KIND_WORDS, mayReadLeave } from "./leave";
 import { OT_TYPES } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
@@ -152,6 +152,7 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
       approverId: number | null;
       approver: string | null;
       secondApproverId: number | null;
+      moreIds: number[];
       decidedById: number | null;
       decidedBy: string | null;
       decidedRole: string | null;
@@ -171,7 +172,7 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
   >(
     db,
     sql`select ${personColumns}, l.person_id::int as "personId", l.approver_id::int as "approverId", a.name as approver,
-        l.second_approver_id::int as "secondApproverId", l.decided_by::int as "decidedById", d.name as "decidedBy",
+        l.second_approver_id::int as "secondApproverId", l.more_approver_ids::int[] as "moreIds", l.decided_by::int as "decidedById", d.name as "decidedBy",
         d.role as "decidedRole", ${iso("l.decided_at")} as "decidedAt", l.made_by::int as "madeById", ${iso("l.made_at")} as "madeAt",
         l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from", to_char(l.to_day, 'YYYY-MM-DD') as "to", l.half_day as "halfDay",
         ${leaveDatesSql("l")} as dates, l.reason, l.status, l.decision_note as note,
@@ -195,10 +196,12 @@ export async function leavePrintout(db: Database, me: Me, leaveId: number): Prom
     new Set(holidays.keys()),
   );
   const days = counted.days;
-  // Decided by whom it went to (first or second approver): the superior's box; by HR: HR's.
+  // Decided by anyone it went to (its Reports To): the superior's box; by HR: HR's.
   const byApprover =
     line.decidedById !== null &&
-    (line.decidedById === line.approverId || line.decidedById === line.secondApproverId);
+    (line.decidedById === line.approverId ||
+      line.decidedById === line.secondApproverId ||
+      line.moreIds.includes(line.decidedById));
   const byHr = line.decidedById !== null && !byApprover;
   const ownFiling = line.madeById === line.personId;
   return {
@@ -261,6 +264,7 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
       personId: number;
       approverId: number | null;
       secondApproverId: number | null;
+      moreIds: number[];
       approver: string | null;
       headById: number | null;
       headBy: string | null;
@@ -284,7 +288,7 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
   >(
     db,
     sql`select ${personColumns}, f.person_id::int as "personId", f.approver_id::int as "approverId", a.name as approver,
-        ${secondOf} as "secondApproverId", f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById", d.name as "decidedBy",
+        ${secondOf} as "secondApproverId", ${moreOf} as "moreIds", f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById", d.name as "decidedBy",
         ${iso("f.decided_at")} as "decidedAt", ${iso("f.made_at")} as "madeAt", f.kind, to_char(f.day, 'YYYY-MM-DD') as day,
         to_char(f.from_time, 'HH24:MI') as "from", to_char(f.to_time, 'HH24:MI') as "to", f.place, f.reason, f.details,
         f.ot_type as "otType", f.ot_minutes as "otMinutes", f.ot_night_minutes as "otNight", f.status,
@@ -350,7 +354,12 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
   }
   if (row.note) fields.push({ label: "Note", value: row.note });
   // Head Requisition: the head signs the employee's and the superior's boxes when filing.
-  const byApprover = row.decidedById !== null && row.decidedById === row.approverId;
+  // Decided by anyone it went to (its Reports To): the superior's box; by HR: HR's.
+  const byApprover =
+    row.decidedById !== null &&
+    (row.decidedById === row.approverId ||
+      row.decidedById === row.secondApproverId ||
+      row.moreIds.includes(row.decidedById));
   const byHr = row.decidedById !== null && !byApprover;
   const head = row.headById !== null;
   return {

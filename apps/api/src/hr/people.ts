@@ -31,11 +31,14 @@ import {
   seatRow,
 } from "../org/service";
 import { ROLE_LABEL, type Role } from "../people/roles";
+import { folded, namePart, shownName } from "../account/profile";
+import { approversOf } from "./leave";
 import type {
   CivilStatus,
   Classification,
   Company,
   Gender,
+  PaperStatus,
   WorkArrangement,
   HrLoginInput,
   HrPeople,
@@ -231,12 +234,25 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     department: string | null;
     hireDate: string;
     regularizedOn: string | null;
+    trainingDate: string | null;
+    newDesignation: string | null;
+    positionCategory: string | null;
+    contractStatus: PaperStatus | null;
+    jobDescriptionStatus: PaperStatus | null;
+    companyRulesStatus: PaperStatus | null;
     leftOn: string | null;
     leftReason: string | null;
     mobile: string | null;
+    contactNumber: string | null;
+    zohoEmail: string | null;
+    workEmail: string | null;
     personalEmail: string | null;
     birthDate: string | null;
     address: string | null;
+    currentAddress: string | null;
+    firstName: string | null;
+    middleName: string | null;
+    lastName: string | null;
     emergencyName: string | null;
     emergencyPhone: string | null;
     emergencyRelation: string | null;
@@ -281,7 +297,12 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
         to_char(${LAST_USED} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastSignIn",
         e.status, e.company, e.employee_code as "employeeCode", e.classification, coalesce(e.position, p.title) as position,
         e.department, to_char(e.hire_date, 'YYYY-MM-DD') as "hireDate", to_char(e.regularized_on, 'YYYY-MM-DD') as "regularizedOn",
+        to_char(e.training_date, 'YYYY-MM-DD') as "trainingDate", e.new_designation as "newDesignation",
+        e.position_category as "positionCategory", e.contract_status as "contractStatus",
+        e.job_description_status as "jobDescriptionStatus", e.company_rules_status as "companyRulesStatus",
         to_char(e.left_on, 'YYYY-MM-DD') as "leftOn", e.left_reason as "leftReason", e.mobile, e.personal_email as "personalEmail",
+        e.contact_number as "contactNumber", e.zoho_email as "zohoEmail", e.work_email as "workEmail",
+        e.current_address as "currentAddress", p.first_name as "firstName", p.middle_name as "middleName", p.last_name as "lastName",
         to_char(e.birth_date, 'YYYY-MM-DD') as "birthDate", e.address, e.emergency_name as "emergencyName",
         e.emergency_phone as "emergencyPhone", e.emergency_relation as "emergencyRelation",
         e.gender, e.civil_status as "civilStatus", e.citizenship, e.spouse_name as "spouseName",
@@ -297,7 +318,7 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       where p.id = ${personId}`,
   );
   if (!one) throw new Refusal(404, "not_found", "No such person.");
-  const [history, boss, career, schedule] = await Promise.all([
+  const [history, boss, career, schedule, reportsTo, approverChoices] = await Promise.all([
     rows<HrPerson["history"][number]>(
       db,
       sql`select s.title, u.name as team, to_char(h.starts_on, 'YYYY-MM-DD') as "from",
@@ -320,7 +341,18 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
           (select id from work_schedule where is_default and active limit 1))
         where p.id = ${personId}`,
     ),
+    approversOf(db, personId),
+    // Whom HR may pick in Reports To (the CEO and the Admin never take leave requests).
+    works
+      ? rows<{ id: number; name: string }>(
+          db,
+          sql`select id::int as id, name from person
+            where active and id <> ${personId} and role not in ('ceo', 'admin') order by name`,
+        )
+      : Promise.resolve([]),
   ]);
+  // Two words are a first and a last name; more could be split several ways, so aren't guessed.
+  const words = one.name.trim().split(/\s+/);
   const channel = one.seatId
     ? ((
         await rows<{ name: string }>(
@@ -357,7 +389,15 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
         }
       : null,
     history,
+    reportsTo: {
+      people: [...(reportsTo.first ? [reportsTo.first] : []), ...reportsTo.others],
+      picked: reportsTo.picked,
+    },
+    approverChoices,
     record: {
+      firstName: one.firstName ?? (words.length <= 2 ? (words[0] ?? "") : ""),
+      middleName: one.middleName,
+      lastName: one.lastName ?? (words.length === 2 ? (words[1] ?? "") : ""),
       company: one.company,
       employeeCode: one.employeeCode,
       classification: one.classification,
@@ -365,12 +405,22 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       department: one.department,
       hireDate: one.hireDate,
       regularizedOn: one.regularizedOn,
+      trainingDate: one.trainingDate,
+      newDesignation: one.newDesignation,
+      positionCategory: one.positionCategory,
+      contractStatus: one.contractStatus,
+      jobDescriptionStatus: one.jobDescriptionStatus,
+      companyRulesStatus: one.companyRulesStatus,
       leftOn: one.leftOn,
       leftReason: one.leftReason,
       mobile: one.mobile,
+      contactNumber: one.contactNumber,
+      zohoEmail: one.zohoEmail,
+      workEmail: one.workEmail,
       personalEmail: one.personalEmail,
       birthDate: one.birthDate,
       address: one.address,
+      currentAddress: one.currentAddress,
       emergencyName: one.emergencyName,
       emergencyPhone: one.emergencyPhone,
       emergencyRelation: one.emergencyRelation,
@@ -754,7 +804,9 @@ export async function setLogin(
   });
 }
 
-const RECORD_COLUMNS: Record<keyof HrRecordInput, string> = {
+/** The record's own fields (the name is the person's; Reports To has its own table). */
+type RecordField = Exclude<keyof HrRecordInput, "firstName" | "middleName" | "lastName" | "reportsTo">;
+const RECORD_COLUMNS: Record<RecordField, string> = {
   company: "company",
   employeeCode: "employee_code",
   classification: "classification",
@@ -762,10 +814,22 @@ const RECORD_COLUMNS: Record<keyof HrRecordInput, string> = {
   department: "department",
   hireDate: "hire_date",
   regularizedOn: "regularized_on",
+  trainingDate: "training_date",
+  newDesignation: "new_designation",
+  positionCategory: "position_category",
+  contractStatus: "contract_status",
+  jobDescriptionStatus: "job_description_status",
+  companyRulesStatus: "company_rules_status",
+  leftOn: "left_on",
+  leftReason: "left_reason",
   mobile: "mobile",
+  contactNumber: "contact_number",
+  zohoEmail: "zoho_email",
+  workEmail: "work_email",
   personalEmail: "personal_email",
   birthDate: "birth_date",
   address: "address",
+  currentAddress: "current_address",
   emergencyName: "emergency_name",
   emergencyPhone: "emergency_phone",
   emergencyRelation: "emergency_relation",
@@ -797,17 +861,33 @@ const RECORD_COLUMNS: Record<keyof HrRecordInput, string> = {
   noPagibig: "no_pagibig",
   noTax: "no_tax",
 };
-const DATE_FIELDS = new Set(["hireDate", "regularizedOn", "birthDate"]);
+const DATE_FIELDS = new Set(["hireDate", "regularizedOn", "birthDate", "trainingDate", "leftOn"]);
+/** Email boxes that hold up to three addresses, "first / second / third" (the HR Portal's). */
+const EMAIL_BOXES = new Set(["zohoEmail", "workEmail", "personalEmail"]);
+const EMAILS_MAX = 3;
+/** The fields only a person who left has (the HR Portal's Separation card). */
+const LEFT_FIELDS = new Set(["leftOn", "leftReason"]);
+/** Reports To: a supervisor and up to four more approvers. */
+export const APPROVERS_MAX = 5;
 /** Fields with a fixed set of answers. */
-const CHOICES: Partial<Record<keyof HrRecordInput, string[]>> = {
-  gender: ["female", "male"],
+const CHOICES: Partial<Record<RecordField, string[]>> = {
+  gender: ["female", "male", "other"],
+  contractStatus: ["done", "pending"],
+  jobDescriptionStatus: ["done", "pending"],
+  companyRulesStatus: ["done", "pending"],
   civilStatus: ["single", "married", "widowed", "separated"],
   workArrangement: ["office", "field", "hybrid", "remote"],
 };
 /** The long ones: what HR may write, at most. */
-const TEXT_LIMIT: Partial<Record<keyof HrRecordInput, number>> = {
+const TEXT_LIMIT: Partial<Record<RecordField, number>> = {
   issuedEquipment: 500,
   jobDescription: 2000,
+};
+/** The HR Portal's must-haves: a record is saved with its employee ID, first and last name. */
+const REQUIRED: Partial<Record<keyof HrRecordInput, string>> = {
+  employeeCode: "Type the employee ID.",
+  firstName: "Type the first name.",
+  lastName: "Type the last name.",
 };
 
 /** A position is one of HR's list (Positions): a typo never becomes a new job title. */
@@ -845,14 +925,47 @@ export async function updateRecord(
       input = { ...input, workTown: place.town, workProvince: place.province };
     } else input = { ...input, workTown: null, workProvince: null };
   }
+  for (const [key, words] of Object.entries(REQUIRED) as [keyof HrRecordInput, string][])
+    if (key in input && !text(input[key] as string | null | undefined)) throw new Refusal(400, "invalid", words, key);
+  // The name in parts, as the profile keeps it; the name shown everywhere follows.
+  const naming = "firstName" in input || "lastName" in input || "middleName" in input;
+  const nameParts = naming
+    ? {
+        first: namePart(input.firstName, "firstName", "first name"),
+        middle: namePart(input.middleName, "middleName", "middle name"),
+        last: namePart(input.lastName, "lastName", "last name"),
+      }
+    : null;
+  if (nameParts && !nameParts.first) throw new Refusal(400, "invalid", REQUIRED.firstName as string, "firstName");
+  if (nameParts && !nameParts.last) throw new Refusal(400, "invalid", REQUIRED.lastName as string, "lastName");
+  const approvers = "reportsTo" in input ? [...(input.reportsTo ?? [])] : null;
+  if (approvers) {
+    if (approvers.length > APPROVERS_MAX)
+      throw new Refusal(400, "invalid", `Reports To holds up to ${APPROVERS_MAX} people.`, "reportsTo");
+    if (new Set(approvers).size !== approvers.length)
+      throw new Refusal(400, "invalid", "Each person in Reports To must be different.", "reportsTo");
+    if (approvers.includes(personId))
+      throw new Refusal(400, "invalid", "Nobody reports to themselves.", "reportsTo");
+  }
   const sets: SQL[] = [];
   // What the record becomes, for HR's trail.
   const after: Record<string, string | number | boolean | null> = {};
-  for (const [key, column] of Object.entries(RECORD_COLUMNS) as [keyof HrRecordInput, string][]) {
+  for (const [key, column] of Object.entries(RECORD_COLUMNS) as [RecordField, string][]) {
     if (!(key in input)) continue;
     let value = input[key] as string | number | boolean | null | undefined;
     if (typeof value === "string") value = value.trim() || null;
     if (value === undefined) value = null;
+    if (EMAIL_BOXES.has(key) && value !== null) {
+      const list = String(value)
+        .split("/")
+        .map((one) => one.trim().toLowerCase())
+        .filter(Boolean);
+      if (list.length > EMAILS_MAX)
+        throw new Refusal(400, "invalid", `Up to ${EMAILS_MAX} email addresses here.`, key);
+      if (list.some((one) => !EMAIL.test(one)))
+        throw new Refusal(400, "invalid", "Type each email like name@gmail.com.", key);
+      value = list.join(" / ") || null;
+    }
     if (key.startsWith("no")) {
       if (typeof value !== "boolean")
         throw new Refusal(400, "invalid", "Tick it or leave it.", key);
@@ -880,8 +993,10 @@ export async function updateRecord(
       !PHONE.test(String(value))
     )
       throw new Refusal(400, "invalid", "Type a mobile number, like 0917 555 0101.", key);
-    if (key === "personalEmail" && value !== null && !EMAIL.test(String(value)))
-      throw new Refusal(400, "invalid", "Type an email like name@gmail.com.", key);
+    if (key === "contactNumber" && value !== null && !PHONE.test(String(value)))
+      throw new Refusal(400, "invalid", "Type a phone number, like 0917 555 0101.", key);
+    if (key === "leftReason" && value !== null && String(value).length > 200)
+      throw new Refusal(400, "invalid", "Keep it under 200 characters.", key);
     if (
       (key === "salary" || key === "allowance") &&
       value !== null &&
@@ -892,8 +1007,7 @@ export async function updateRecord(
       pay[key] = value as number | null;
       continue;
     }
-    if ((key === "employeeCode" || key === "personalEmail") && value !== null)
-      value = key === "employeeCode" ? String(value).toUpperCase() : String(value).toLowerCase();
+    if (key === "employeeCode" && value !== null) value = String(value).toUpperCase();
     after[key] = value;
     sets.push(
       DATE_FIELDS.has(key)
@@ -901,7 +1015,7 @@ export async function updateRecord(
         : sql`${sql.raw(column)} = ${value}`,
     );
   }
-  if (!sets.length && !Object.keys(pay).length) return { payWaiting: false };
+  if (!sets.length && !Object.keys(pay).length && !nameParts && !approvers) return { payWaiting: false };
   return change(db, async (tx) => {
     // The record as it was, each field as the form sends it (dates as YYYY-MM-DD).
     const [found] = await rows<Record<string, string | number | boolean | null> & { company: Company }>(
@@ -918,6 +1032,70 @@ export async function updateRecord(
       )} from employee where person_id = ${personId} for update`,
     );
     if (!found) throw new Refusal(404, "not_found", "No such person.");
+    if ([...LEFT_FIELDS].some((key) => key in input)) {
+      const [state] = await rows<{ status: string }>(tx, sql`select status from employee where person_id = ${personId}`);
+      if (state?.status !== "left")
+        throw new Refusal(400, "invalid", "The reason and last day are for someone marked as left.", "leftReason");
+    }
+    if (nameParts) {
+      const [was] = await rows<{ name: string; first: string | null; middle: string | null; last: string | null; suffix: string | null }>(
+        tx,
+        sql`select name, first_name as first, middle_name as middle, last_name as last, name_suffix as suffix
+          from person where id = ${personId} for update`,
+      );
+      if (!was) throw new Refusal(404, "not_found", "No such person.");
+      const first = nameParts.first as string;
+      const last = nameParts.last as string;
+      const name = shownName({ first, middle: nameParts.middle, last, suffix: was.suffix });
+      if (name !== was.name) {
+        // Two taking the same name at the same moment: one after the other (as on the profile).
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('person-name'))`);
+        const taken = new Set([folded(name), folded(`${first}${last}${was.suffix ?? ""}`)]);
+        const others = await rows<{ name: string; first: string | null; last: string | null; suffix: string | null }>(
+          tx,
+          sql`select name, first_name as first, last_name as last, name_suffix as suffix from person where id <> ${personId} and active`,
+        );
+        if (
+          others.some(
+            (one) =>
+              taken.has(folded(one.name)) ||
+              (one.first && one.last && taken.has(folded(`${one.first}${one.last}${one.suffix ?? ""}`))),
+          )
+        )
+          throw new Refusal(409, "name_taken", "Someone at work already has that name.", "lastName");
+      }
+      await tx.execute(
+        sql`update person set name = ${name}, first_name = ${first}, middle_name = ${nameParts.middle}, last_name = ${last}
+          where id = ${personId}`,
+      );
+      Object.assign(found, { firstName: was.first, middleName: was.middle, lastName: was.last });
+      Object.assign(after, { firstName: first, middleName: nameParts.middle, lastName: last });
+    }
+    if (approvers) {
+      const ok = approvers.length
+        ? await rows<{ id: number; name: string }>(
+            tx,
+            sql`select id::int as id, name from person
+              where id in (${sql.join(
+                approvers.map((id) => sql`${id}`),
+                sql`, `,
+              )}) and active and role not in ('ceo', 'admin')`,
+          )
+        : [];
+      if (ok.length !== approvers.length)
+        throw new Refusal(400, "invalid", "Pick people at work for Reports To (not the CEO or the Admin).", "reportsTo");
+      const named = new Map(ok.map((one) => [one.id, one.name]));
+      const before = await approversOf(tx, personId);
+      await tx.execute(sql`delete from hr_approver where person_id = ${personId}`);
+      for (const [index, id] of approvers.entries())
+        await tx.execute(
+          sql`insert into hr_approver (person_id, approver_id, place, set_by) values (${personId}, ${id}, ${index + 1}, ${me.id})`,
+        );
+      // One list now: the second approver named before is in it, or was taken out.
+      await tx.execute(sql`update employee set second_approver_id = null where person_id = ${personId}`);
+      found.reportsTo = [...(before.first ? [before.first] : []), ...before.others].map((one) => one.name).join(", ") || null;
+      after.reportsTo = approvers.map((id) => named.get(id)).join(", ") || null;
+    }
     const position = typeof after.position === "string" ? after.position : null;
     if (position && position !== found.position) await refuseUnknownPosition(tx, position);
     const code = text(input.employeeCode)?.toUpperCase();

@@ -588,11 +588,17 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       "cache-control": "private, max-age=604800, immutable",
     });
   });
+  // An onboarding paper: done or pending (the HR Portal's Onboarding Documents).
+  const paper = z.enum(["done", "pending"], { message: "Pick done or pending." }).nullish();
   app.patch("/api/hr/people/:id", async (c) => {
     const input = await readBody(
       c,
       z
         .object({
+          firstName: z.string().max(60),
+          middleName: words(60),
+          lastName: z.string().max(60),
+          reportsTo: z.array(z.number().int().positive()).max(5, "Reports To holds up to 5 people."),
           company,
           employeeCode: words(40),
           classification,
@@ -600,14 +606,26 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
           department: words(120),
           hireDate: day,
           regularizedOn: day.nullish(),
+          trainingDate: day.nullish(),
+          newDesignation: words(120),
+          positionCategory: words(120),
+          contractStatus: paper,
+          jobDescriptionStatus: paper,
+          companyRulesStatus: paper,
+          leftOn: day.nullish(),
+          leftReason: words(200),
           mobile: words(30),
-          personalEmail: words(200),
+          contactNumber: words(30),
+          zohoEmail: words(620),
+          workEmail: words(620),
+          personalEmail: words(620),
           birthDate: day.nullish(),
           address: words(400),
+          currentAddress: words(400),
           emergencyName: words(120),
           emergencyPhone: words(30),
           emergencyRelation: words(60),
-          gender: z.enum(["female", "male"], { message: "Pick one from the list." }).nullish(),
+          gender: z.enum(["female", "male", "other"], { message: "Pick one from the list." }).nullish(),
           civilStatus: z
             .enum(["single", "married", "widowed", "separated"], { message: "Pick one from the list." })
             .nullish(),

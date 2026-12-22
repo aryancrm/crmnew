@@ -15,7 +15,7 @@ import type { Role } from "../people/roles";
 import type { FixInput, FixLine, FixList, Me } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, checkDay, setDay } from "./attendance";
 import { hrEvent } from "./events";
-import { approverOf, hasReports, isSecondApprover } from "./leave";
+import { approverOf, hasReports, isSecondApprover, pickedBy } from "./leave";
 
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -259,8 +259,9 @@ export async function fixList(
     ? sql`true`
     : !lead
       ? sql`false`
-      : sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`;
+      : sql`(f.person_id in (with recursive team as (select id from person where id = ${me.id}
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})
+        or f.person_id in ${pickedBy(me.id)})`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month ? sql`and to_char(f.day, 'YYYY-MM') = ${month}` : sql``;
   const lines = toLines(

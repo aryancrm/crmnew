@@ -31,7 +31,7 @@ import type {
   OtType,
 } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, formSpan, schedulesOf } from "./attendance";
-import { approverOf, hasReports, inTeamOf, isSecondApprover, LEAD_ROLES, secondApproverOf } from "./leave";
+import { approverOf, approversOf, hasReports, inTeamOf, isSecondApprover, LEAD_ROLES, pickedBy } from "./leave";
 import { dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
 import { holidaysOf } from "./holidays";
@@ -82,6 +82,7 @@ type Row = Omit<
   team: string | null;
   approverId: number | null;
   secondApproverId: number | null;
+  moreIds: number[];
   headById: number | null;
   decidedById: number | null;
   otMinutes: number | null;
@@ -92,15 +93,24 @@ type Row = Omit<
   revokedStage: "approver" | "hr" | null;
 };
 
-/** The second approver HR named on the person's record, as it is now: a form that goes to a
- *  supervisor goes to them too (one that goes straight to HR never does; never the person, never
- *  the first approver again). */
-export const secondOf = sql`(case when f.approver_id is not null then (select s.id::int from employee e join person s on s.id = e.second_approver_id
-    where e.person_id = f.person_id and s.active and s.id <> f.person_id and s.id <> f.approver_id) end)`;
+/** The others in the person's Reports To, as it is now, in order (a form that goes to a supervisor
+ *  goes to them too; one that goes straight to HR never does; never the person, never the first
+ *  approver again): the people HR picked, else the second approver named on the record. */
+const othersOf = sql`(select coalesce(array_agg(o.id order by o.place), '{}') from (
+    select b.id::int as id, a.place from hr_approver a join person b on b.id = a.approver_id
+      where a.person_id = f.person_id and b.active and b.role not in ('ceo', 'admin')
+    union all select s.id::int, 2 from employee e join person s on s.id = e.second_approver_id
+      where e.person_id = f.person_id and s.active
+        and not exists (select 1 from hr_approver x where x.person_id = f.person_id)
+  ) o where o.id <> f.person_id and o.id <> f.approver_id)`;
+/** The second of them. */
+export const secondOf = sql`(case when f.approver_id is not null then (${othersOf})[1] end)`;
+/** The ones after the second (Reports To's places 3 to 5). */
+export const moreOf = sql`(case when f.approver_id is not null then (${othersOf})[2:] else '{}'::int[] end)`;
 
 const columns = (
   today: string,
-) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName", ${secondOf} as "secondApproverId",
+) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName", ${secondOf} as "secondApproverId", ${moreOf} as "moreIds",
   (select u.name from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
     where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= ${today}::date
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
@@ -115,7 +125,16 @@ const fromForms = sql`from hr_form f join person p on p.id = f.person_id left jo
   left join person d on d.id = f.decided_by left join person hb on hb.id = f.head_by
   left join person rv on rv.id = f.revoked_by`;
 
-type Who = { personId: number; approverId: number | null; secondApproverId: number | null; headById: number | null };
+type Who = {
+  personId: number;
+  approverId: number | null;
+  secondApproverId: number | null;
+  moreIds: number[];
+  headById: number | null;
+};
+/** Whether this person is one of whom a form went to (any of its approvers). */
+const named = (row: Who, id: number) =>
+  row.approverId === id || row.secondApproverId === id || (row.moreIds ?? []).includes(id);
 /** Who files and manages a form: the person, or the head who filed overtime for them. */
 const ownerOf = (row: Who) => row.headById ?? row.personId;
 
@@ -124,7 +143,7 @@ const mayDecide = (me: Me, row: Who & { status: string }) =>
   !lookingOnly(me) &&
   me.id !== row.personId &&
   me.id !== row.headById &&
-  (row.approverId === me.id || row.secondApproverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
+  (named(row, me.id) || ATTENDANCE_WRITE_ROLES.includes(me.role));
 const mayCancel = (me: Me, row: Who & { status: string; day: string }, today: string) =>
   !lookingOnly(me) &&
   (ATTENDANCE_WRITE_ROLES.includes(me.role)
@@ -152,7 +171,8 @@ export async function mayReadForm(
   row: Who & { decidedById: number | null },
 ): Promise<boolean> {
   if (
-    [row.personId, row.headById, row.approverId, row.secondApproverId, row.decidedById].includes(me.id) ||
+    [row.personId, row.headById, row.decidedById].includes(me.id) ||
+    named(row, me.id) ||
     ATTENDANCE_ALL_ROLES.includes(me.role)
   )
     return true;
@@ -168,6 +188,7 @@ function toLines(me: Me, found: Row[], teamView = false): FormLine[] {
       team,
       approverId,
       secondApproverId,
+      moreIds,
       headById,
       decidedById,
       otMinutes,
@@ -178,7 +199,7 @@ function toLines(me: Me, found: Row[], teamView = false): FormLine[] {
       revokedStage,
       ...one
     }) => {
-      const who = { personId, approverId, secondApproverId, headById };
+      const who = { personId, approverId, secondApproverId, moreIds, headById };
       return {
         ...one,
         person: { id: personId, name: personName, team },
@@ -201,7 +222,8 @@ function toLines(me: Me, found: Row[], teamView = false): FormLine[] {
         // Lists already hold only what this person may read (a supervisor's team, everyone for HR).
         canPrint:
           one.status === "approved" &&
-          ([personId, headById, approverId, secondApproverId, decidedById].includes(me.id) ||
+          ([personId, headById, decidedById].includes(me.id) ||
+            named(who, me.id) ||
             ATTENDANCE_ALL_ROLES.includes(me.role) ||
             teamView),
       };
@@ -439,12 +461,14 @@ export async function requestForm(db: Database, me: Me, input: FormInput): Promi
         returning id::int as id`,
     );
     const id = made?.id as number;
-    // Whom it goes to, and the second approver HR named on the record (never on a form that goes
+    // Whom it goes to, and the others in the person's Reports To (never on a form that goes
     // straight to HR); the first of them to decide closes it.
-    const second = form.approverId ? await secondApproverOf(tx, form.personId, form.approverId) : null;
+    const others = form.approverId
+      ? (await approversOf(tx, form.personId)).others.filter((one) => one.id !== form.approverId && one.id !== me.id)
+      : [];
     await notify(tx, {
       to: form.approverId
-        ? [form.approverId, ...(second && second.id !== me.id ? [second.id] : [])]
+        ? [form.approverId, ...others.map((one) => one.id)]
         : (await peopleIn(tx, ["hr"])).filter((one) => one !== me.id),
       kind: "form_request",
       title: form.headBy
@@ -473,7 +497,7 @@ type Held = Who & {
   day: string;
   decidedById: number | null;
 };
-const heldColumns = sql`f.person_id::int as "personId", f.approver_id::int as "approverId", ${secondOf} as "secondApproverId",
+const heldColumns = sql`f.person_id::int as "personId", f.approver_id::int as "approverId", ${secondOf} as "secondApproverId", ${moreOf} as "moreIds",
   f.head_by::int as "headById", f.decided_by::int as "decidedById", f.status, f.kind, to_char(f.day, 'YYYY-MM-DD') as day`;
 
 export async function decideForm(
@@ -492,7 +516,7 @@ export async function decideForm(
       throw new Refusal(
         403,
         "not_allowed",
-        "Forms are decided by whom the person reports to, or HR.",
+        "Forms are decided by the people in the person's Reports To, or HR.",
       );
     if (row.kind === "incident" && !input.approve)
       throw new Refusal(400, "invalid", "An incident report is taken in, not refused: mark it handled.", "note");
@@ -672,9 +696,12 @@ export async function formList(
   const today = todayManila();
   const team = lead
     ? sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})
+        or f.person_id in ${pickedBy(me.id)}`
     : sql`false`;
-  const scope = everyone ? sql`true` : sql`(${team} or f.approver_id = ${me.id} or ${secondOf} = ${me.id})`;
+  const scope = everyone
+    ? sql`true`
+    : sql`(${team} or f.approver_id = ${me.id} or ${secondOf} = ${me.id} or ${me.id} = any(${moreOf}))`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month ? sql`and to_char(f.day, 'YYYY-MM') = ${month}` : sql``;
   const lines = toLines(

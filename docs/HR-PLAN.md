@@ -421,8 +421,24 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       second approver HR names on a record now gets the person's forms too, with the bell (they had
       only their leave); the first of the two to decide closes it; never on a form that goes straight
       to HR. Such supervisors get My Team (Leave Requests, Form Requests) in their Employee portal.
-      Test: `hr/supervisors.test.ts`. Still the HR Portal's and not here: up to five approvers on one
-      record (we keep the one whom the person reports to and one second approver).
+      Test: `hr/supervisors.test.ts`. Up to five approvers on one record: step 13.
+  13. *The employee record as the HR Portal's View details* (the user, 22 Dec: "copy that exact one
+      first and what needed to be answered"; **done**): the person's page on HR's desk has the HR
+      Portal's four tabs (Employment, Personal & Contact, Credits, Compensation & IDs) with its cards,
+      fields and names in its order, edited in place (Edit, then Save or Cancel on top). It asks what
+      the HR Portal asked: the employee ID, the first and the last name; the name is kept in parts
+      (the profile's), so the person's profile opens filled in. The HR Portal's fields the record
+      lacked are added (migration 0221): training date, new designation, position category, the
+      onboarding papers done or pending, Zoho / work / personal email (up to three each), contact
+      number, current address, a third gender, the reasons for leaving. **Reports To** is picked by
+      HR as in the HR Portal (the user chose "pick by hand"): a supervisor and up to four more
+      approvers (`hr_approver`), never the CEO or the Admin; each gets the person's leave and forms
+      with the bell and sees them on Leave Requests and Form Requests, the first to decide closes it;
+      a leave keeps the approvers past the second it was filed with (`person_leave.more_approver_ids`),
+      a form reads them as they are now. Nobody picked: the company chart's supervisor and the second
+      approver, as before. Kept as our own page (the user's choice), with job history, papers and the
+      trail below. Not yet: each look at pay and IDs recorded (step 8); the Time In / Time Out stay
+      the person's work schedule (Change schedule). Test: `hr/reports-to.test.ts`.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.
