@@ -2589,7 +2589,7 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && inPortal(pathname)) {
+  if (hasPortal(me) && (inPortal(pathname) || inTeamPortal(me, pathname))) {
     // HR's own pages keep HR's sidebar, with its My Workspace on top, as in the HR Portal (12 Dec).
     if (me.role === "hr" && me.workspace !== "bidding") return withPortalBack(me, deskFor(me));
     return portalSpace(me);
@@ -2606,6 +2606,11 @@ export const PORTAL = "/me";
 const PORTAL_PATHS = ["/me/leave", "/me/payslips", "/me/documents", "/profile"];
 export const inPortal = (path: string): boolean =>
   path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
+/** A supervisor's team pages (Attendance Today, Leave Requests, Form Requests) open in the Employee
+ *  portal, where their My Team is, not in the app they work in (the user, 22 Dec: a Head clicking
+ *  Leave Requests found herself in Sales Hub). HR and the CEO keep them in HR's own menu. */
+export const inTeamPortal = (me: Pick<Me, "role">, path: string): boolean =>
+  me.role !== "hr" && me.role !== "ceo" && underAny(path, TEAM_PORTAL_PATHS);
 
 /** Who has no portal (5 Dec 2026): the Admin, the system's keeper, isn't an employee with leave
  *  and pay here; it opens Administration straight away. */

@@ -29,4 +29,12 @@ describe("HR's sidebar, as the HR Portal's", () => {
     expect(spaceFor(person("finance"), "/me/leave").key).toBe("portal");
     expect(groupTitles("/me/leave", "finance")).not.toContain("People");
   });
+
+  it("opens a supervisor's team pages in the Employee portal, not in Sales Hub (22 Dec)", () => {
+    for (const role of ["manager", "team_lead", "finance"])
+      for (const path of ["/hr/leave", "/hr/leave?of=forms", "/hr/attendance"])
+        expect(spaceFor(person(role), path).key).toBe("portal");
+    // HR keeps them in HR's own menu.
+    expect(spaceFor(person("hr"), "/hr/leave").key).not.toBe("portal");
+  });
 });

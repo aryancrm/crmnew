@@ -57,7 +57,7 @@ import { useAreaNames } from "./team/hq-name";
 import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
-import { allItems, APP_HOME, type Badge, folderOpen, hasPortal, inPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { allItems, APP_HOME, type Badge, folderOpen, hasPortal, inPortal, inTeamPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
@@ -1732,7 +1732,7 @@ function SystemsMenu({ current }: { current: string }) {
   if (me) {
     const apps = workspaceApps(me);
     const portal = hasPortal(me);
-    const here = inPortal(location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
+    const here = inPortal(location.pathname) || inTeamPortal(me, location.pathname) ? "portal" : location.pathname.startsWith("/books") ? "books" : current;
     return (
       <DepartmentsMenu
         dots

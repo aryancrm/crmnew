@@ -33,7 +33,7 @@ import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, Dialog, Label, PageHead, PageState, Pager, Problem, useAction, usePaged } from "../ui";
+import { Button, CARD, Dialog, Label, PageHead, PageState, Pager, Problem, Tabs, useAction, usePaged } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
@@ -129,6 +129,11 @@ export function PrintLink({ to }: { to: string }) {
   );
 }
 
+/** My Leave › History's chips, in the HR Portal's order (All, Waiting, Approved, Denied), with our
+ *  pills' words; then the two the HR Portal folds into All: cancelled and revoked. */
+const HISTORY_VIEWS = ["all", "asked", "approved", "refused", "cancelled", "revoked"] as const;
+type HistoryView = (typeof HISTORY_VIEWS)[number];
+
 export function MyLeavePage() {
   const [params] = useSearchParams();
   const query = useQuery({
@@ -150,9 +155,18 @@ export function MyLeavePage() {
     queryFn: () => api<{ lines: FormLine[] }>("/api/hr/forms/mine"),
   });
   const data = query.data;
+  // The HR Portal's two tabs (the user, 22 Dec: "copy the HR portal on their different tab for the
+  // status of the leave"): My Leave (the credits and what still waits) and History (every leave,
+  // with a chip for each status). The chips say what the pills say (15 Dec: Pending, Rejected).
+  const [tab, setTab] = useState<"leave" | "history">(params.get("tab") === "history" ? "history" : "leave");
+  const [view, setView] = useState<HistoryView>("all");
+  const lines = data?.lines ?? [];
+  const waiting = lines.filter((line) => line.status === "asked");
+  const history = view === "all" ? lines : lines.filter((line) => line.status === view);
   // Ten at a time, as the HR Portal's My Leave (the user, 12 Dec: no long lists).
   const creditsPaged = usePaged(data?.credits ?? [], "", 10);
-  const leavePaged = usePaged(data?.lines ?? [], "", 10);
+  const leavePaged = usePaged(waiting, "", 10);
+  const historyPaged = usePaged(history, view, 10);
   const formsPaged = usePaged(forms.data?.lines ?? [], "", 10);
   const fixesPaged = usePaged(fixes.data?.lines ?? [], "", 10);
   if (!data) return <PageState query={query} what="your leave" />;
@@ -206,6 +220,16 @@ export function MyLeavePage() {
         }
       />
       {!formsOnly && (
+        <Tabs<"leave" | "history">
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: "leave", label: "My Leave" },
+            { key: "history", label: lines.length ? `History (${lines.length})` : "History" },
+          ]}
+        />
+      )}
+      {!formsOnly && tab === "leave" && (
         <>
       <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
         {card("Vacation leave", b.vl, STRIP[0] ?? "")}
@@ -244,19 +268,53 @@ export function MyLeavePage() {
         </section>
       )}
       <section className={`${CARD} overflow-hidden`}>
+        <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">Waiting for a decision</h2>
         <ul className="divide-y divide-slate-100">
           {leavePaged.shown.map((line) => (
             <MyLine key={line.id} line={line} />
           ))}
-          {data.lines.length === 0 && (
+          {waiting.length === 0 && (
             <li>
-              <EmptyState title="No leave asked for this year.">Leave you file with File a leave shows here with where it stands.</EmptyState>
+              <EmptyState title="Nothing waiting.">
+                {lines.length
+                  ? "Every leave you filed has its answer: see History."
+                  : "Leave you file with File a leave shows here until it is decided, then under History."}
+              </EmptyState>
             </li>
           )}
         </ul>
         <Pager paged={leavePaged} />
       </section>
         </>
+      )}
+      {!formsOnly && tab === "history" && (
+        <section className={`${CARD} overflow-hidden`}>
+          <div className="border-b border-slate-100 px-3 py-2.5">
+            <Tabs<HistoryView>
+              wrap
+              value={view}
+              onChange={setView}
+              tabs={HISTORY_VIEWS.map((key) => ({
+                key,
+                label: key === "all" ? "All" : LEAVE_STATUS[key].word,
+                count: key === "all" ? lines.length : lines.filter((line) => line.status === key).length,
+              }))}
+            />
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {historyPaged.shown.map((line) => (
+              <MyLine key={line.id} line={line} />
+            ))}
+            {history.length === 0 && (
+              <li>
+                <EmptyState title={lines.length ? "Nothing here." : "No leave filed yet."}>
+                  {lines.length ? null : "Press File a leave: it takes under a minute, and you'll see the decision here."}
+                </EmptyState>
+              </li>
+            )}
+          </ul>
+          <Pager paged={historyPaged} />
+        </section>
       )}
       {formsOnly && (
         <>
