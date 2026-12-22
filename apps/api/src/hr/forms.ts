@@ -299,7 +299,7 @@ function incidentOf(raw: FormInput["incident"]): IncidentDetails {
 
 /** Checks a form and works out whom it goes to; `fixed` keeps the kind and the person of a
  *  returned form sent again. */
-async function readForm(
+export async function readForm(
   db: Runner,
   me: Me,
   input: FormInput,

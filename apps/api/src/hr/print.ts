@@ -87,7 +87,7 @@ export async function saveSignature(
 
 /** A person's signature as it stood at a moment: the last drawn by then, else the first drawn
  *  after it (someone who drew theirs only when first asked to sign). */
-async function signatureAt(db: Runner, personId: number | null, at: string | null) {
+export async function signatureAt(db: Runner, personId: number | null, at: string | null) {
   if (personId === null || at === null) return null;
   const [found] = await rows<{ mime: string; data: Uint8Array | null; key: string | null }>(
     db,
@@ -257,35 +257,37 @@ const FORM_TITLES: Record<FormKind, string> = {
   incident: "Incident Report",
 };
 
-/** The printout of an approved form (an incident report taken in). */
-export async function formPrintout(db: Database, me: Me, formId: number): Promise<Printout> {
-  const [row] = await rows<
-    Person & {
-      personId: number;
-      approverId: number | null;
-      secondApproverId: number | null;
-      moreIds: number[];
-      approver: string | null;
-      headById: number | null;
-      headBy: string | null;
-      decidedById: number | null;
-      decidedBy: string | null;
-      decidedAt: string | null;
-      madeAt: string;
-      kind: FormKind;
-      day: string;
-      from: string | null;
-      to: string | null;
-      place: string | null;
-      reason: string;
-      details: FormDetails | null;
-      otType: OtType | null;
-      otMinutes: number | null;
-      otNight: number | null;
-      status: string;
-      note: string | null;
-    }
-  >(
+/** A form's row, read by whoever may read it (any status). */
+export type FormRow = Person & {
+    personId: number;
+    approverId: number | null;
+    secondApproverId: number | null;
+    moreIds: number[];
+    approver: string | null;
+    headById: number | null;
+    headBy: string | null;
+    decidedById: number | null;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    madeAt: string;
+    kind: FormKind;
+    day: string;
+    from: string | null;
+    to: string | null;
+    place: string | null;
+    reason: string;
+    details: FormDetails | null;
+    otType: OtType | null;
+    otMinutes: number | null;
+    otNight: number | null;
+    status: string;
+    note: string | null;
+  };
+
+/** A form and its signers' boxes, each with the signature in force when they signed (the Word
+ *  form and the printout both use it). */
+export async function formPaper(db: Database, me: Me, formId: number): Promise<{ row: FormRow; signers: Printout["signers"] }> {
+  const [row] = await rows<FormRow>(
     db,
     sql`select ${personColumns}, f.person_id::int as "personId", f.approver_id::int as "approverId", a.name as approver,
         ${secondOf} as "secondApproverId", ${moreOf} as "moreIds", f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById", d.name as "decidedBy",
@@ -301,6 +303,47 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
   if (!row) throw new Refusal(404, "not_found", "No such form.");
   if (!(await mayReadForm(db, me, row)))
     throw new Refusal(403, "not_allowed", "That form isn't yours to print.");
+  // Head Requisition: the head signs the employee's and the superior's boxes when filing.
+  // Decided by anyone it went to (its Reports To): the superior's box; by HR: HR's.
+  const byApprover =
+    row.decidedById !== null &&
+    (row.decidedById === row.approverId ||
+      row.decidedById === row.secondApproverId ||
+      row.moreIds.includes(row.decidedById));
+  const byHr = row.decidedById !== null && !byApprover;
+  const head = row.headById !== null;
+  return {
+    row,
+    signers: await signed(db, [
+      {
+        box: row.kind === "incident" ? "Reported by" : "Employee",
+        id: head ? row.headById : row.personId,
+        name: head ? row.headBy : row.name,
+        at: row.madeAt,
+      },
+      ...(row.kind === "incident" || row.kind === "eod"
+        ? []
+        : [
+            {
+              box: "Immediate superior",
+              id: head ? row.headById : byApprover ? row.decidedById : row.approverId,
+              name: head ? row.headBy : byApprover ? row.decidedBy : row.approver,
+              at: head ? row.madeAt : byApprover ? row.decidedAt : null,
+            },
+          ]),
+      {
+        box: "Human Resources",
+        id: byHr ? row.decidedById : null,
+        name: byHr ? row.decidedBy : null,
+        at: byHr ? row.decidedAt : null,
+      },
+    ]),
+  };
+}
+
+/** The printout of an approved form (an incident report taken in). */
+export async function formPrintout(db: Database, me: Me, formId: number): Promise<Printout> {
+  const { row, signers } = await formPaper(db, me, formId);
   if (row.status !== "approved")
     throw new Refusal(409, "invalid", "Only an approved form is printed.");
   const fields: Printout["fields"] = [{ label: "Date", value: dayWords(row.day) }];
@@ -353,15 +396,6 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
     );
   }
   if (row.note) fields.push({ label: "Note", value: row.note });
-  // Head Requisition: the head signs the employee's and the superior's boxes when filing.
-  // Decided by anyone it went to (its Reports To): the superior's box; by HR: HR's.
-  const byApprover =
-    row.decidedById !== null &&
-    (row.decidedById === row.approverId ||
-      row.decidedById === row.secondApproverId ||
-      row.moreIds.includes(row.decidedById));
-  const byHr = row.decidedById !== null && !byApprover;
-  const head = row.headById !== null;
   return {
     kind: row.kind,
     title: FORM_TITLES[row.kind],
@@ -373,30 +407,7 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
     status: row.kind === "incident" ? "Taken in" : "Approved",
     fields,
     table,
-    signers: await signed(db, [
-      {
-        box: row.kind === "incident" ? "Reported by" : "Employee",
-        id: head ? row.headById : row.personId,
-        name: head ? row.headBy : row.name,
-        at: row.madeAt,
-      },
-      ...(row.kind === "incident" || row.kind === "eod"
-        ? []
-        : [
-            {
-              box: "Immediate superior",
-              id: head ? row.headById : byApprover ? row.decidedById : row.approverId,
-              name: head ? row.headBy : byApprover ? row.decidedBy : row.approver,
-              at: head ? row.madeAt : byApprover ? row.decidedAt : null,
-            },
-          ]),
-      {
-        box: "Human Resources",
-        id: byHr ? row.decidedById : null,
-        name: byHr ? row.decidedBy : null,
-        at: byHr ? row.decidedAt : null,
-      },
-    ]),
+    signers,
   };
 }
 

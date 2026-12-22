@@ -52,6 +52,7 @@ import {
   returnForm,
   revokeForm,
 } from "./forms";
+import { DOCX_MIME, formDocx, previewFormDocx } from "./form-docx";
 import { formPrintout, leavePrintout, mySignature, SIGNATURE_MAX_BYTES, saveSignature } from "./print";
 import { MOVE_KINDS } from "../org/service";
 import { hrQueue } from "./queue";
@@ -134,6 +135,8 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     "/api/hr/leave/conversion",
     "/api/hr/credits/*",
     "/api/hr/print/*",
+    "/api/hr/forms/preview",
+    "/api/hr/forms/:id/docx",
     "/api/hr/documents/*",
     "/api/hr/import/*",
     "/api/hr/export/*",
@@ -363,6 +366,18 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     const input = await readBody(c, formBody);
     return c.json(await requestForm(db, c.get("me"), input));
   });
+  // The HR Portal's Word form: a preview before sending (nothing saved), and a filed form's file.
+  const docxBody = (c: Context<Env>, file: { name: string; bytes: Buffer }) =>
+    c.body(new Uint8Array(file.bytes), 200, {
+      "content-type": DOCX_MIME,
+      "content-disposition": `inline; filename="${file.name.replace(/[^\w .,()-]/g, "")}"`,
+      "x-content-type-options": "nosniff",
+    });
+  app.post("/api/hr/forms/preview", async (c) => {
+    const input = await readBody(c, formBody);
+    return docxBody(c, await previewFormDocx(db, c.get("me"), input));
+  });
+  app.get("/api/hr/forms/:id/docx", async (c) => docxBody(c, await formDocx(db, c.get("me"), idParam(c))));
   app.post("/api/hr/forms/:id/decide", async (c) => {
     const input = await readBody(c, z.object({ approve: z.boolean(), note: words(300) }));
     await decideForm(db, c.get("me"), idParam(c), input);
