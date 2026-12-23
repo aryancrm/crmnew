@@ -315,18 +315,89 @@ function pageProfile() {
   <div class="min-w-0 flex-1 lg:max-w-3xl">${body}</div></div>`;
 }
 
-/* ---------- add forms ---------- */
+/* ---------- add forms: the form on the left, a live summary on the right ---------- */
+const blankForm = (nonemp) => nonemp
+  ? { nonemp: true, first: "", last: "", org: "", purpose: "Audit", apps: "Books (view only)", email: "", until: "" }
+  : { nonemp: false, first: "", middle: "", last: "", suffix: "", mobile: "", personal: "", eid: "", company: "2MG Incorporated", pos: "", title: "", type: "Probationary", hired: "", salary: "", allowance: "", emailMode: "designation", email: "" };
+// One field: its label, the control, then a note or its error. Fields start at the top of their row
+// and every control is one height, so neighbours stay level whatever sits under them.
+const fld = (key, label, control, note = "", req = false, wide = false) => `<div class="grid content-start gap-2 ${wide ? "sm:col-span-2" : ""}"><label for="f-${key}" class="text-sm font-medium leading-5">${label}${req ? ` <span class="text-red-600">*</span>` : ""}</label>${control}<p id="e-${key}" class="min-h-[20px] text-[13px] leading-5 ${S.errs && S.errs[key] ? "text-red-600" : "text-zinc-500"}">${S.errs && S.errs[key] ? esc(S.errs[key]) : note}</p></div>`;
+const inp = (key, attrs = "") => `<input id="f-${key}" data-f="${key}" class="inp" value="${esc(S.form[key])}" ${attrs}>`;
+const sel = (key, opts) => `<select id="f-${key}" data-f="${key}" class="inp">${opts.map(([v, l]) => `<option value="${esc(v)}" ${S.form[key] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+const auto = (key, value) => `<div id="a-${key}" class="flex h-9 items-center gap-2 rounded-md border border-dashed border-zinc-200 bg-zinc-50 px-3 text-sm ${value ? "text-zinc-900" : "text-zinc-400"}">${value ? esc(value) : "Filled from the designation"}</div>`;
+const section = (title, desc, inner) => `<section class="rounded-xl border border-zinc-200 bg-white shadow-sm"><div class="border-b border-zinc-100 px-6 py-4"><h3 class="font-semibold leading-none tracking-tight">${title}</h3><p class="mt-1.5 text-sm text-zinc-500">${desc}</p></div><div class="grid gap-x-5 gap-y-1 px-6 pt-5 pb-2 sm:grid-cols-2">${inner}</div></section>`;
+function required(f) {
+  return f.nonemp
+    ? [["first", "First name"], ["last", "Last name"], ["org", "Organization"], ["email", "Work email"]]
+    : [["first", "First name"], ["last", "Last name"], ["mobile", "Mobile"], ["eid", "Employee ID"], ["pos", "Designation"], ["hired", "Date hired"], ["email", "Work email"]];
+}
+function summaryHtml() {
+  const f = S.form, d = !f.nonemp && f.pos ? S.des[f.pos] : null;
+  const name = [f.first, f.middle, f.last, f.suffix].filter(Boolean).join(" ") || "New " + (f.nonemp ? "account" : "employee");
+  const req = required(f), done = req.filter(([k]) => String(f[k] || "").trim()).length;
+  const row = (k, v) => `<div class="flex justify-between gap-3 py-1.5 text-sm"><span class="text-zinc-500">${k}</span><span class="text-right font-medium">${v || `<span class="font-normal text-zinc-400">—</span>`}</span></div>`;
+  return `<div class="rounded-xl border border-zinc-200 bg-white shadow-sm">
+    <div class="flex items-center gap-3 border-b border-zinc-100 p-5"><span class="grid size-11 place-items-center rounded-full bg-zinc-100 text-sm font-medium">${esc(initials(name) || "?")}</span><div class="min-w-0"><p class="truncate font-semibold">${esc(name)}</p><p class="truncate text-sm text-zinc-500">${f.nonemp ? "Non-employee account" : esc(f.title || (d ? d.name.split(" · ")[0] : "No designation yet"))}</p></div></div>
+    <div class="divide-y divide-zinc-100 px-5">${f.nonemp
+      ? row("Organization", esc(f.org)) + row("Purpose", esc(f.purpose)) + row("Access", esc(f.apps)) + row("Work email", esc(f.email)) + row("Access ends", f.until ? esc(fmt(f.until)) : "No end date")
+      : row("Employee ID", f.eid ? `<span class="font-mono">${esc(f.eid)}</span>` : "") + row("Company", esc(f.company)) + row("Designation", d ? esc(d.name) : "") + row("Territory", d ? esc(d.terr) : "") + row("Reports to", d ? esc(d.mgr) : "") + row("Comes with it", d && d.customers ? `${d.customers} customers · ${d.orders} open orders` : "") + row("Work email", esc(f.email)) + row("Date hired", f.hired ? esc(fmt(f.hired)) : "")}</div>
+    <div class="border-t border-zinc-100 p-5"><div class="mb-2 flex items-center justify-between text-sm"><span class="font-medium">Required fields</span><span class="text-zinc-500">${done} of ${req.length}</span></div>
+      <div class="mb-3 h-1.5 overflow-hidden rounded-full bg-zinc-100"><div class="h-full rounded-full bg-zinc-900" style="width:${Math.round((done / req.length) * 100)}%"></div></div>
+      <ul class="space-y-1 text-sm">${req.map(([k, l]) => { const ok = String(f[k] || "").trim(); return `<li class="flex items-center gap-2 ${ok ? "text-zinc-500" : ""}">${ic(ok ? "circle-check" : "circle", `size-4 ${ok ? "text-emerald-600" : "text-zinc-300"}`)}${l}</li>`; }).join("")}</ul></div>
+    <div class="border-t border-zinc-100 bg-zinc-50/60 p-5 text-[13px] text-zinc-600"><p class="mb-1 font-medium text-zinc-900">When you save</p>${f.nonemp
+      ? "The account can sign in to the apps given. It is not in HR records, headcount, payroll or leave, and it can’t hold a designation."
+      : "The employee appears in HR at once. The designation’s territory, customers, open orders and target are theirs from the date hired. A temporary password is shown once; they change it at first sign-in."}</div>
+    <div class="flex gap-2 border-t border-zinc-100 p-5"><button type="button" class="${PRIMARY} flex-1" data-act="${f.nonemp ? "save-nonemp" : "save-emp"}">${f.nonemp ? "Create account" : "Add employee"}</button><button type="button" class="${OUTLINE}" data-go="${admin() ? "users" : "employees"}">Cancel</button></div></div>`;
+}
 function pageAdd(nonemp) {
-  const back = admin() ? ["users", "Users"] : ["employees", "Employees"];
-  const label = (t, inner, note = "") => `<label class="grid gap-2"><span class="text-sm font-medium">${t}</span>${inner}${note ? `<span class="text-[13px] text-zinc-500">${note}</span>` : ""}</label>`;
+  if (!S.form || S.form.nonemp !== nonemp) { S.form = blankForm(nonemp); S.errs = {}; }
+  const f = S.form, back = admin() ? ["users", "Users"] : ["employees", "Employees"];
+  const vacant = Object.entries(S.des).filter(([k]) => !holder(k));
+  const d = f.pos ? S.des[f.pos] : null;
+  const sections = nonemp ? [
+    section("Account holder", "The person or team who will use this account.",
+      fld("first", "First name", inp("first", `placeholder="Maria"`), "", true) + fld("last", "Last name", inp("last", `placeholder="Santos"`), "", true) +
+      fld("org", "Organization", inp("org", `placeholder="Reyes & Tan Auditing"`), "Their company or firm.", true) + fld("purpose", "Purpose", sel("purpose", [["Audit", "Audit"], ["Consulting", "Consulting"], ["Shared account", "Shared account"], ["System integration", "System integration"]]))),
+    section("Access", "What the account can open, and for how long.",
+      fld("email", "Work email", inp("email", `type="email" placeholder="auditor@2mginc.com"`), "The address they sign in with.", true) + fld("until", "Access ends", inp("until", `type="date"`), "Leave empty for no end date.") +
+      fld("apps", "Apps", sel("apps", [["Books (view only)", "Books (view only)"], ["Finance (view only)", "Finance (view only)"], ["Reports", "Reports"]]), "More can be given in Access Control.", false, true)),
+  ] : [
+    section("Personal information", "The employee’s legal name and how to reach them.",
+      fld("first", "First name", inp("first", `placeholder="Juan" autocomplete="off"`), "", true) + fld("middle", "Middle name", inp("middle", `placeholder="Santos"`)) +
+      fld("last", "Last name", inp("last", `placeholder="Dela Cruz"`), "", true) + fld("suffix", "Suffix", sel("suffix", [["", "None"], ["Jr.", "Jr."], ["Sr.", "Sr."], ["II", "II"], ["III", "III"]])) +
+      fld("mobile", "Mobile number", `<div class="flex"><span class="inline-flex h-9 items-center rounded-l-md border border-r-0 border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500">+63</span><input id="f-mobile" data-f="mobile" class="inp rounded-l-none" inputmode="tel" placeholder="917 123 4567" value="${esc(f.mobile)}"></div>`, "", true) +
+      fld("personal", "Personal email", inp("personal", `type="email" placeholder="juan.delacruz@gmail.com"`), "For payslips and notices outside work.")),
+    section("Employment details", "The designation brings its department, territory, manager and work email.",
+      fld("eid", "Employee ID", `<input id="f-eid" data-f="eid" class="inp font-mono" placeholder="${f.company.startsWith("Getmeds") ? "GPI-0000" : "2MG-0000"}" value="${esc(f.eid)}">`, "Permanent and never reused.", true) +
+      fld("company", "Company", sel("company", [["2MG Incorporated", "2MG Incorporated"], ["Getmeds Philippines Inc.", "Getmeds Philippines Inc."]]), "", true) +
+      fld("pos", "Designation", sel("pos", [["", vacant.length ? "Select a vacant designation" : "No vacant designation"], ...vacant.map(([k, x]) => [k, `${x.name} · ${x.dept}`])]), vacant.length + " vacant", true, true) +
+      fld("dept", "Department", auto("dept", d ? d.dept : "")) + fld("terr", "Territory", auto("terr", d ? d.terr : "")) +
+      fld("mgr", "Reports to", auto("mgr", d ? d.mgr : "")) + fld("title", "Job title", inp("title", `placeholder="${d ? esc(d.name.split(" · ")[0]) : "From the designation"}"`), "Leave as is unless it differs.") +
+      fld("type", "Employment type", sel("type", [["Probationary", "Probationary"], ["Regular", "Regular"], ["Part-time", "Part-time"], ["Intern", "Intern"]]), "", true) +
+      fld("hired", "Date hired", inp("hired", `type="date"`), "Their first working day.", true)),
+    section("Compensation", "Monthly. Visible to HR, the Administrator and the CEO.",
+      fld("salary", "Basic salary", `<div class="flex"><span class="inline-flex h-9 items-center rounded-l-md border border-r-0 border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500">₱</span><input id="f-salary" data-f="salary" class="inp rounded-l-none" inputmode="decimal" placeholder="25,000" value="${esc(f.salary)}"></div>`) +
+      fld("allowance", "Allowance", `<div class="flex"><span class="inline-flex h-9 items-center rounded-l-md border border-r-0 border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500">₱</span><input id="f-allowance" data-f="allowance" class="inp rounded-l-none" inputmode="decimal" placeholder="3,000" value="${esc(f.allowance)}"></div>`)),
+    section("User account", "How the employee signs in to Bishnoi One.",
+      fld("emailMode", "Sign-in email", sel("emailMode", [["designation", "The designation’s work email"], ["other", "Another email"]]), "The designation’s email moves with it if they are reassigned.") +
+      fld("email", "Work email", inp("email", `type="email" ${f.emailMode === "designation" ? "readonly" : ""} placeholder="${f.emailMode === "designation" ? "Filled from the designation" : "name@2mginc.com"}"`), "A temporary password is shown once after saving.", true)),
+  ];
   return `<nav class="mb-4 flex items-center gap-1.5 text-sm text-zinc-500"><button type="button" data-go="${back[0]}" class="hover:text-zinc-900">${back[1]}</button>${ic("chevron-right", "size-3.5")}<span class="text-zinc-900">${nonemp ? "Add non-employee" : "Add employee"}</span></nav>` +
-  head(nonemp ? "Add non-employee account" : "Add employee", nonemp ? "For an external auditor, a consultant or a shared account. Not included in HR records." : "Entered once. With an Employee ID, the employee appears in HR immediately.") +
-  card(`<div class="grid max-w-2xl gap-6 p-6">
-    ${label("Full name", `<input class="inp" id="n-name" value="${nonemp ? "Maria Santos" : "Joy Navarro"}">`)}
-    ${nonemp ? "" : `<div class="grid gap-6 sm:grid-cols-2">${label("Employee ID", `<input class="inp font-mono" id="n-eid" value="2MG-0160">`, "Required. Permanent and never reused.")}${label("Date hired", `<input type="date" class="inp" value="2027-01-05">`)}</div>
-    ${label("Designation", `<select class="inp" id="n-pos"><option value="">Assign later</option>${Object.entries(S.des).filter(([k]) => !holder(k)).map(([k, d]) => `<option value="${k}">${esc(d.name)} · ${esc(d.terr)}</option>`).join("")}</select>`, "The territory, customers and work email come with it.")}`}
-    ${label("Work email", `<input class="inp" id="n-email" value="${nonemp ? "auditor@2mginc.com" : ""}" placeholder="Filled from the designation">`, "A temporary password is shown once after saving.")}
-    <div class="flex gap-2"><button type="button" class="${PRIMARY}" data-act="${nonemp ? "save-nonemp" : "save-emp"}">Save</button><button type="button" class="${OUTLINE}" data-go="${back[0]}">Cancel</button></div></div>`);
+    head(nonemp ? "Add non-employee account" : "Add employee", nonemp ? "For an external auditor, a consultant or a shared account. Not included in HR records." : "Fields marked * are required. The designation fills in the rest.") +
+    `<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"><div class="grid gap-6">${sections.join("")}</div><aside id="sum" class="lg:sticky lg:top-20">${summaryHtml()}</aside></div>`;
+}
+// Typing updates the form's state and the summary only, so the field keeps its focus.
+function formInput(el) {
+  const key = el.dataset.f; S.form[key] = el.value;
+  if (S.errs && S.errs[key]) { delete S.errs[key]; const e = document.getElementById("e-" + key); if (e) { e.className = "min-h-[20px] text-[13px] leading-5 text-zinc-500"; e.textContent = ""; } }
+  if (key === "pos" || key === "emailMode" || key === "company") {
+    const d = S.form.pos ? S.des[S.form.pos] : null;
+    if (S.form.emailMode === "designation") S.form.email = d ? d.email : "";
+    if (key === "pos" && d && !S.form.title) S.form.title = "";
+    render(); return;
+  }
+  document.getElementById("sum").innerHTML = summaryHtml();
+  try { lucide.createIcons(); } catch {}
 }
 
 /* ---------- dialogs, command menu ---------- */
@@ -395,7 +466,7 @@ function render() {
   if (S.cmd) { const c = document.getElementById("cmdq"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }
 }
 function toast(title, desc = "") { S.toast = [title, desc]; render(); clearTimeout(toast.h); toast.h = setTimeout(() => { S.toast = null; render(); }, 5000); }
-function go(v, id = null) { Object.assign(S, { view: v, id, modal: null, pop: null, rowMenu: null, drawer: false, avatar: false, cmd: false, cmdq: "" }); S.sel = new Set(); if (v === "profile") S.ptab = "overview"; render(); try { scrollTo(0, 0); } catch {} }
+function go(v, id = null) { if ((v === "add" || v === "add-nonemp") && S.view !== v) S.form = null; Object.assign(S, { view: v, id, modal: null, pop: null, rowMenu: null, drawer: false, avatar: false, cmd: false, cmdq: "" }); S.sel = new Set(); if (v === "profile") S.ptab = "overview"; render(); try { scrollTo(0, 0); } catch {} }
 const note = (id, w, t) => (S.log[id] ||= []).push([NOW, w, t]);
 
 document.addEventListener("click", (e) => {
@@ -435,15 +506,20 @@ document.addEventListener("click", (e) => {
   if (a === "assign") { S.rowMenu = null; S.modal = { type: "assign", pos: null }; render(); return; }
   if (a === "create-account") { const p = P(S.id); p.email = p.pos ? S.des[p.pos].email : "joy.navarro@2mginc.com"; p.temp = true; if (p.status === "newhire" && p.pos) p.status = "active"; note(p.id, actor(), `Created user account ${p.email}; temporary password issued`); toast("User account created", `${p.email} · the temporary password was shown once.`); return; }
   if (a === "save-emp" || a === "save-nonemp") {
-    const id = Math.max(...S.people.map((p) => p.id)) + 1, nonemp = a === "save-nonemp";
-    const name = document.getElementById("n-name").value.trim() || "New employee";
-    const eid = nonemp ? "" : document.getElementById("n-eid").value.trim();
-    const pos = nonemp ? null : document.getElementById("n-pos").value || null;
-    let email = document.getElementById("n-email").value.trim(); if (!email && pos) email = S.des[pos].email;
-    if (!nonemp && !eid) { toast("Employee ID is required", "For an account without one, use Add non-employee in Users."); return; }
-    S.people.push({ id, name, title: nonemp ? "External auditor" : pos ? S.des[pos].name.split(" · ")[0] : "Hospital CHC", co: nonemp ? "—" : "2MG", email, eid, pos, status: nonemp ? "nonemp" : "newhire", signin: "Never", hired: nonemp ? "—" : "5 Jan 2027", mfa: false, temp: Boolean(email) });
-    note(id, actor(), nonemp ? "Created a non-employee account (no Employee ID)" : `Added with Employee ID ${eid}${pos ? `; assigned to ${S.des[pos].name}` : ""}${email ? `; user account ${email}` : ""}`);
-    go("profile", id); toast(nonemp ? "Non-employee account created" : "Employee added", nonemp ? "Not included in HR records." : "Included in HR records." + (email ? " The temporary password was shown once." : ""));
+    const f = S.form, nonemp = a === "save-nonemp";
+    S.errs = {};
+    for (const [k, l] of required(f)) if (!String(f[k] || "").trim()) S.errs[k] = `${l} is required.`;
+    if (!nonemp && f.eid && !/^(2MG|GPI)-\d{4}$/i.test(f.eid.trim())) S.errs.eid = "Use the format 2MG-0123 or GPI-0123.";
+    if (!nonemp && f.eid && S.people.some((p) => p.eid.toLowerCase() === f.eid.trim().toLowerCase())) S.errs.eid = `${f.eid.trim().toUpperCase()} is already used by another employee.`;
+    if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) S.errs.email = "Enter a valid email address.";
+    if (Object.keys(S.errs).length) { render(); const first = document.getElementById("f-" + Object.keys(S.errs)[0]); if (first) first.focus(); toast("Some fields need attention", `${Object.keys(S.errs).length} to fix before saving.`); return; }
+    const id = Math.max(...S.people.map((p) => p.id)) + 1;
+    const name = [f.first, f.middle, f.last, f.suffix].filter(Boolean).join(" ").trim();
+    const pos = nonemp ? null : f.pos;
+    S.people.push({ id, name, title: nonemp ? `${f.purpose} · ${f.org}` : f.title || S.des[pos].name.split(" · ")[0], co: nonemp ? "—" : f.company.startsWith("Getmeds") ? "GPI" : "2MG", email: f.email.trim(), eid: nonemp ? "" : f.eid.trim().toUpperCase(), pos, status: nonemp ? "nonemp" : "newhire", signin: "Never", hired: nonemp ? "—" : fmt(f.hired), mfa: false, temp: true });
+    note(id, actor(), nonemp ? `Created a non-employee account for ${f.org} (${f.purpose}); access: ${f.apps}` : `Added with Employee ID ${f.eid.trim().toUpperCase()} (${f.type}); assigned to ${S.des[pos].name}; user account ${f.email.trim()}`);
+    S.form = null; go("profile", id);
+    toast(nonemp ? "Non-employee account created" : "Employee added", nonemp ? "Not included in HR records. The temporary password was shown once." : "Included in HR records. The temporary password was shown once.");
     return;
   }
   const mm = t.dataset.m;
@@ -479,10 +555,12 @@ document.addEventListener("click", (e) => {
 addEventListener("scroll", () => { if (S.rowMenu) { S.rowMenu = null; render(); } }, true);
 addEventListener("resize", () => { if (S.rowMenu) { S.rowMenu = null; render(); } });
 document.addEventListener("input", (e) => {
+  if (e.target.dataset && e.target.dataset.f && e.target.tagName === "INPUT") { formInput(e.target); return; }
   if (e.target.id === "q-emp" || e.target.id === "q-usr") { const f = e.target.id === "q-emp" ? S.f : S.uf; f.q = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById(e.target.id); el.focus(); el.setSelectionRange(pos, pos); }
   if (e.target.id === "cmdq") { S.cmdq = e.target.value; render(); }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset && e.target.dataset.f && e.target.tagName === "SELECT") { formInput(e.target); return; }
   if (e.target.name === "succ") { S.modal.succ = Number(e.target.value); render(); }
   if (e.target.name === "pos") { S.modal.pos = e.target.value; render(); }
   if (e.target.id === "t-reset") { S.modal.reset = e.target.checked; render(); }
