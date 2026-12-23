@@ -11,6 +11,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
+import { signEveryone } from "./sign-for-tests";
 import type { FormList, LeaveList, Me } from "../types";
 import { DEFAULT_SCHEDULE, isWorkDay } from "./work-time";
 
@@ -43,6 +44,7 @@ beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
   await migrate(db);
   await seedDemo(db, PASSWORD);
+  await signEveryone(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of ["fiona", "marco", "ryan", "daniel", "irene", "helen", "jane"]) {
     const response = await app.request("/api/auth/login", {

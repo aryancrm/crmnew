@@ -44,7 +44,7 @@ export function MySignatureCard() {
   );
 }
 
-function SignatureDialog({ onClose }: { onClose: () => void }) {
+export function SignatureDialog({ onClose }: { onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();
   const canvas = useRef<HTMLCanvasElement>(null);

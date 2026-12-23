@@ -351,6 +351,19 @@ export async function readForm(
     headBy = me.id;
   } else if (me.role === "ceo" || me.role === "admin")
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's forms are kept by HR.");
+  // Every form carries the filer's e-signature above their name: none saved, nothing is sent or
+  // previewed (HR Portal; the user, 23 Dec: "Where is the signatures?").
+  const [signed] = await rows<{ id: number }>(
+    db,
+    sql`select id::int as id from person_signature where person_id = ${me.id} and archived_at is null limit 1`,
+  );
+  if (!signed)
+    throw new Refusal(
+      400,
+      "no_signature",
+      "Please add your e-signature first. Every form carries it above your name.",
+      "signature",
+    );
   const today = todayManila();
   if (kind === "incident") {
     if (!DAY.test(input.day) || input.day > today || input.day < addDays(today, -INCIDENT_DAYS_BACK))

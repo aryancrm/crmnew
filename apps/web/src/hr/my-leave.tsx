@@ -21,7 +21,7 @@ import type {
   OtType,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, PenLine, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
@@ -39,7 +39,7 @@ import { FixDialog, FixLineRow } from "./corrections";
 import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
 import { DateInput, TimeInput } from "../pickers";
-import { MySignatureCard } from "./signature";
+import { MySignatureCard, SignatureDialog } from "./signature";
 import { EmptyState } from "../no-results";
 
 /** A second action beside the blue one: outlined, on white. */
@@ -1155,6 +1155,13 @@ function FormDialog({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [halved, half, otDay.data?.workStart, otDay.data?.workEnd]);
+  // Every form carries the filer's e-signature: none saved yet, it is drawn here first (HR Portal).
+  const signature = useQuery({
+    queryKey: ["signature"],
+    queryFn: () => api<{ signature: { image: string } | null }>("/api/hr/signature"),
+  });
+  const unsigned = Boolean(signature.data && !signature.data.signature);
+  const [drawing, setDrawing] = useState(false);
   const timed = kind === "ob" || kind === "ot";
   // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
   const [checked, setChecked] = useState(false);
@@ -1232,6 +1239,7 @@ function FormDialog({
             : "Purpose";
   /** The required answers still blank: Confirm waits for them, as on the HR Portal. */
   const missing: string[] = [];
+  if (unsigned) missing.push("Your e-signature");
   if (!day) missing.push(kind === "ot" ? "Date of overtime" : "Date");
   if (timed && !from) missing.push(kind === "ot" ? "Time in" : "From");
   if (timed && !to) missing.push(kind === "ot" ? "Time out" : "To");
@@ -1270,6 +1278,19 @@ function FormDialog({
                 </Fragment>
               ))}
             </dl>
+          </div>
+        )}
+        {unsigned && !checked && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-amber-900">Add your e-signature first</div>
+              <div className="text-xs text-amber-800">
+                Every form carries it above your name. Draw it once; it is kept for all your forms.
+              </div>
+            </div>
+            <Button small variant="primary" onClick={() => setDrawing(true)}>
+              <PenLine size={14} /> Draw my signature
+            </Button>
           </div>
         )}
         <div className={checked ? "hidden" : "flex flex-col gap-4"}>
@@ -1595,6 +1616,7 @@ function FormDialog({
           </Button>
         </div>
       </form>
+      {drawing && <SignatureDialog onClose={() => setDrawing(false)} />}
       {previewing && (
         <WordForm
           title="Preview — not sent yet"

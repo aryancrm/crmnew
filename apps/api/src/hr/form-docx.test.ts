@@ -88,6 +88,14 @@ describe("the HR Portal's Word forms", () => {
     expect(await rows<{ n: number }>(db, sql`select count(*)::int as n from hr_form`)).toEqual(before);
   });
 
+  it("asks for the e-signature first: no preview and no filing without one", async () => {
+    for (const path of ["/api/hr/forms/preview", "/api/hr/forms"]) {
+      const response = await send("jane", path, { ...ob, day });
+      expect(response.status, path).toBe(400);
+      expect(((await response.json()) as { error: { code: string } }).error.code, path).toBe("no_signature");
+    }
+  });
+
   it("refuses a preview the filing itself would refuse", async () => {
     expect((await send("ryan", "/api/hr/forms/preview", { ...ob, day, place: "" })).status).toBe(400);
   });
@@ -132,6 +140,8 @@ describe("the HR Portal's Word forms", () => {
       const form = await opened(response);
       expect(form.text).toContain(heading);
       expect(form.text).toContain(input.reason);
+      // The filer's e-signature above their name on every form (the user, 23 Dec: "Where is the signatures?").
+      expect(form.signatures, input.kind).toBe(1);
     }
   });
 });
