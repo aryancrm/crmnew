@@ -21,7 +21,7 @@ import type {
   OtType,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, PenLine, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
+import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, ImageUp, PenLine, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
@@ -1160,7 +1160,7 @@ function FormDialog({
     queryFn: () => api<{ signature: { image: string } | null }>("/api/hr/signature"),
   });
   const unsigned = Boolean(signature.data && !signature.data.signature);
-  const [drawing, setDrawing] = useState(false);
+  const [drawing, setDrawing] = useState<"draw" | "upload" | null>(null);
   const timed = kind === "ob" || kind === "ot";
   // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
   const [checked, setChecked] = useState(false);
@@ -1284,16 +1284,22 @@ function FormDialog({
             <div className="min-w-0">
               <div className="text-sm font-semibold text-amber-900">Add your e-signature first</div>
               <div className="text-xs text-amber-800">
-                Every form carries it above your name. Draw it once here; it is kept in{" "}
+                Every form carries it above your name. Draw it or upload a photo of it once here; it is
+                kept in{" "}
                 <Link to="/profile" className="font-semibold underline">
                   My Profile
                 </Link>{" "}
                 for all your forms.
               </div>
             </div>
-            <Button small variant="primary" onClick={() => setDrawing(true)}>
-              <PenLine size={14} /> Draw my signature
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button small variant="primary" onClick={() => setDrawing("draw")}>
+                <PenLine size={14} /> Draw my signature
+              </Button>
+              <Button small onClick={() => setDrawing("upload")}>
+                <ImageUp size={14} /> Upload a photo
+              </Button>
+            </div>
           </div>
         )}
         <div className={checked ? "hidden" : "flex flex-col gap-4"}>
@@ -1619,7 +1625,7 @@ function FormDialog({
           </Button>
         </div>
       </form>
-      {drawing && <SignatureDialog onClose={() => setDrawing(false)} />}
+      {drawing && <SignatureDialog start={drawing} onClose={() => setDrawing(null)} />}
       {previewing && (
         <WordForm
           title="Preview — not sent yet"
