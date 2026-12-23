@@ -5,7 +5,7 @@
 // act after typing its own password again). Every change is in the activity log (Audit > Sign-ins
 // and acting).
 
-import type { AdminAccount, AdminAccounts } from "@2mg/api/types";
+import type { AdminAccount, AdminAccounts, HrPeople } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
@@ -31,7 +31,9 @@ import {
   X,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { employeeRow } from "../hr/people";
+import { type PeopleRow, PeopleTable } from "../people/people-table";
 import { api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
 import { lookAs } from "../shell";
@@ -47,19 +49,11 @@ const ACCOUNTS = ["admin", "accounts"] as const;
 const PER_PAGE = [10, 25, 50, 100] as const;
 
 export function AdminAccountsPage() {
-  const [q, setQ] = useState("");
-  const query = useQuery({
-    queryKey: [...ACCOUNTS, q],
-    queryFn: () => api<AdminAccounts>(`/api/admin/accounts${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`),
-    // Typing in the search keeps the table on screen while the next answer comes.
-    placeholderData: (previous) => previous,
-  });
-  // Filters (PLAN 52, shadcn/ui's dashed buttons): status, employee or not, field or office.
-  const [statuses, setStatuses] = useState<string[]>(["active"]);
-  const [kinds, setKinds] = useState<string[]>([]);
-  const [wheres, setWheres] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState<number>(25);
+  const navigate = useNavigate();
+  const query = useQuery({ queryKey: [...ACCOUNTS], queryFn: () => api<AdminAccounts>("/api/admin/accounts") });
+  // The same people HR sees (PLAN 52, 23 Dec 2026: "dapat same sila ng nakikita"): HR's list of
+  // employees, read by the Admin too; the accounts without an employee record are the rest.
+  const employees = useQuery({ queryKey: ["hr", "people", "all"], queryFn: () => api<HrPeople>("/api/hr/people?stage=all"), retry: false });
   const [making, setMaking] = useState(false);
   const [given, setGiven] = useState<{ title: string; login: string; password: string } | null>(null);
   const [emailOf, setEmailOf] = useState<AdminAccount | null>(null);
@@ -67,24 +61,25 @@ export function AdminAccountsPage() {
   const queries = useQueryClient();
   const action = useAction();
   const data = query.data;
-  if (!data) return <PageState query={query} what="the accounts" />;
+  if (!data || employees.isPending) return <PageState query={query} what="the users" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
-  const statusOf: Record<string, (one: AdminAccount) => boolean> = {
-    active: (one) => one.active,
-    open: (one) => one.open,
-    no_two_step: (one) => one.active && !one.twoStep,
-    closed: (one) => !one.active,
-  };
-  const shown = data.accounts.filter(
-    (one) =>
-      (!statuses.length || statuses.some((key) => statusOf[key]?.(one))) &&
-      (!wheres.length || wheres.includes(one.works ?? "")) &&
-      (!kinds.length || kinds.includes(one.employeeCode ? "employee" : "nonemployee")),
-  );
-  const pages = Math.max(1, Math.ceil(shown.length / perPage));
-  const current = Math.min(page, pages);
-  const rowsHere = shown.slice((current - 1) * perPage, current * perPage);
-
+  const accountOf = new Map(data.accounts.map((one) => [one.id, one]));
+  const hrRows = (employees.data?.rows ?? []).map(employeeRow);
+  const inHr = new Set(hrRows.map((row) => row.id));
+  const others: PeopleRow[] = data.accounts
+    .filter((one) => !inHr.has(one.id))
+    .map((one) => ({
+      id: one.id,
+      name: one.open ? "Unassigned account" : one.name,
+      email: one.email,
+      employeeCode: one.employeeCode,
+      designation: one.seat,
+      department: one.roleLabel,
+      hireDate: null,
+      status: !one.active ? { key: "left", label: "Deactivated", tone: "bad" } : one.open ? { key: "open", label: "Unassigned", tone: "warn" } : { key: "active", label: "Active", tone: "good" },
+      words: one.roleLabel,
+    }));
+  const rows = [...hrRows, ...others];
   const newPassword = (one: AdminAccount) =>
     action.run(async () => {
       const made = await api<{ login: string | null; email: string | null; password: string }>(`/api/org/people/${one.id}/password`, { body: {} });
@@ -96,259 +91,111 @@ export function AdminAccountsPage() {
       await api(`/api/admin/accounts/${one.id}/sessions/end`, { body: {} });
       await refresh();
     });
+  const signIn = (row: PeopleRow) => {
+    const one = accountOf.get(row.id);
+    if (!one) return <span className="text-muted-foreground">No user account</span>;
+    const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
+    return (
+      <div className="flex flex-col gap-1">
+        <span>{one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-muted-foreground">Never</span>}</span>
+        {locked ? <Badge variant="bad">Locked</Badge> : one.mustChangePassword ? <Badge variant="info">Temporary password</Badge> : null}
+      </div>
+    );
+  };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
-          <p className="text-muted-foreground">Every user account and its sign-in security. Employees get theirs when HR adds them; non-employee accounts have no Employee ID.</p>
-        </div>
-        <UiButton onClick={() => setMaking(true)}>
-          <Plus /> New HR or CEO login
-        </UiButton>
-      </div>
-
-      {/* The data table's toolbar (shadcn/ui, PLAN 52): a text filter and dashed filter buttons with counts. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          type="search"
-          aria-label="Filter users"
-          value={q}
-          onChange={(event) => {
-            setQ(event.target.value);
-            setPage(1);
-          }}
-          placeholder="Filter users..."
-          className="h-8 w-[150px] lg:w-[250px]"
-        />
-        <FacetedFilter
-          title="Status"
-          selected={statuses}
-          onChange={(next) => {
-            setStatuses(next);
-            setPage(1);
-          }}
-          options={[
-            { value: "active", label: "Active", count: data.counts.all },
-            ...(data.counts.open ? [{ value: "open", label: "Unassigned", count: data.counts.open }] : []),
-            { value: "no_two_step", label: "Two-step off", count: data.counts.noTwoStep },
-            { value: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
-          ]}
-        />
-        <FacetedFilter
-          title="Type"
-          selected={kinds}
-          onChange={(next) => {
-            setKinds(next);
-            setPage(1);
-          }}
-          options={[
-            { value: "employee", label: "Employee", count: data.accounts.filter((one) => one.employeeCode).length },
-            { value: "nonemployee", label: "Non-employee", count: data.accounts.filter((one) => !one.employeeCode).length },
-          ]}
-        />
-        <FacetedFilter
-          title="Works"
-          selected={wheres}
-          onChange={(next) => {
-            setWheres(next);
-            setPage(1);
-          }}
-          options={[
-            { value: "field", label: "Field", count: data.counts.field },
-            { value: "office", label: "Office", count: data.counts.office },
-          ]}
-        />
-        {(statuses.length !== 1 || statuses[0] !== "active" || kinds.length > 0 || wheres.length > 0 || q) && (
-          <UiButton
-            variant="ghost"
-            size="sm"
-            className="h-8 px-2 lg:px-3"
-            onClick={() => {
-              setStatuses(["active"]);
-              setKinds([]);
-              setWheres([]);
-              setQ("");
-              setPage(1);
-            }}
-          >
-            Reset <X />
-          </UiButton>
-        )}
-      </div>
+    <>
       <Problem message={action.problem?.message} />
-
-      <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table className="min-w-[1000px]">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="pl-4">User</TableHead>
-              <TableHead>Work email</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Two-step</TableHead>
-              <TableHead>Last sign-in</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-12">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rowsHere.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                  No results.
-                </TableCell>
-              </TableRow>
-            )}
-            {rowsHere.map((one) => {
-              const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
-              return (
-                <TableRow key={one.id}>
-                  <TableCell className="pl-4">
-                    {one.open ? (
-                      <span className="text-muted-foreground">Unassigned · waiting for HR</span>
-                    ) : (
-                      <div className="flex items-center gap-2.5">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-tint text-xs font-semibold text-brand-dark">
-                          {one.name
-                            .split(" ")
-                            .map((word) => word[0])
-                            .slice(0, 2)
-                            .join("")}
-                        </span>
-                        <div className="min-w-0">
-                          {/* The name opens the whole record, the page HR works on (PLAN 52). */}
-                          <Link to={`/hr/people/${one.id}`} className="block font-medium hover:underline">
-                            {one.name}
-                          </Link>
-                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <WorkTag works={one.works} />
-                            {one.roleLabel}
-                            {one.seat ? ` · ${one.seat}` : ""}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>{one.email ?? <span className="text-muted-foreground">No user account</span>}</TableCell>
-                  <TableCell>{one.employeeCode ? <Badge variant="outline">Employee · {one.employeeCode}</Badge> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
-                  <TableCell>{one.twoStep ? <Badge variant="good">On</Badge> : <Badge variant="outline">Off</Badge>}</TableCell>
-                  <TableCell>
-                    {one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-muted-foreground">Never</span>}
-                    {one.sessions > 0 && (
-                      <span className="block text-xs text-muted-foreground">
-                        {one.sessions} active {one.sessions === 1 ? "session" : "sessions"}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col items-start gap-1">
-                      {!one.active ? (
-                        <Badge variant="bad">Deactivated</Badge>
-                      ) : locked ? (
-                        <Badge variant="bad">Locked</Badge>
-                      ) : one.open ? (
-                        <Badge variant="warn">Unassigned</Badge>
-                      ) : one.mustChangePassword ? (
-                        <Badge variant="info">Temporary password</Badge>
-                      ) : (
-                        <Badge variant="good">Active</Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {one.active && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <UiButton variant="ghost" size="icon-sm" aria-label={`Actions for ${one.email ?? one.name}`}>
-                            <Ellipsis />
-                          </UiButton>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-60">
-                          {!one.open && (
-                            <DropdownMenuItem asChild>
-                              <Link to={`/hr/people/${one.id}`}>
-                                <UserRound /> View employee record
-                              </Link>
-                            </DropdownMenuItem>
-                          )}
-                          {!one.open && one.role !== "admin" && (
-                            <DropdownMenuItem onSelect={() => void lookAs(one.id)}>
-                              <Eye /> View as user
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem onSelect={() => setEmailOf(one)}>
-                            <Mail /> Change work email
-                          </DropdownMenuItem>
-                          <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
-                            <KeyRound /> Reset password
-                          </DropdownMenuItem>
-                          {one.sessions > 0 && (
-                            <DropdownMenuItem disabled={action.busy} onSelect={() => void signOut(one)}>
-                              <LogOut /> Sign out of all devices
-                            </DropdownMenuItem>
-                          )}
-                          {one.twoStep && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem variant="destructive" onSelect={() => setTwoStepOf(one)}>
-                                <ShieldOff /> Reset two-step verification
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-      {/* The table's footer (shadcn/ui): how many, rows per page, the pages. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm">
-        <span className="text-muted-foreground">{shown.length} users</span>
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2">
-            Rows per page
-            <NativeSelect
-              value={perPage}
-              onChange={(event) => {
-                setPerPage(Number(event.target.value));
-                setPage(1);
-              }}
-              className="h-8 w-20"
-            >
-              {PER_PAGE.map((one) => (
-                <option key={one} value={one}>
-                  {one}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          <span className="font-medium">
-            Page {current} of {pages}
-          </span>
-          <div className="flex gap-1">
-            <UiButton variant="outline" size="icon-sm" aria-label="First page" disabled={current <= 1} onClick={() => setPage(1)}>
-              <ChevronsLeft />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}>
-              <ChevronLeft />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Next page" disabled={current >= pages} onClick={() => setPage(current + 1)}>
-              <ChevronRight />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Last page" disabled={current >= pages} onClick={() => setPage(pages)}>
-              <ChevronsRight />
-            </UiButton>
-          </div>
-        </div>
-      </div>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      {/* The same table as HR's Employees, with the sign-in columns (PLAN 52). */}
+      <PeopleTable
+        title="Users"
+        description="Every user account and its sign-in security. Employees come from HR (an Employee ID); non-employee accounts are the Admin's alone."
+        noun="users"
+        rows={rows}
+        startWith={{ status: ["active", "joining", "missing", "open"] }}
+        facets={[
+          {
+            key: "status",
+            title: "Status",
+            options: [
+              { value: "active", label: "Active", count: rows.filter((row) => row.status.key === "active").length },
+              { value: "joining", label: "New hire", count: rows.filter((row) => row.status.key === "joining").length },
+              { value: "missing", label: "Incomplete record", count: rows.filter((row) => row.status.key === "missing").length },
+              { value: "open", label: "Unassigned", count: rows.filter((row) => row.status.key === "open").length },
+              { value: "left", label: "Separated / deactivated", count: rows.filter((row) => row.status.key === "left").length },
+            ],
+            test: (row, value) => row.status.key === value,
+          },
+          {
+            key: "type",
+            title: "Type",
+            options: [
+              { value: "employee", label: "Employee", count: rows.filter((row) => row.employeeCode).length },
+              { value: "nonemployee", label: "Non-employee", count: rows.filter((row) => !row.employeeCode).length },
+            ],
+            test: (row, value) => (value === "employee") === Boolean(row.employeeCode),
+          },
+          {
+            key: "twostep",
+            title: "Two-step",
+            options: [
+              { value: "on", label: "On", count: data.accounts.filter((one) => one.twoStep).length },
+              { value: "off", label: "Off", count: data.accounts.filter((one) => one.active && !one.twoStep).length },
+            ],
+            test: (row, value) => (value === "on") === Boolean(accountOf.get(row.id)?.twoStep),
+          },
+        ]}
+        extraColumns={[
+          { head: "Two-step", cell: (row) => (accountOf.get(row.id)?.twoStep ? <Badge variant="good">On</Badge> : <Badge variant="outline">Off</Badge>) },
+          { head: "Last sign-in", cell: signIn },
+        ]}
+        actions={
+          <UiButton onClick={() => setMaking(true)}>
+            <Plus /> New HR or CEO login
+          </UiButton>
+        }
+        menu={(row) => {
+          const one = accountOf.get(row.id);
+          return (
+            <>
+              {inHr.has(row.id) && (
+                <DropdownMenuItem onSelect={() => navigate(`/hr/people/${row.id}`)}>
+                  <UserRound /> View employee record
+                </DropdownMenuItem>
+              )}
+              {one?.active && !one.open && one.role !== "admin" && (
+                <DropdownMenuItem onSelect={() => void lookAs(one.id)}>
+                  <Eye /> View as user
+                </DropdownMenuItem>
+              )}
+              {one?.active && (
+                <>
+                  <DropdownMenuItem onSelect={() => setEmailOf(one)}>
+                    <Mail /> Change work email
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
+                    <KeyRound /> Reset password
+                  </DropdownMenuItem>
+                  {one.sessions > 0 && (
+                    <DropdownMenuItem disabled={action.busy} onSelect={() => void signOut(one)}>
+                      <LogOut /> Sign out of all devices
+                    </DropdownMenuItem>
+                  )}
+                  {one.twoStep && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onSelect={() => setTwoStepOf(one)}>
+                        <ShieldOff /> Reset two-step verification
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          );
+        }}
+      />
+      <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck size={14} aria-hidden="true" /> Every change on this page is recorded in the Audit under your name.
       </p>
 
@@ -373,7 +220,7 @@ export function AdminAccountsPage() {
         />
       )}
       {given && <Given {...given} onClose={() => setGiven(null)} />}
-    </div>
+    </>
   );
 }
 

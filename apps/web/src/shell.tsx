@@ -19,6 +19,7 @@ import type {
   OrgMenuUnit,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   CalendarDays,
@@ -258,7 +259,6 @@ export function Shell() {
               </span>
               <span className="truncate text-xs text-muted-foreground">{space.label}</span>
             </span>
-            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </NavLink>
           {/* On a phone the drawer closes here too (a press beside it closes it as well). */}
           {!wide && (
@@ -395,12 +395,16 @@ export function Shell() {
             <SystemsMenu current={workspaceOf(me.data).key} />
             {/* Always the person signed in: a desk shares its queue, never a login. Under a seller's or
                 a lead's name, their own job (roleWords), not the role's word. */}
-            <Account me={me.data} role={role} />
+            {/* The account menu lives at the sidebar's foot (the developer, 23 Dec 2026: one place);
+                on a phone, where the sidebar is a drawer, the avatar stays here. */}
+            <div className="md:hidden">
+              <Account me={me.data} role={role} />
+            </div>
           </div>
         </header>
         {me.data && <EmailReminder me={me.data} />}
         {me.data && <TwoStepReminder me={me.data} />}
-        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-2 pb-24 md:px-8 md:pt-6 md:pb-10 print:p-0">
+        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-4 pb-24 md:px-10 md:pt-8 md:pb-12 print:p-0">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
@@ -862,9 +866,9 @@ function MenuList({
         }
         onClick={onPick}
         className={({ isActive }) =>
-          // shadcn's sidebar item (UI guide 3): icon and label, 32px high, the current one on the
-          // sidebar's accent fill in a medium weight.
-          `group relative flex h-8 items-center gap-2 rounded-md px-2 transition-colors ${
+          // shadcn's sidebar item (UI guide 3): icon and label, 36px high with room around them
+          // (23 Dec: "masyadong siksik"), the current one on the sidebar's accent fill.
+          `group relative flex h-9 items-center gap-2.5 rounded-md px-2.5 transition-colors ${
             inner ? "text-[13px]" : "text-sm"
           } ${
             lit(isActive)
@@ -939,7 +943,7 @@ function MenuList({
             // Opened near the foot of the menu, its list would be out of sight.
             if (!open) requestAnimationFrame(() => box?.scrollIntoView({ block: "nearest" }));
           }}
-          className={`group flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
+          className={`group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors ${
             here
               ? "font-medium text-slate-900 hover:bg-slate-100"
               : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
@@ -974,14 +978,14 @@ function MenuList({
   };
 
   return (
-    <div className="flex flex-col gap-0.5 px-2 pb-4">
+    <div className="flex flex-col gap-2 px-3 pb-6">
       {groups.map((group, index) => (
-        <div key={group.title ?? index} className={`flex flex-col ${rail ? "gap-1" : "gap-0.5"}`}>
+        <div key={group.title ?? index} className={`flex flex-col ${rail ? "gap-1" : "gap-1"}`}>
           {/* In the rail a group's name is a short line between its icons. */}
           {rail && (group.title || group.divider) && <div className="mx-3 my-2 h-px bg-slate-200" aria-hidden="true" />}
           {/* A group's title: small grey words over its links (UI guide 3). */}
           {!rail && group.title && (
-            <div className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
+            <div className="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">
               {group.title}
             </div>
           )}
@@ -1473,8 +1477,12 @@ function Account({
   // drawn over the page (the sidebar's own box would clip it).
   const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const wide = useWide();
+  // The sidebar's menu is drawn on the page itself (a portal), so it keeps the page's light
+  // colours when the sidebar is dark (Midnight); the top bar's stays where it is.
+  const portal = (node: React.ReactNode) => (place === "side" ? createPortal(node, document.body) : node);
 
   useEffect(() => {
     if (!open) return;
@@ -1482,7 +1490,7 @@ function Account({
       if (
         event instanceof KeyboardEvent
           ? event.key === "Escape"
-          : !box.current?.contains(event.target as Node)
+          : !box.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)
       )
         setOpen(false);
     };
@@ -1565,7 +1573,9 @@ function Account({
         // out in the same row, the other accounts on this browser below (press to switch, x to
         // remove), Add another account, and Sign out of all accounts at the foot.
         // Never taller than the window: it scrolls inside (10 Dec 2026, several accounts ran off the foot).
+        portal(
         <div
+          ref={menu}
           role="menu"
           style={place === "side" && at ? { left: at.left, bottom: at.bottom } : undefined}
           className={`w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-left text-[13px] font-normal text-ink shadow-pop ${
@@ -1573,7 +1583,8 @@ function Account({
           }`}
         >
           <AccountPanel me={me} role={role} onDone={() => setOpen(false)} />
-        </div>
+        </div>,
+        )
       )}
     </div>
   );

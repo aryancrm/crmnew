@@ -69,6 +69,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { FacetedFilter } from "../components/ui/faceted-filter";
 import { Input } from "../components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { EMPLOYEE_STATUS, type PeopleRow, PeopleTable } from "../people/people-table";
 import { FIELD } from "../org/dialogs";
 import { ReassignDialog } from "./reassign-dialog";
 import { smaller } from "../photo";
@@ -206,238 +207,82 @@ export function HrPeoplePage() {
   const ownName = useOwnCompanyName();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  // Every record at once; status and department are filters over it (PLAN 52: a subset of a list
-  // is a filter, never a page). An old link with ?view= opens on that status.
+  // Every record at once; status and department are filters over it (PLAN 52). An old link with
+  // ?view= opens on that status.
   const query = useQuery({
     queryKey: ["hr", "people", "all"],
     queryFn: () => api<HrPeople>("/api/hr/people?stage=all"),
     placeholderData: (previous) => previous,
   });
-  const fromLink = params.get("view");
-  const [statuses, setStatuses] = useState<string[]>(
-    fromLink === "joining" ? ["joining"] : fromLink === "missing" ? ["missing"] : fromLink === "left" ? ["left"] : fromLink === "all" ? [] : ["active"],
-  );
-  const [teams, setTeams] = useState<string[]>([]);
-  const [q, setQ] = useState("");
-  const [picked, setPicked] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(params.get("new") === "1");
   const data = query.data;
-  const all = data?.rows ?? [];
-  const statusOf = (one: HrPersonRow) => (one.stage === "left" ? "left" : one.stage === "joining" ? "joining" : one.missing.length ? "missing" : "active");
-  const words = q.trim().toLowerCase();
-  const rows = findRows(
-    all.filter((one) => (!statuses.length || statuses.includes(statusOf(one)) || (statuses.includes("active") && one.stage === "active")) && (!teams.length || teams.includes(one.team ?? ""))),
-    words,
-    (one) => `${one.name} ${one.employeeCode ?? ""} ${one.position ?? ""} ${one.team ?? ""} ${one.loginId ?? ""}`,
-  );
-  const paged = usePaged(rows, `${statuses.join()}|${teams.join()}|${words}`);
   if (!data) return <PageState query={query} what="employees" />;
-  const STATUS: Record<string, { label: string; tone: "good" | "info" | "warn" | "bad" }> = {
-    active: { label: "Active", tone: "good" },
-    joining: { label: "New hire", tone: "info" },
-    missing: { label: "Incomplete record", tone: "warn" },
-    left: { label: "Separated", tone: "bad" },
-  };
-  const teamNames = [...new Set(all.map((one) => one.team).filter((one): one is string => Boolean(one)))].sort();
-  const filtered = statuses.length > 0 || teams.length > 0 || words.length > 0;
-  const allHere = paged.shown.length > 0 && paged.shown.every((one) => picked.has(one.personId));
-  const flip = (id: number) =>
-    setPicked((now) => {
-      const next = new Set(now);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
+  const fromLink = params.get("view");
+  const rows = data.rows.map(employeeRow);
+  const departments = [...new Set(rows.map((row) => row.department).filter((one): one is string => Boolean(one)))].sort();
   return (
-    <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Employees</h1>
-          <p className="text-muted-foreground">Everyone with an Employee ID, and their designation · {ownName}</p>
-        </div>
-        {data.can.add && (
-          <div className="flex flex-wrap gap-2">
-            <UiButton variant="outline" asChild>
-              <a href="/api/hr/export/people.xlsx" download>
-                <Download /> Export
-              </a>
-            </UiButton>
-            <UiButton variant="outline" asChild>
-              <Link to="/hr/import/people">
-                <Upload /> Import
-              </Link>
-            </UiButton>
-            <UiButton onClick={() => navigate("/hr/people/new")}>
-              <UserPlus /> Add employee
-            </UiButton>
-          </div>
-        )}
-      </div>
-
-      {/* The data table's toolbar (shadcn/ui): a text filter, dashed filter buttons with counts, reset. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Filter employees..." aria-label="Filter employees" className="h-8 w-[150px] lg:w-[250px]" />
-          <FacetedFilter
-            title="Status"
-            selected={statuses}
-            onChange={setStatuses}
-            options={(["active", "joining", "missing", "left"] as const).map((key) => ({
-              value: key,
-              label: STATUS[key]?.label ?? key,
-              count: key === "active" ? data.counts.active : key === "joining" ? data.counts.joining : key === "missing" ? data.counts.missing : data.counts.left,
-            }))}
-          />
-          <FacetedFilter
-            title="Department"
-            selected={teams}
-            onChange={setTeams}
-            options={teamNames.map((team) => ({ value: team, label: team, count: all.filter((one) => one.team === team).length }))}
-          />
-          {filtered && (
-            <UiButton
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 lg:px-3"
-              onClick={() => {
-                setStatuses([]);
-                setTeams([]);
-                setQ("");
-              }}
-            >
-              Reset <X />
-            </UiButton>
-          )}
-        </div>
-        <span className="text-sm text-muted-foreground">{paged.total} employees</span>
-      </div>
-
-      <div className="overflow-hidden rounded-md border border-border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="w-10 pl-3">
-                <Checkbox
-                  checked={allHere}
-                  onCheckedChange={() =>
-                    setPicked((now) => {
-                      const next = new Set(now);
-                      for (const one of paged.shown) {
-                        if (allHere) next.delete(one.personId);
-                        else next.add(one.personId);
-                      }
-                      return next;
-                    })
-                  }
-                  aria-label="Select all on this page"
-                />
-              </TableHead>
-              <TableHead>Employee</TableHead>
-              <TableHead>Employee ID</TableHead>
-              <TableHead>Designation</TableHead>
-              <TableHead>Department</TableHead>
-              <TableHead>Date hired</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-12">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {paged.shown.map((one) => {
-              const status = STATUS[statusOf(one)] ?? { label: "Active", tone: "good" as const };
-              return (
-                <TableRow key={one.personId} data-state={picked.has(one.personId) ? "selected" : undefined} className="cursor-pointer" onClick={() => navigate(`/hr/people/${one.personId}`)}>
-                  <TableCell className="pl-3" onClick={(event) => event.stopPropagation()}>
-                    <Checkbox checked={picked.has(one.personId)} onCheckedChange={() => flip(one.personId)} aria-label={`Select ${one.name}`} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <Avatar person={{ id: one.personId, name: one.name, photo: null }} size="sm" />
-                      <div className="min-w-0">
-                        <Link to={`/hr/people/${one.personId}`} onClick={(event) => event.stopPropagation()} className="block font-medium hover:underline">
-                          {one.name}
-                        </Link>
-                        <span className="block text-xs text-muted-foreground">{one.loginId ?? "No user account"}</span>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{one.employeeCode ?? <span className="text-amber-700">None</span>}</TableCell>
-                  <TableCell>
-                    {one.position ?? one.roleLabel}
-                    <span className="block text-xs text-muted-foreground">{one.team ? "" : "Not assigned"}</span>
-                  </TableCell>
-                  <TableCell>{one.team ?? "—"}</TableCell>
-                  <TableCell className="tabular-nums">{dayWords(one.hireDate)}</TableCell>
-                  <TableCell>
-                    <Badge variant={status.tone}>{status.label}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right" onClick={(event) => event.stopPropagation()}>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <UiButton variant="ghost" size="icon-sm" aria-label={`Actions for ${one.name}`}>
-                          <Ellipsis />
-                        </UiButton>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52">
-                        <DropdownMenuItem onSelect={() => navigate(`/hr/people/${one.personId}`)}>
-                          <UserRound /> View profile
-                        </DropdownMenuItem>
-                        {one.stage !== "left" && one.team && (
-                          <DropdownMenuItem onSelect={() => navigate(`/hr/people/${one.personId}?do=reassign`)}>
-                            <Repeat /> Reassign designation
-                          </DropdownMenuItem>
-                        )}
-                        {one.stage !== "left" && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem variant="destructive" onSelect={() => navigate(`/hr/people/${one.personId}?do=separate`)}>
-                              <UserX /> Separate employee
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-            {rows.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                  No results.
-                </TableCell>
-              </TableRow>
+    <>
+      {/* The same table as the Admin Console's Users (PLAN 52): the same people, seen the same way. */}
+      <PeopleTable
+        title="Employees"
+        description={`Everyone with an Employee ID, and their designation · ${ownName}`}
+        noun="employees"
+        rows={rows}
+        startWith={{ status: fromLink === "all" ? [] : [fromLink === "joining" || fromLink === "missing" || fromLink === "left" ? fromLink : "active"] }}
+        facets={[
+          {
+            key: "status",
+            title: "Status",
+            options: Object.entries(EMPLOYEE_STATUS).map(([value, one]) => ({ value, label: one.label, count: rows.filter((row) => row.status.key === value).length })),
+            test: (row, value) => row.status.key === value,
+          },
+          {
+            key: "department",
+            title: "Department",
+            options: departments.map((value) => ({ value, label: value, count: rows.filter((row) => row.department === value).length })),
+            test: (row, value) => row.department === value,
+          },
+        ]}
+        actions={
+          data.can.add && (
+            <>
+              <UiButton variant="outline" asChild>
+                <a href="/api/hr/export/people.xlsx" download>
+                  <Download /> Export
+                </a>
+              </UiButton>
+              <UiButton variant="outline" asChild>
+                <Link to="/hr/import/people">
+                  <Upload /> Import
+                </Link>
+              </UiButton>
+              <UiButton onClick={() => navigate("/hr/people/new")}>
+                <UserPlus /> Add employee
+              </UiButton>
+            </>
+          )
+        }
+        menu={(row) => (
+          <>
+            <DropdownMenuItem onSelect={() => navigate(`/hr/people/${row.id}`)}>
+              <UserRound /> View profile
+            </DropdownMenuItem>
+            {data.can.add && row.status.key !== "left" && row.designation && (
+              <DropdownMenuItem onSelect={() => navigate(`/hr/people/${row.id}?do=reassign`)}>
+                <Repeat /> Reassign designation
+              </DropdownMenuItem>
             )}
-          </TableBody>
-        </Table>
-      </div>
-      {/* The table's footer (shadcn/ui): what is selected, then the pages. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm">
-        <span className="text-muted-foreground">
-          {picked.size} of {rows.length} row(s) selected.
-        </span>
-        <div className="flex items-center gap-4">
-          <span className="font-medium">
-            Page {paged.page} of {paged.pages}
-          </span>
-          <div className="flex gap-1">
-            <UiButton variant="outline" size="icon-sm" aria-label="First page" disabled={paged.page <= 1} onClick={() => paged.setPage(1)}>
-              <ChevronsLeft />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Previous page" disabled={paged.page <= 1} onClick={() => paged.setPage(paged.page - 1)}>
-              <ChevronLeft />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Next page" disabled={paged.page >= paged.pages} onClick={() => paged.setPage(paged.page + 1)}>
-              <ChevronRight />
-            </UiButton>
-            <UiButton variant="outline" size="icon-sm" aria-label="Last page" disabled={paged.page >= paged.pages} onClick={() => paged.setPage(paged.pages)}>
-              <ChevronsRight />
-            </UiButton>
-          </div>
-        </div>
-      </div>
+            {data.can.add && row.status.key !== "left" && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => navigate(`/hr/people/${row.id}?do=separate`)}>
+                  <UserX /> Separate employee
+                </DropdownMenuItem>
+              </>
+            )}
+          </>
+        )}
+      />
       {adding && data.can.add && (
         <NewJoinerDialog
           onClose={() => {
@@ -450,8 +295,24 @@ export function HrPeoplePage() {
           }}
         />
       )}
-    </div>
+    </>
   );
+}
+
+/** An employee's row in the people table, from HR's list (the Admin's Users read the same). */
+export function employeeRow(one: HrPersonRow): PeopleRow {
+  const key = one.stage === "left" ? "left" : one.stage === "joining" ? "joining" : one.missing.length ? "missing" : "active";
+  return {
+    id: one.personId,
+    name: one.name,
+    email: one.loginId,
+    employeeCode: one.employeeCode,
+    designation: one.team ? (one.position ?? one.roleLabel) : null,
+    department: one.team,
+    hireDate: one.hireDate,
+    status: { key, ...(EMPLOYEE_STATUS[key] ?? { label: "Active", tone: "good" }) },
+    words: `${one.roleLabel} ${one.position ?? ""}`,
+  };
 }
 
 // ------------------------------------------------------------------ New joiner

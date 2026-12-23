@@ -213,10 +213,11 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       ? holdersOf(RECORDS).has(me.role) || hasCompanyWide(me)
       : !coversNothing(limit) &&
       (await rows(db, sql`select 1 from person p where p.id = ${personId} and ${inScope(limit, personScope(todayManila()))}`)).length > 0;
-  const hr = HR_ROLES.includes(me.role) || reaches;
+  // HR, the CEO and the Administrator read every record (PLAN 52: the Admin sees what HR sees).
+  const hr = RECORD_READERS.includes(me.role) || reaches;
   const works = HR_WRITE_ROLES.includes(me.role);
   if (!hr && me.id !== personId)
-    throw new Refusal(403, "not_allowed", "Only HR sees other people's records.");
+    throw new Refusal(403, "not_allowed", "Only HR, the CEO and the Administrator see other people's records.");
   await ensureRecords(db);
   const today = todayManila();
   const [one] = await rows<{
