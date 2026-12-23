@@ -4,6 +4,7 @@
 // another company's stock, and nothing else of it; a paused company's people can't work; and the
 // control panel lets in only its own logins (their ID and password; no phone code since 26 Nov).
 
+import { orderPrefix } from "../orders/placing";
 import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,7 @@ import { companyRouter } from "./router";
 
 const PASSWORD = "test-password-1";
 const PANEL_PASSWORD = "a-long-panel-password-1";
+let controlDb: Database;
 let main: Database;
 let list: CompanyList;
 let router: ReturnType<typeof companyRouter>;
@@ -60,6 +62,7 @@ beforeAll(async () => {
   await seedDemoInventory(main);
   const places = memoryPlaces(main);
   const control = await places.control();
+  controlDb = control;
   list = await openCompanies({
     control,
     places,
@@ -133,6 +136,9 @@ describe("several companies on one server", () => {
 
   it("names the new company's tree and login IDs after it", async () => {
     expect(asCompany(gm.ref, () => loginDomain())).toBe("getmeds.test");
+    // Its order numbers start with its own code; ours stay "2MG-" (the audit of 22 Dec 2026).
+    expect(asCompany(gm.ref, () => orderPrefix())).toBe("GM-");
+    expect(orderPrefix()).toBe("2MG-");
     expect(loginDomain()).toBe("2mginc.com");
     const [root] = await rows<{ name: string }>(gm.db, sql`select name from org_unit where kind = 'company'`);
     expect(root?.name).toBe("GetMeds Philippines Inc.");
@@ -515,6 +521,18 @@ describe("the control panel", () => {
     const locked = await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } });
     expect(locked.status).toBe(429);
     vi.useRealTimers();
+  });
+
+  it("opens again with the right password once the lock has run out", async () => {
+    // The lock of the test above, moved into the past: the 15 minutes are over.
+    await controlDb.execute(sql`update control_person set locked_until = now() - interval '1 minute' where login_id = '1001'`);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(200);
+    // And five new wrong tries lock it again, for 15 minutes only.
+    for (let i = 0; i < 5; i += 1)
+      expect((await send("/api/control/login", { body: { loginId: "1001", password: `wrong-again-${i}` } })).status).toBe(401);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(429);
+    await controlDb.execute(sql`update control_person set locked_until = now() - interval '1 minute' where login_id = '1001'`);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(200);
   });
 });
 

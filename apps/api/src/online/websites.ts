@@ -8,7 +8,7 @@
 // tried again until the website takes it. Prescriptions and enquiries sent through a website land
 // on the person's case (by their number) or open one.
 
-import { keepFile } from "../files/store";
+import { type IncomingFile, type KeptFile, keepFile } from "../files/store";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -33,6 +33,7 @@ import { AGENCY_SHORT, journeyStops } from "./journey";
 import { CHANNEL_ROLES } from "./messenger";
 import { LEAD_WORK_ROLES, SOURCE_LABEL } from "./rules";
 import { seal, unseal } from "./secrets";
+import { deliveryOfOrder } from "./delivery-options";
 import { caseProgress, deskLettersToPap } from "./service";
 
 // ---------------------------------------------------------------- small pieces
@@ -604,7 +605,7 @@ async function receiveOrder(
       const [made] = await rows<{ id: number }>(
         tx,
         sql`insert into web_order (account_id, ref, status, placed_at, source_at, customer, items, money, payment_method, benefit, assistance,
-            is_b2b, account_ref, account_phone, admin_url, status_url, files, points_reservation, points_redeemed, letter)
+            is_b2b, account_ref, account_phone, admin_url, status_url, files, points_reservation, points_redeemed, letter, delivery)
           values (${site.id}, ${ref}, ${status}, ${isoOrNull(data.createdAt)}, ${changedAt},
             ${JSON.stringify({ name: text(customer.name, 120), phone: text(customer.phone, 40), email: text(customer.email, 120), address: text(customer.address, 300), notes: text(customer.notes, 1000) })}::jsonb,
             ${JSON.stringify(itemsOf(data.items))}::jsonb,
@@ -614,7 +615,8 @@ async function receiveOrder(
             ${JSON.stringify(files.map(({ url: _url, ...file }) => file))}::jsonb,
             ${keptHold}::uuid,
             ${keptHold ? (hold?.points ?? 0) : 0},
-            ${norm(obj(data.assistance).letterStatus) === "needed" ? "needed" : null})
+            ${norm(obj(data.assistance).letterStatus) === "needed" ? "needed" : null},
+            ${JSON.stringify(deliveryOfOrder(data.delivery))}::jsonb)
           returning id::int as id`,
       );
       const order = (
@@ -795,8 +797,8 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   const catalogue = await rows<CatalogueRow>(
     tx,
     sql`select m.id::int as id, m.name, m.strength, m.brand, m.sku, m.pack_size::int as "packSize", m.vat, m.rx,
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price,
-        (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website') as "websitePrice"
+        (select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'patient') as price,
+        (select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website') as "websitePrice"
       from medicine m where m.active`,
   );
   const { road, agency } = roadOf(order.benefit, order.assistance);
@@ -891,6 +893,23 @@ async function openCase(tx: Runner, site: Site, order: WebOrderRow): Promise<num
   return leadId;
 }
 
+/** Keeps a document a website sent; null when the file store refuses it. From 16 Dec 2026 the
+ *  live bucket refused every file, the error turned the whole call into a 503, and every website
+ *  order and prescription that came with a paper was turned away for days while patients waited.
+ *  The case is already saved by then: the paper is tried again on the website's next retry, and
+ *  after the last one the case gets a note to open it in the website's admin. */
+async function keepWebsiteFile(ref: string, file: IncomingFile): Promise<KeptFile | null> {
+  try {
+    return await keepFile("cases", file);
+  } catch (error) {
+    console.error(`website ${ref}: the file store refused a document`, error);
+    return null;
+  }
+}
+
+const couldNotCopy = (kind: WebFile["kind"], ref: string) =>
+  `A ${kind === "gl" ? "guarantee letter" : kind === "id" ? "ID" : "prescription"} from website order ${ref} couldn't be copied: open it in the website's admin or upload it here.`;
+
 /** Copies the order's documents onto its case, each filed as the paper the website says it is;
  *  true while some still wait for a retry. */
 async function copyDocuments(
@@ -933,11 +952,19 @@ async function copyDocuments(
     if (got && /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/.test(got.mime)) {
       const extension = got.mime === "application/pdf" ? "pdf" : (got.mime.split("/")[1] ?? "jpg");
       const label = file.kind === "prescription" ? "rx" : file.kind === "id" ? "id" : "gl-letter";
-      const kept = await keepFile("cases", {
+      const kept = await keepWebsiteFile(order.ref, {
         name: `website-${label}-${order.ref}-${file.key.slice(0, 6)}.${extension}`,
         mime: got.mime,
         bytes: got.bytes,
       });
+      if (!kept) {
+        file.attempts += 1;
+        if (file.attempts >= WEBSITE_DOCUMENT_ATTEMPTS) {
+          file.gaveUp = true;
+          await caseNote(db, order.leadId, couldNotCopy(file.kind, order.ref));
+        } else waiting = true;
+        continue;
+      }
       await db.execute(
         sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
           values (${order.leadId}, ${paperOf(file.kind)}, ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
@@ -947,11 +974,7 @@ async function copyDocuments(
       file.attempts += 1;
       if (file.attempts >= WEBSITE_DOCUMENT_ATTEMPTS) {
         file.gaveUp = true;
-        await caseNote(
-          db,
-          order.leadId,
-          `A ${file.kind === "gl" ? "guarantee letter" : file.kind === "id" ? "ID" : "prescription"} from website order ${order.ref} couldn't be copied: open it in the website's admin or upload it here.`,
-        );
+        await caseNote(db, order.leadId, couldNotCopy(file.kind, order.ref));
       } else waiting = true;
     }
   }
@@ -1077,19 +1100,21 @@ async function receiveRequest(
   if (!request || !file || file.fetched || file.gaveUp) return "kept";
   const got = await http.file(fileUrl);
   if (got && /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf)$/.test(got.mime)) {
-    const kept = await keepFile("cases", {
+    const kept = await keepWebsiteFile(ref, {
       name: `website-rx-${ref}.${got.mime === "application/pdf" ? "pdf" : (got.mime.split("/")[1] ?? "jpg")}`,
       mime: got.mime,
       bytes: got.bytes,
     });
-    await db.execute(
-      sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
-        values (${leadId}, 'unsorted', ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
-    );
-    await db.execute(
-      sql`update web_request set file = ${JSON.stringify({ ...file, fetched: true })}::jsonb where id = ${request.id}`,
-    );
-    return "kept";
+    if (kept) {
+      await db.execute(
+        sql`insert into lead_file (lead_id, kind, name, mime, size, data, store_key, by_person)
+          values (${leadId}, 'unsorted', ${kept.name}, ${kept.mime}, ${kept.size}, ${kept.data}, ${kept.key}, null)`,
+      );
+      await db.execute(
+        sql`update web_request set file = ${JSON.stringify({ ...file, fetched: true })}::jsonb where id = ${request.id}`,
+      );
+      return "kept";
+    }
   }
   const attempts = file.attempts + 1;
   const gaveUp = attempts >= WEBSITE_DOCUMENT_ATTEMPTS;
@@ -1376,7 +1401,7 @@ export async function answerProgress(
     db,
     sql`select l.state, l.agency, l.gl_applied_on is not null as applied, l.gl_letter_no as "letterNo",
         exists (select 1 from lead_file f where f.lead_id = l.id and f.active and f.kind = 'gl_letter') as "letterFile",
-        l.gl_verified_at is not null as verified, l.claim_sent_on is not null as billed, l.gl_amount::int as "glAmount",
+        l.gl_verified_at is not null as verified, l.claim_sent_on is not null as billed, l.gl_amount::bigint::float8 as "glAmount",
         ${isoOf("l.last_activity_at")} as "updatedAt"
       from lead l where l.id = ${order.leadId}`,
   );
@@ -1397,8 +1422,8 @@ export async function answerProgress(
     db,
     sql`select o.status, o.approved_at is not null as approved, o.delivery_method as method, nullif(trim(o.tracking), '') as tracking,
         o.tracking_wait is not null as "trackingWait", to_char(o.expected_on, 'YYYY-MM-DD') as "expectedOn",
-        ${isoOf("o.delivered_at")} as "deliveredAt", o.came_back_count::int as "cameBack", o.payment_terms as terms, o.total::int as total,
-        i.total::int as "invoiceTotal", (i.paid - coalesce(i.refunded, 0))::int as received
+        ${isoOf("o.delivered_at")} as "deliveredAt", o.came_back_count::int as "cameBack", o.payment_terms as terms, o.total::bigint::float8 as total,
+        i.total::bigint::float8 as "invoiceTotal", (i.paid - coalesce(i.refunded, 0))::bigint::float8 as received
       from lead l join sales_order o on o.id = l.order_id
       left join invoice i on i.order_id = o.id and i.status <> 'cancelled'
       where l.id = ${order.leadId}`,
@@ -1564,9 +1589,10 @@ export async function webOrderOfCase(db: Runner, leadId: number): Promise<WebOrd
     pushError: string | null;
     pushedAt: string | null;
     pointsRedeemed: number;
+    delivery: WebOrderView["delivery"];
   }>(
     db,
-    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::int as "pointsRedeemed", to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
+    sql`select w.id::int as id, a.name as site, w.ref, w.status, w.points_redeemed::bigint::float8 as "pointsRedeemed", w.delivery, to_char(w.placed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "placedAt",
         w.admin_url as "adminUrl", w.payment_method as "paymentMethod", w.benefit, w.assistance, w.items, w.money, w.files,
         w.push_status as "pushStatus", w.push_error as "pushError", to_char(w.pushed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "pushedAt"
       from web_order w join channel_account a on a.id = w.account_id where w.lead_id = ${leadId} order by w.id desc limit 1`,
@@ -1609,6 +1635,7 @@ export async function webOrderOfCase(db: Runner, leadId: number): Promise<WebOrd
       gaveUp: file.gaveUp,
     })),
     push: { status: found.pushStatus, error: found.pushError, pushedAt: found.pushedAt },
+    delivery: found.delivery ?? null,
   };
 }
 
@@ -1619,7 +1646,7 @@ export async function websiteTerms(
 ): Promise<{ deliveryFee: number; pay: "cod" | "advance" | null } | null> {
   const [found] = await rows<{ fee: number | null; method: string | null }>(
     db,
-    sql`select (money->>'deliveryFee')::int as fee, payment_method as method from web_order where lead_id = ${leadId} order by id desc limit 1`,
+    sql`select (money->>'deliveryFee')::bigint::float8 as fee, payment_method as method from web_order where lead_id = ${leadId} order by id desc limit 1`,
   );
   if (!found) return null;
   const method = (found.method ?? "").toLowerCase();

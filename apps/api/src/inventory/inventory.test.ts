@@ -97,8 +97,8 @@ describe("one medicine", () => {
     const response = await get("irene", `/api/inventory/medicines/${medicine.id}`);
     // With one for its offers, one for what placed orders have promised (Free to sell), and one
     // for PCSO's other two vendors' prices (26 Nov), and one for the pieces on open quotations
-    // (7 Dec, PLAN 38).
-    expect(queries(response)).toBe(14);
+    // (7 Dec, PLAN 38), and one for its FDA registration (20 Dec, PLAN 509).
+    expect(queries(response)).toBe(15);
     const page = (await response.json()) as MedicineDetail;
     expect(page.free).toBe(Math.max(0, page.total - page.promised));
     expect(page.batches).toMatchObject([

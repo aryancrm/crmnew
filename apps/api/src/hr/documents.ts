@@ -70,7 +70,7 @@ async function nextCode(tx: Runner, prefix: string, year: string): Promise<strin
   const [next] = await rows<{ value: number }>(
     tx,
     sql`insert into counter (name, value) values (${`hrdoc:${prefix}:${year}`}, 1)
-      on conflict (name) do update set value = counter.value + 1 returning value::int as value`,
+      on conflict (name) do update set value = counter.value + 1 returning value::bigint::float8 as value`,
   );
   return `${prefix}-${year}-${String(next?.value ?? 1).padStart(5, "0")}`;
 }

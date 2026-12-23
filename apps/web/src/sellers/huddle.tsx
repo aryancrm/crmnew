@@ -15,6 +15,7 @@ import { shortPeso } from "../ceo";
 import { Button, CARD, dayLabel, PageHead, PageState, Problem, useAction } from "../ui";
 import { EmptyState } from "../no-results";
 import { useOpenPerson } from "../company/open-person";
+import { hqName } from "../team/hq-name";
 
 const LEADS = ["team_lead", "manager", "ceo", "admin"];
 
@@ -201,7 +202,8 @@ function TeamHuddlePage() {
                   <td className="px-4 py-2.5">
                     <div className="font-semibold text-slate-900">{row.name}</div>
                     <div className="text-[11.5px] text-slate-500">
-                      {row.area ?? row.seat} · {row.declared ? `declared ${row.declared.at}` : "not declared"}
+                      {/* The HQ by its name, never the Zoho-era "HOS | PARANAQUE" (20 Dec, the practical walk). */}
+                      {row.area ? hqName(row.area, row.name) : row.seat} · {row.declared ? `declared ${row.declared.at}` : "not declared"}
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{shortPeso(shown.sales)}</td>

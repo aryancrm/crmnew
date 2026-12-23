@@ -1,4 +1,5 @@
 // Orders, placing an order: lines, prices, relief, assignments. Re-exported by ./service.ts.
+import { ownCompanyCode } from "../companies/context";
 import { OWN } from "../companies";
 import { doctorHqs, orderDoctorHq } from "../customers/doctor-hqs";
 import { checkRefillDay, keepRefill } from "../customers/reorders";
@@ -65,7 +66,7 @@ export async function bundleSharesOf(
   if (!ids.length) return { share, name };
   const bundles = await rows<{ id: number; name: string; price: number; divisions: string[] }>(
     db,
-    sql`select id::int as id, name, price::int as price, divisions from bundle
+    sql`select id::int as id, name, price::bigint::float8 as price, divisions from bundle
       where id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) and ended_at is null
         and starts_on <= ${today}::date and (ends_on is null or ends_on >= ${today}::date)`,
   );
@@ -148,11 +149,11 @@ export async function checkedLines(
     ),
     rows<{ medicineId: number; kind: string; amount: number }>(
       db,
-      sql`select medicine_id::int as "medicineId", buyer_type as kind, amount::int as amount from medicine_price where medicine_id in (${inIds})`,
+      sql`select medicine_id::int as "medicineId", buyer_type as kind, amount::bigint::float8 as amount from medicine_price where medicine_id in (${inIds})`,
     ),
     rows<{ medicineId: number; amount: number }>(
       db,
-      sql`select distinct on (medicine_id) medicine_id::int as "medicineId", amount::int as amount from promo
+      sql`select distinct on (medicine_id) medicine_id::int as "medicineId", amount::bigint::float8 as amount from promo
         where medicine_id in (${inIds}) and starts_on <= ${today}::date and ends_on >= ${today}::date
         order by medicine_id, amount`,
     ),
@@ -356,6 +357,10 @@ export async function checkedLines(
  *  order made from it can never disagree: each medicine at one of its list prices, or another rate
  *  with its reason; a running offer's free pieces by themselves. No senior / PWD relief: a
  *  quotation is a business's. */
+/** How the company's order numbers start: its own short code ("2MG-500123", "GM-500001"). Every
+ *  company's said "2MG-" before (the audit of 22 Dec 2026, H4); ours are unchanged. */
+export const orderPrefix = (): string => `${ownCompanyCode().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "2MG"}-`;
+
 export const quotedLines = (db: Runner, items: OrderItemInput[], today: string, buyer: CustomerKind) =>
   checkedLines(db, { customerId: 0, items }, today, null, false, undefined, buyer, false);
 
@@ -882,7 +887,7 @@ export async function placeOrder(
     const id = made?.id as number;
     await tx.execute(
       sql`with next as (update counter set value = value + 1 where name = 'order' returning value)
-        update sales_order set code = '2MG-' || (500000 + next.value)::text from next where sales_order.id = ${id}`,
+        update sales_order set code = ${orderPrefix()} || (500000 + next.value)::text from next where sales_order.id = ${id}`,
     );
     for (const line of lines)
       await tx.execute(

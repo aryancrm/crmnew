@@ -475,9 +475,9 @@ export async function fieldReport(
         (select count(*)::int from ${askedToSee(sql`p.id`, monthStart, seenTo)} k) as customers,
         (select count(*)::int from ${askedToSee(sql`p.id`, monthStart, seenTo)} k where k.seen >= k.asks) as "seenEnough",
         (select vp.status from visit_plan vp where vp.person_id = p.id and vp.month = ${monthStart}::date) as plan,
-        (select coalesce(sum(coalesce(x.approved_amount, x.amount)), 0)::int from field_expense x where x.person_id = p.id
+        (select coalesce(sum(coalesce(x.approved_amount, x.amount)), 0)::bigint::float8 from field_expense x where x.person_id = p.id
           and x.status = 'approved' and x.day between ${from}::date and ${to}::date) as spent,
-        (select coalesce(sum(x.amount), 0)::int from field_expense x where x.person_id = p.id and x.status = 'pending'
+        (select coalesce(sum(x.amount), 0)::bigint::float8 from field_expense x where x.person_id = p.id and x.status = 'pending'
           and x.day between ${from}::date and ${to}::date) as "spentPending"
       from person p
       left join visit v on v.person_id = p.id and v.day between ${from}::date and ${to}::date

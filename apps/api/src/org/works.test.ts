@@ -73,7 +73,11 @@ describe("office or field", () => {
     // MedRep to their own customers).
     await db.execute(sql`update sales_order set customer_id = ${elsewhereId}
       where id = (select max(id) from sales_order where medrep_id = (select id from person where name = 'Ryan'))`);
-    expect((await get("ryan", `/api/customers/${elsewhereId}`)).status).not.toBe(200);
+    // Since 20 Dec (change log 511) a field MedRep opens the customer of an order that is his too (a
+    // patient sent back to him to fix); a customer outside his area with no order of his stays shut.
+    expect((await get("ryan", `/api/customers/${elsewhereId}`)).status).toBe(200);
+    const strangerId = ((await (await send("sarla", "/api/customers", { kind: "hospital", name: "Davao Doctors", city: "Davao" })).json()) as { id: number }).id;
+    expect((await get("ryan", `/api/customers/${strangerId}`)).status).not.toBe(200);
 
     expect((await setWorks("office", seat?.id as number)).status).toBe(200);
     expect((await me("ryan")).works).toBe("office");

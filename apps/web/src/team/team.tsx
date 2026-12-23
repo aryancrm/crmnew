@@ -129,7 +129,9 @@ export function TeamSalesPage() {
   const arrow = "grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100";
   // Javed's Home is the designer's (28 Nov, head-home.tsx): "Needs you today", then the tabs.
   const rxHome = !whole && rxMentor;
-  // The team's orders stopped now: at the foot of every lead's Home; on Javed's, under the boxes.
+  // The team's orders stopped now: first on a lead's Home, under the greeting (20 Dec, the practical
+  // walk: Honey's sent-back and held orders were at the foot of a long page, under the map, the
+  // tree and the KPIs); on Javed's, under the boxes; at the foot of the company's view.
   const stoppedCard = data.stopped.length > 0 && (
     <section aria-labelledby="stopped" className={`${CARD} min-w-0`}>
       <header className="px-4 pt-4 pb-2 sm:px-5">
@@ -155,7 +157,8 @@ export function TeamSalesPage() {
                 <span className="block truncate text-sm text-slate-900">
                   {order.code} · {order.customer}
                 </span>
-                <span className="block truncate text-xs text-slate-500">
+                {/* Two lines, so the reason reads whole on a phone (20 Dec: "Which…" was all it said). */}
+                <span className="block line-clamp-2 text-xs text-slate-500">
                   {/* The HQ first, then who placed it ("TAFT · Marwin Dy"), as on every order card. */}
                   {order.statusLabel} · {withHq(stoppedHq(order.id), order.medrep)}
                   {order.reason ? ` · ${order.reason}` : ""}
@@ -246,6 +249,7 @@ export function TeamSalesPage() {
       className={`mx-auto w-full max-w-screen-2xl space-y-6 md:space-y-8 ${query.isPlaceholderData ? "opacity-60" : ""}`}
     >
       {head}
+      {!whole && stoppedCard}
 
       {/* People today, at the top (1 Dec, the map revamp's phase 4; 30 Nov: "I liked it: on the
           Home"): the team on the map, each one's visits and what is done, and what waits for this lead. */}
@@ -430,7 +434,7 @@ export function TeamSalesPage() {
       </section>
       )}
 
-      {stoppedCard}
+      {whole && stoppedCard}
     </div>
   );
 }

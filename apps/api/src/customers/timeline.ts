@@ -76,7 +76,7 @@ export async function customerTimeline(db: Database, me: Me, id: number, before?
         from order_event e join sales_order o on o.id = e.order_id left join person p on p.id = e.by_person
         where o.customer_id = ${id} and ${orderInCircle(me, sql`o`)} ${older(orderAt, orderKey)}`)}
       union all
-      ${part(sql`select ${payKey} as key, 'payment' as kind, ${payAt} as at, i.code, pm.method as detail, pm.reference as note, p.name as by, i.order_id::int as ref, pm.amount::int as amount
+      ${part(sql`select ${payKey} as key, 'payment' as kind, ${payAt} as at, i.code, pm.method as detail, pm.reference as note, p.name as by, i.order_id::int as ref, pm.amount::bigint::float8 as amount
         from payment pm join invoice i on i.id = pm.invoice_id left join person p on p.id = pm.by_person
         where pm.customer_id = ${id} and pm.active and ${teamInvoice} ${older(payAt, payKey)}`)}
       union all

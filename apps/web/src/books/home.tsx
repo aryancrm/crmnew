@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
-import { useMe } from "../auth";
+import { placesOrders, useMe } from "../auth";
 import { LEDGER_ROLES, zMoney } from "./kinds";
 import { useOwnCompanyName } from "../companies";
 
@@ -37,14 +37,14 @@ function Card({ title, right, children, className = "" }: { title: string; right
   );
 }
 
-function Owed({ title, label, data, newTo }: { title: string; label: string; data: { current: number; overdue: number }; newTo: string }) {
+function Owed({ title, label, data, newTo }: { title: string; label: string; data: { current: number; overdue: number }; newTo: string | null }) {
   const total = data.current + data.overdue;
   const share = total ? (data.current / total) * 100 : 0;
   return (
     <Card
       title={title}
       right={
-        <Link to={newTo} className="flex items-center gap-1 text-[13px] text-brand">
+        newTo && <Link to={newTo} className="flex items-center gap-1 text-[13px] text-brand">
           <span className="grid size-4 place-items-center rounded-full bg-brand text-white">
             <Plus size={11} strokeWidth={3} />
           </span>
@@ -274,7 +274,7 @@ export function BooksHome() {
       {!d && query.isPending && <p className="p-6 text-slate-500">Adding up the books…</p>}
       {d && (
         <div className="grid gap-5 p-5 xl:grid-cols-2">
-          <Owed title="Total Receivables" label="Total Unpaid Invoices" data={d.receivables} newTo="/orders/new" />
+          <Owed title="Total Receivables" label="Total Unpaid Invoices" data={d.receivables} newTo={placesOrders(me.data) ? "/orders/new" : null} />
           <Owed title="Total Payables" label="Total Unpaid Bills" data={d.payables} newTo="/books/bills/new" />
           <Card
             title="Cash Flow"

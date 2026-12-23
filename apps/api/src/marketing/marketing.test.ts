@@ -172,6 +172,33 @@ describe("a marketing activity from filing to closing", () => {
     expect((await send("vanessa", `/api/marketing/${id}/decide`, { decision: "approve" })).status).toBe(403);
   });
 
+  it("never shows an attachment that could run a script as a page of the CRM (the audit of 22 Dec 2026)", async () => {
+    // A drawing with a script inside is refused at the door.
+    const body = new FormData();
+    body.set("data", JSON.stringify(request()));
+    body.append("request", new File(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], "programme.svg", { type: "image/svg+xml" }));
+    const refused = await app.request("/api/marketing", { method: "POST", headers: { cookie: cookies.ryan as string }, body });
+    expect(refused.status).toBe(400);
+    expect(await message(refused)).toBe("programme.svg: attach a PDF, a photo, Word or Excel.");
+
+    // The PDF filed above still opens in the browser.
+    const files = (await read<MaDetail>("ryan", `/api/marketing/${id}`)).files;
+    const path = `/api/marketing/${id}/files/${files[0]?.id}`;
+    const pdf = await get("daniel", path);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.headers.get("content-disposition")).toMatch(/^inline/);
+
+    // One kept before the fix (its type said "a drawing"): downloaded, never shown.
+    await db.execute(sql`update ma_file set mime = 'image/svg+xml' where id = ${files[0]?.id}`);
+    const old = await get("daniel", path);
+    expect(old.status).toBe(200);
+    expect(old.headers.get("content-type")).toBe("application/octet-stream");
+    expect(old.headers.get("content-disposition")).toMatch(/^attachment/);
+    expect(old.headers.get("content-security-policy")).toContain("sandbox");
+    expect(old.headers.get("x-content-type-options")).toBe("nosniff");
+    await db.execute(sql`update ma_file set mime = 'application/pdf' where id = ${files[0]?.id}`);
+  });
+
   it("the Team Lead approves by the emailed link, once", async () => {
     const token = (sent.find((one) => one.to === "daniel@2mg.test")?.text.match(/approve\/mktg\/([A-Za-z0-9_-]+)/) ?? [])[1] as string;
     const page = (await (await app.request(`/api/mktg-link/${token}`)).json()) as MaLinkPage;

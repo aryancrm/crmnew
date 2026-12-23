@@ -10,10 +10,12 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { phoneKey as phoneKeyOf } from "../customers/service";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, allowedTo, Refusal } from "../http";
 import type { Runner } from "../inventory/service";
+import { notify, peopleIn } from "../notify/service";
 import { pointsProgram, SETTING_ROLES } from "../settings/service";
 import type {
+  PointsRequestRow,
   Me,
   PointsAccountDetail,
   PointsAccountRow,
@@ -294,7 +296,7 @@ export async function pointsList(db: Database, me: Me, query: { q?: string }): P
     ),
     rows<{ accounts: number; balance: number; earned: number }>(
       db,
-      sql`select count(*)::int as accounts, coalesce(sum(balance), 0)::int as balance, coalesce(sum(earned), 0)::int as earned from points_account`,
+      sql`select count(*)::int as accounts, coalesce(sum(balance), 0)::bigint::float8 as balance, coalesce(sum(earned), 0)::bigint::float8 as earned from points_account`,
     ),
     pointsProgram(db),
   ]);
@@ -302,9 +304,12 @@ export async function pointsList(db: Database, me: Me, query: { q?: string }): P
     program,
     accounts: accounts.map((account) => ({ ...account, phone: masked(account.phoneKey) })),
     totals: totals ?? { accounts: 0, balance: 0, earned: 0 },
+    waiting: await pointsRequests(db),
+    handLimit: HAND_LIMIT,
     can: {
       adjust: (POINTS_WRITE_ROLES as readonly string[]).includes(me.role),
       program: (SETTING_ROLES as readonly string[]).includes(me.role),
+      decide: allowedTo(me, POINTS_DECIDE_ROLES, "decide on points"),
     },
   };
 }
@@ -332,7 +337,11 @@ export async function pointsAccount(
       ...entry,
       kindLabel: KIND_WORDS[entry.kind] ?? entry.kind,
     })),
-    can: { adjust: (POINTS_WRITE_ROLES as readonly string[]).includes(me.role) },
+    requests: await pointsRequests(db, id),
+    can: {
+      adjust: (POINTS_WRITE_ROLES as readonly string[]).includes(me.role),
+      decide: allowedTo(me, POINTS_DECIDE_ROLES, "decide on points"),
+    },
   };
 }
 
@@ -355,8 +364,9 @@ export async function adjustPoints(
   me: Me,
   accountId: number,
   input: { points: number; reason: string },
-): Promise<void> {
+): Promise<{ waiting: boolean }> {
   allow(me, POINTS_WRITE_ROLES, "adjust a customer's points");
+  let waiting = false;
   if (!Number.isInteger(input.points) || input.points === 0)
     throw new Refusal(
       400,
@@ -380,6 +390,11 @@ export async function adjustPoints(
         `They have ${account.balance.toLocaleString("en-PH")} points: that would go below zero.`,
         "points",
       );
+    if (input.points > 0 && (await overHandLimit(tx, me, input.points))) {
+      await askForPoints(tx, me, accountId, input.points, reason);
+      waiting = true;
+      return;
+    }
     await addEntry(tx, {
       accountId,
       kind: "adjust",
@@ -389,6 +404,7 @@ export async function adjustPoints(
       by: me.id,
     });
   });
+  return { waiting };
 }
 
 /** Adds points to a customer by their mobile number (Aryan, 19 Nov: "an Add points option: we
@@ -398,12 +414,14 @@ export async function addPointsByPhone(
   db: Database,
   me: Me,
   input: { phone: string; name?: string | null; points: number; reason?: string | null },
-): Promise<{ id: number; balance: number }> {
+): Promise<{ id: number; balance: number; waiting: boolean }> {
   allow(me, POINTS_WRITE_ROLES, "add points");
   const key = phoneKeyOf(input.phone);
   if (!key) throw new Refusal(400, "invalid", "Type their mobile number.", "phone");
   if (!Number.isInteger(input.points) || input.points <= 0 || input.points > 1_000_000)
     throw new Refusal(400, "invalid", "Type how many points to add.", "points");
+  const reason = input.reason?.trim();
+  if (!reason) throw new Refusal(400, "invalid", "Say why.", "reason");
   const [patient] = await rows<{ id: number; name: string }>(
     db,
     sql`select id::int as id, name from customer where phone_key = ${key} and kind = 'patient' and active order by id limit 1`,
@@ -412,19 +430,116 @@ export async function addPointsByPhone(
   return db.transaction(async (tx) => {
     const accountId = await accountFor(tx, key, { id: patient?.id ?? null, name });
     await lockAccount(tx, accountId);
-    await addEntry(tx, {
-      accountId,
-      kind: "adjust",
-      points: input.points,
-      note: input.reason?.trim() || `Added by ${me.name}`,
-      origin: `adjust:${randomUUID()}`,
-      by: me.id,
-    });
+    const waiting = await overHandLimit(tx, me, input.points);
+    if (waiting) await askForPoints(tx, me, accountId, input.points, reason);
+    else
+      await addEntry(tx, {
+        accountId,
+        kind: "adjust",
+        points: input.points,
+        note: reason,
+        origin: `adjust:${randomUUID()}`,
+        by: me.id,
+      });
     const [account] = await rows<{ balance: number }>(
       tx,
       sql`select balance from points_account where id = ${accountId}`,
     );
-    return { id: accountId, balance: account?.balance ?? input.points };
+    return { id: accountId, balance: account?.balance ?? 0, waiting };
+  });
+}
+
+/** What one person adds by hand in a day without the CEO: 5,000 points, ₱5,000 (Aryan, 22 Dec
+ *  2026). A larger add, or one that takes their day past it, waits for the CEO's yes: without the
+ *  day's count the limit was only a matter of adding 5,000 many times. */
+export const HAND_LIMIT = 5_000;
+export const POINTS_DECIDE_ROLES = ["ceo"] as const;
+
+async function overHandLimit(tx: Runner, me: Me, points: number): Promise<boolean> {
+  if (points > HAND_LIMIT) return true;
+  // One person's adds are counted one after another.
+  await tx.execute(sql`select id from person where id = ${me.id} for update`);
+  const [today] = await rows<{ added: number }>(
+    tx,
+    sql`select coalesce(sum(points), 0)::int as added from points_entry
+      where kind = 'adjust' and points > 0 and by_person = ${me.id} and origin like 'adjust:%'
+        and (at at time zone 'Asia/Manila')::date = (now() at time zone 'Asia/Manila')::date`,
+  );
+  return (today?.added ?? 0) + points > HAND_LIMIT;
+}
+
+async function askForPoints(tx: Runner, me: Me, accountId: number, points: number, reason: string): Promise<void> {
+  const [made] = await rows<{ id: number; name: string }>(
+    tx,
+    sql`with made as (insert into points_request (account_id, points, reason, asked_by) values (${accountId}, ${points}, ${reason}, ${me.id}) returning id, account_id)
+      select made.id::int as id, a.name from made join points_account a on a.id = made.account_id`,
+  );
+  await notify(tx, {
+    to: await peopleIn(tx, [...POINTS_DECIDE_ROLES]),
+    kind: "points",
+    title: `${points.toLocaleString("en-PH")} points for ${made?.name ?? "a customer"}: your yes is needed`,
+    body: `${me.name} asks to add them. Why: ${reason}`,
+    link: "/points",
+    key: `points-request:${made?.id}`,
+  });
+}
+
+const requestColumns = sql`r.id::int as id, r.account_id::int as "accountId", a.name, a.phone_key as "phoneKey", r.points, r.reason, r.status,
+  p.name as "askedBy", to_char(r.asked_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "askedAt",
+  d.name as "decidedBy", r.decided_note as "decidedNote"`;
+
+/** The adds waiting for the CEO (all of them, or one customer's), oldest first. */
+async function pointsRequests(db: Runner, accountId?: number): Promise<PointsRequestRow[]> {
+  const found = await rows<Omit<PointsRequestRow, "phone"> & { phoneKey: string }>(
+    db,
+    sql`select ${requestColumns} from points_request r join points_account a on a.id = r.account_id
+        join person p on p.id = r.asked_by left join person d on d.id = r.decided_by
+      where ${accountId ? sql`r.account_id = ${accountId}` : sql`r.status = 'waiting'`} order by r.asked_at, r.id limit 200`,
+  );
+  return found.map(({ phoneKey, ...row }) => ({ ...row, phone: masked(phoneKey) }));
+}
+
+/** The CEO says yes (the points are added, once) or no (with why) to an add that waited. */
+export async function decidePointsRequest(
+  db: Database,
+  me: Me,
+  id: number,
+  input: { approve: boolean; note?: string | null },
+): Promise<void> {
+  allow(me, POINTS_DECIDE_ROLES, "decide on points");
+  const note = input.note?.trim() || null;
+  if (!input.approve && !note) throw new Refusal(400, "invalid", "Say why not.", "note");
+  await db.transaction(async (tx) => {
+    const [request] = await rows<{ accountId: number; points: number; reason: string; status: string; askedBy: number; asker: string; name: string }>(
+      tx,
+      sql`select r.account_id::int as "accountId", r.points, r.reason, r.status, r.asked_by::int as "askedBy", p.name as asker, a.name
+        from points_request r join person p on p.id = r.asked_by join points_account a on a.id = r.account_id where r.id = ${id} for update of r`,
+    );
+    if (!request) throw new Refusal(404, "not_found", "No such request.");
+    if (request.status !== "waiting") throw new Refusal(409, "not_now", "That one is already decided.");
+    await tx.execute(
+      sql`update points_request set status = ${input.approve ? "approved" : "refused"}, decided_by = ${me.id}, decided_at = now(), decided_note = ${note} where id = ${id}`,
+    );
+    if (input.approve) {
+      await lockAccount(tx, request.accountId);
+      await addEntry(tx, {
+        accountId: request.accountId,
+        kind: "adjust",
+        points: request.points,
+        note: `${request.reason} (asked by ${request.asker}, approved by ${me.name})`,
+        // Its own origin: an approved add is not counted in the asker's day.
+        origin: `request:${id}`,
+        by: request.askedBy,
+      });
+    }
+    await notify(tx, {
+      to: [request.askedBy],
+      kind: "points",
+      title: `${request.points.toLocaleString("en-PH")} points for ${request.name}: ${input.approve ? "approved" : "not approved"}`,
+      body: input.approve ? `${me.name} approved them: they are the customer's now.` : `${me.name}: ${note}`,
+      link: `/points/${request.accountId}`,
+      key: `points-decided:${id}`,
+    });
   });
 }
 

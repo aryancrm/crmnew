@@ -3,6 +3,8 @@
 // that came back, and the shipments list. Every change is one transaction that also writes
 // the order's timeline and, for stock, the stock ledger.
 
+import { notSeated } from "../orders/line-seat";
+import type { OrderAction } from "../types";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
@@ -69,7 +71,8 @@ async function lockOrder(tx: Runner, id: number): Promise<LockedOrder> {
   return order;
 }
 
-const notNow = (order: LockedOrder) =>
+const notNow = (order: LockedOrder, me?: Me, action?: OrderAction) =>
+  (me && action ? notSeated(me, order, action) : null) ??
   new Refusal(
     409,
     "not_now",
@@ -123,7 +126,7 @@ const shelfOf = (db: Runner, warehouseId: number, medicineIds: number[], lock = 
     : rows<ShelfRow>(
         db,
         sql`select b.id::int as "batchId", b.medicine_id::int as "medicineId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
-            s.qty::int as "onShelf", b.unit_cost::int as "unitCost"
+            s.qty::int as "onShelf", b.unit_cost::bigint::float8 as "unitCost"
           from stock s join batch b on b.id = s.batch_id
           where s.warehouse_id = ${warehouseId} and s.qty > 0 and b.medicine_id in (${ids(medicineIds)})
           order by b.expires_on, b.id ${lock ? sql`for update of s` : sql``}`,
@@ -198,7 +201,7 @@ export async function packOrder(
   const today = todayManila();
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).pack) throw notNow(order);
+    if (!orderActions(me, order).pack) throw notNow(order, me, "pack");
     const place = await shipsFrom(tx, order.warehouseId);
     const items = await itemsOf(tx, orderId);
     const shelf = await shelfOf(
@@ -375,7 +378,7 @@ export async function unpackOrder(
   const why = clean(reason);
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).unpack) throw notNow(order);
+    if (!orderActions(me, order).unpack) throw notNow(order, me, "unpack");
     const pieces = await putBack(tx, me, order, `Unpacked${why ? `: ${why}` : ""}`);
     await tx.execute(
       sql`update sales_order set status = 'ready_for_dispatch', packed_at = null, packed_by = null, came_back_at = null, updated_at = now() where id = ${orderId}`,
@@ -443,7 +446,7 @@ export async function shipOrder(
     );
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).ship) throw notNow(order);
+    if (!orderActions(me, order).ship) throw notNow(order, me, "ship");
     await mustBePicked(tx, orderId);
     const [was] = await rows<{ onOrder: string | null }>(
       tx,
@@ -575,7 +578,7 @@ export async function deliverOrder(
     throw new Refusal(400, "invalid", "That day hasn't come yet.", "deliveredOn");
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).deliver) throw notNow(order);
+    if (!orderActions(me, order).deliver) throw notNow(order, me, "deliver");
     // The signed delivery receipt is the proof the customer has it: no photo, not delivered.
     const [receipt] = await rows(
       tx,
@@ -619,7 +622,7 @@ export async function deliverOrder(
               ${input.deliveredOn}::date + coalesce((select o.payment_days from sales_order o where o.id = ${orderId}), 0))
           else due_on end
         where order_id = ${orderId} and status <> 'cancelled'
-        returning code, status, (total - paid)::int as balance, terms, ${letGoOf(sql`invoice.id`)}::int as "letGo"`,
+        returning code, status, (total - paid)::bigint::float8 as balance, terms, ${letGoOf(sql`invoice.id`)}::bigint::float8 as "letGo"`,
     );
     const cash = input.cod ? await noteCash(tx, me, order, await currentInvoice(tx, orderId), input.cod) : "";
     const collect = cash
@@ -647,7 +650,7 @@ export async function deliverOrder(
 async function currentInvoice(tx: Runner, orderId: number) {
   const [invoice] = await rows<{ status: string; balance: number; terms: string }>(
     tx,
-    sql`select status, (total - paid)::int as balance, terms from invoice
+    sql`select status, (total - paid)::bigint::float8 as balance, terms from invoice
       where order_id = ${orderId} and status <> 'cancelled' order by id desc limit 1`,
   );
   return invoice;
@@ -708,7 +711,7 @@ export async function failedDelivery(
   if (!why) throw new Refusal(400, "invalid", "Say why it didn't reach the customer.", "reason");
   await db.transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    if (!orderActions(me, order).failed) throw notNow(order);
+    if (!orderActions(me, order).failed) throw notNow(order, me, "failed");
     await tx.execute(
       sql`update sales_order set status = 'packing', delivery_method = null, courier = null, tracking = null, tracking_wait = null, rider = null,
           address_checked_at = null, address_checked_by = null,
@@ -784,7 +787,7 @@ export async function listShipments(
       db,
       sql`select o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, c.city, rep.name as medrep, o.status,
           o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.tracking_wait as "trackingWait", o.rider, ${iso("o.shipped_at")} as "shippedAt",
-          ${day("o.delivered_on")} as "deliveredOn", o.received_by as "receivedBy", o.total::int as total
+          ${day("o.delivered_on")} as "deliveredOn", o.received_by as "receivedBy", o.total::bigint::float8 as total
         ${from} where ${scope} and ${SHIPMENT_TABS[tab]}
         order by ${tab === "road" ? sql`o.shipped_at asc nulls last, o.id` : sql`coalesce(o.delivered_at, o.shipped_at) desc nulls last, o.id desc`}
         limit ${PAGE} offset ${(page - 1) * PAGE}`,

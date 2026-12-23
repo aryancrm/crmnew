@@ -203,7 +203,10 @@ export function PickOne({
   placeholder: string;
   label: string;
   free?: boolean;
-  extra?: (typed: string, close: () => void) => ReactNode;
+  /** `found`: how many rows match what is typed, so the row says "Not one of these?" and not "not on
+   *  the list" over a list that shows it (20 Dec, the audit: "IdaGet" said not on the list above
+   *  "IdaGet 5 mg", inviting a second IdaGet). */
+  extra?: (typed: string, close: () => void, found: number) => ReactNode;
   max?: number;
   className?: string;
 }) {
@@ -318,7 +321,7 @@ export function PickOne({
           ))}
           {!shown.length && <PickNote>Nothing matches “{query.trim()}”.</PickNote>}
           {all.length > shown.length && <PickNote>Showing {shown.length} of {all.length}: type more of the name.</PickNote>}
-          {extra?.(query.trim(), close)}
+          {extra?.(query.trim(), close, all.length)}
         </ul>
       )}
     </div>

@@ -346,7 +346,7 @@ export function LeadsDesk({ desk = "online" }: { desk?: "online" | "pap" }) {
                 aria-label="Search enquiries"
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
-                placeholder="Search name, phone, medicine or city…"
+                placeholder="Search name, phone, medicine, city or website number…"
                 className="h-8 w-full appearance-none rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/10 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
               />
               {typed && (

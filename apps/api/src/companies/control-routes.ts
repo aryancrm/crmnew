@@ -211,10 +211,14 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     if (person.locked)
       throw new Refusal(429, "locked", `Too many wrong tries. Try again after ${LOCK_MINUTES} minutes.`);
     // The try is counted before it is checked: tries sent together can't beat the lock.
+    // A lock that has run out starts the count again: without that the sixth try, even with the
+    // right password, was refused for good (the audit of 22 Dec 2026, C3).
     const [counted] = await rows<{ tries: number }>(
       control,
-      sql`update control_person set failed_tries = failed_tries + 1,
-          locked_until = case when failed_tries + 1 >= ${TRIES} then now() + make_interval(mins => ${LOCK_MINUTES}) else locked_until end
+      sql`update control_person set
+          failed_tries = case when locked_until is not null and locked_until <= now() then 1 else failed_tries + 1 end,
+          locked_until = case when locked_until is not null and locked_until <= now() then null
+            when failed_tries + 1 >= ${TRIES} then now() + make_interval(mins => ${LOCK_MINUTES}) else locked_until end
         where id = ${person.id} returning failed_tries as tries`,
     );
     if ((counted?.tries ?? 0) > TRIES) throw new Refusal(429, "locked", `Too many wrong tries. Try again after ${LOCK_MINUTES} minutes.`);

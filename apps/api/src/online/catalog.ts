@@ -19,6 +19,7 @@ import type { Me } from "../types";
 import { CHANNEL_ROLES } from "./messenger";
 import { unseal } from "./secrets";
 import { allowedUrl, postToWebsite } from "./websites";
+import { pushDeliveryOptions } from "./delivery-options";
 
 /** One medicine as the website receives it (the old CRM's CatalogProduct). */
 export type CatalogProduct = {
@@ -91,8 +92,8 @@ export async function catalogProducts(
     db,
     sql`select m.id::int as "medicineId", coalesce(m.web_id::text, '') as "webId", coalesce(m.sku, m.code) as code, m.name, m.strength,
         m.generic, m.form, m.category, m.unit, m.rx, m.vat, m.srp::int as srp, m.srp_pack::int as "srpPack", m.pack,
-        m.pack_size::int as "packSize", m.active, p.amount::int as patient, p.pack_amount::int as "patientPack",
-        w.amount::int as website, w.pack_amount::int as "websitePack",
+        m.pack_size::int as "packSize", m.active, p.amount::bigint::float8 as patient, p.pack_amount::int as "patientPack",
+        w.amount::bigint::float8 as website, w.pack_amount::int as "websitePack",
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
           where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}), 0)::int as "onHand"
       from medicine m left join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'patient'
@@ -318,6 +319,8 @@ export async function sendCatalogsOnce(db: Database): Promise<number> {
     do {
       one.again = false;
       sent += await pushCatalogs(db);
+      // The delivery options ride the same link (19 Dec 2026): sent when they changed.
+      await pushDeliveryOptions(db).catch((error) => console.error("websites: delivery options not sent", error));
     } while (one.again);
   } finally {
     one.running = false;

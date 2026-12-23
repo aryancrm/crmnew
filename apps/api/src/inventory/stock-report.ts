@@ -203,7 +203,7 @@ export async function stockReport(
             coalesce(mv.packed, 0)::int as packed, coalesce(mv.samples, 0)::int as samples,
             coalesce(mv.counted, 0)::int as counted,
             coalesce(s.qty, 0)::int as "onShelf",
-            b.unit_cost::int as "unitCost", vd.vendor
+            b.unit_cost::bigint::float8 as "unitCost", vd.vendor
           from places k
           join batch b on b.id = k.batch_id
           join medicine m on m.id = b.medicine_id

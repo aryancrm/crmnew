@@ -25,7 +25,9 @@ import {
 import { NoResults } from "../no-results";
 import { medicineLabel } from "./names";
 
-type Show = "all" | "out" | "low" | "expiring" | "expired";
+// "short": low and out of stock together, as the Overview's "Low and out of stock" counts them
+// (20 Dec, the practical walk: its "See all" of 47 opened the 3 low ones only).
+type Show = "all" | "out" | "low" | "short" | "expiring" | "expired";
 
 export function StatusPill({ row }: { row: Pick<MedicineRow, "status" | "expiringSoon"> }) {
   if (row.status === "out") return <Pill tone="bad">Out of stock</Pill>;
@@ -74,6 +76,7 @@ export function Inventory() {
     return data.medicines.filter((row) => {
       if (show === "out" && row.status !== "out") return false;
       if (show === "low" && row.status !== "low") return false;
+      if (show === "short" && row.status !== "low" && row.status !== "out") return false;
       if (show === "expiring" && !row.expiringSoon) return false;
       if (show === "expired" && row.expired === 0) return false;
       if (place && !(row.stock[place] ?? 0) && !(row.expiredAt?.[place] ?? 0)) return false;

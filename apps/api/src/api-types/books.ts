@@ -238,7 +238,7 @@ export type VendorItems = {
 
 export type BookChoices = {
   today: string;
-  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
+  vendors: { id: number; name: string; currency: string; paymentTerms: string | null; medicines?: boolean; defaultAtc?: string | null; defaultPurchaseType?: string | null; defaultVatKind?: string | null; defaultAccount?: string | null }[];
   warehouses: { id: number; name: string }[];
   medicines: { id: number; name: string; sku: string | null; unit: string | null }[];
   accounts: string[];

@@ -110,7 +110,7 @@ jobs:
           fi
 
   web:
-    name: Web (types, build)
+    name: Web (types, tests, build)
     runs-on: ubuntu-latest
     needs: detect
     if: needs.detect.outputs.web == 'true'
@@ -124,6 +124,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @2mg/web typecheck
+      # The web app's own tests ran nowhere before a release (the audit of 22 Dec 2026, H9).
+      - run: pnpm --filter @2mg/web test
       - run: pnpm --filter @2mg/web build
       - name: Bundle size
         run: |
@@ -225,8 +227,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Lockfile matches every package.json
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Known holes (high and critical; reported, not blocking yet)
-        continue-on-error: true
+      # Blocking since 22 Dec 2026 (the audit, H9): it was clean that day, so a new hole stops the release.
+      - name: Known holes (high and critical)
         run: pnpm audit --prod --audit-level high
 
   docker:

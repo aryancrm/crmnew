@@ -8,6 +8,7 @@ import { ArrowLeftRight, ClipboardCheck, Megaphone, PackagePlus, Pencil } from "
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import {
   CountDialog,
   MedicineDialog,
@@ -226,6 +227,20 @@ export function Medicine() {
             />
           ))}
           {(data.atPharmacies?.length ?? 0) > 0 && <AtPharmacies list={data.atPharmacies ?? []} total={data.consigned ?? 0} />}
+          {/* Its FDA registration as Regulatory keeps it (19 Dec: read nowhere else before). */}
+          {data.registration && (
+            <Figure
+              label={`FDA registration${data.registration.number ? ` · ${data.registration.number}` : ""}`}
+              value={
+                data.registration.flag === "expired"
+                  ? `Expired ${dayLabel(data.registration.validUntil ?? "")}`
+                  : data.registration.validUntil
+                    ? `Valid to ${dayLabel(data.registration.validUntil)}${data.registration.flag ? ` · ${data.registration.daysLeft} days left` : ""}`
+                    : REGISTRATION_STATUS[data.registration.status] ?? data.registration.status
+              }
+              tone={data.registration.flag === "expired" || data.registration.flag === "urgent" ? "bad" : undefined}
+            />
+          )}
           {data.expired > 0 && (
             <Figure label="Expired, on the shelf" value={count(data.expired)} tone="bad" />
           )}
@@ -685,6 +700,10 @@ function Margin({ price, cost, vat }: { price: number; cost: number; vat?: strin
 function AtPharmacies({ list, total }: { list: NonNullable<MedicineDetail["atPharmacies"]>; total: number }) {
   const [at, setAt] = useState<string>("all");
   const one = list.find((row) => String(row.warehouseId) === at);
+  // The page of the stock at pharmacies is the desks' (the API's CONSIGNMENT_VIEW); a seller reads
+  // the figure here and no link they can't open (19 Dec walk: a MedRep got an empty page).
+  const me = useMe().data;
+  const opens = !!me && ["inventory", "admin", "ceo", "management", "finance", "dispatch"].includes(me.role);
   return (
     <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
       <span className="text-[12px] text-slate-600">At pharmacies (consignment) · not physically available</span>
@@ -696,12 +715,23 @@ function AtPharmacies({ list, total }: { list: NonNullable<MedicineDetail["atPha
         value={at}
         onPick={(row) => row && setAt(row.key)}
       />
-      <Link to={`/inventory/pharmacies${one ? `?at=${one.warehouseId}` : ""}`} className="text-[12px] font-semibold text-brand hover:underline">
-        Open {one ? one.name : "Stock at pharmacies"} →
-      </Link>
+      {opens && (
+        <Link to={`/inventory/pharmacies${one ? `?at=${one.warehouseId}` : ""}`} className="text-[12px] font-semibold text-brand hover:underline">
+          Open {one ? one.name : "Stock at pharmacies"} →
+        </Link>
+      )}
     </div>
   );
 }
+
+/** The registration's stage, as the Registrations page names it, when it has no date yet. */
+const REGISTRATION_STATUS: Record<string, string> = {
+  preparing: "Being prepared",
+  filed: "Filed with the FDA",
+  approved: "Approved",
+  renewal_filed: "Renewal filed",
+  expired: "Expired",
+};
 
 function Figure({
   label,

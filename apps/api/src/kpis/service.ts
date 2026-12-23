@@ -29,6 +29,7 @@ import { todayManila } from "../inventory/rules";
 import { creditedTo, inForce } from "../org/service";
 import { teamSeats } from "../team/service";
 import type { KpiDay, KpiFigures, KpiPanel, Me } from "../types";
+import { myIncentive } from "./incentives";
 import { invoicesSql } from "./invoices";
 
 const WHOLE = ["ceo", "admin"];
@@ -271,7 +272,10 @@ export async function myKpiPanel(db: Database, me: Me, asked: { month?: string; 
     today,
     running,
     day,
-    own: ownFigures ? { ...ownFigures, enteredForOthers, enteredForMe } : null,
+    // The month's sales incentive by the CEO's slabs, on the same sales and target (20 Dec).
+    own: ownFigures
+      ? { ...ownFigures, enteredForOthers, enteredForMe, incentive: await myIncentive(db, month, ownFigures.sales, ownFigures.target) }
+      : null,
     team: teamFigures ? { ...teamFigures, label, people: namedPeople } : null,
     ownDay: ownDay?.total ?? null,
     teamDay: teamDay?.total ?? null,

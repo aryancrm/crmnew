@@ -134,7 +134,7 @@ export function InventoryOverview() {
                 title="Low and out of stock"
                 count={data.stock.low + data.stock.out}
                 actions={
-                  <Link to="/inventory?show=low" className="font-semibold hover:underline">
+                  <Link to="/inventory?show=short" className="font-semibold hover:underline">
                     See all
                   </Link>
                 }

@@ -39,7 +39,7 @@ const row = (over: Partial<CustomerRow>): CustomerRow => ({
 });
 
 const list = (rows: CustomerRow[]): CustomerList => ({
-  can: { add: true, manage: true, credit: true },
+  can: { add: true, manage: true, credit: true, money: true },
   kinds: [
     { key: "hospital", label: "Hospital", plural: "Hospitals" },
     { key: "doctor", label: "Doctor", plural: "Doctors" },

@@ -55,17 +55,17 @@ describe("sales on the map (30 Nov)", () => {
     const today = todayManila();
     let n = 0;
     // An order of `pieces` at 112.00 with VAT (100.00 without), invoiced today.
-    const sell = async (customerId: number, pieces: number) => {
+    const sell = async (customerId: number, pieces: number, seller = rep) => {
       n += 1;
       const [order] = await rows<{ id: number }>(
         db,
         sql`insert into sales_order (code, customer_id, medrep_id, raised_by, seat_id, status, payment_terms, total, source, order_type, submitted_at)
-          values (${`SM-${n}`}, ${customerId}, ${rep?.id}, ${rep?.id}, ${rep?.seat}, 'completed', 'cod', ${pieces * 11200}, 'Hospital order', 'no_po', now()) returning id::int as id`,
+          values (${`SM-${n}`}, ${customerId}, ${seller?.id}, ${seller?.id}, ${seller?.seat}, 'completed', 'cod', ${pieces * 11200}, 'Hospital order', 'no_po', now()) returning id::int as id`,
       );
       await db.execute(sql`insert into order_item (order_id, medicine_id, qty, price_kind, list_price, unit_price) values (${order?.id}, ${pill?.id}, ${pieces}, 'list', 11200, 11200)`);
       await db.execute(
         sql`insert into invoice (code, order_id, customer_id, invoice_from, terms, issued_on, due_on, total, paid, status, by_person)
-          values (${`INV-SM-${n}`}, ${order?.id}, ${customerId}, '2mg', 'cod', ${today}::date, ${today}::date, ${pieces * 11200}, 0, 'open', ${rep?.id})`,
+          values (${`INV-SM-${n}`}, ${order?.id}, ${customerId}, '2mg', 'cod', ${today}::date, ${today}::date, ${pieces * 11200}, 0, 'open', ${seller?.id})`,
       );
     };
     await sell(hospital, 10);
@@ -73,10 +73,19 @@ describe("sales on the map (30 Nov)", () => {
     await sell(patient, 2);
     await sell(tarlac, 3);
     await sell(nowhere, 1);
+    // Another seller's sale in Tarlac too (the team's lead, the test company's only other seat): not Ryan's to see.
+    const [other] = await rows<{ id: number; seat: number }>(
+      db,
+      sql`select p.id::int as id, h.seat_id::int as seat from person p join seat_holder h on h.person_id = p.id and h.kind = 'holder'
+        where p.email = 'daniel@2mg.test' limit 1`,
+    );
+    const tarlac2 = await add({ kind: "hospital", name: "Sales Map Tarlac Two", townCode: TARLAC_CITY });
+    expect(other).toBeDefined();
+    await sell(tarlac2, 4, other);
 
     const all = await read<SalesOnMap>("naresh", "/api/places/sales");
     expect(all.towns.find((one) => one.town === LAS_PINAS)).toMatchObject({ net: 170000, invoices: 3, customers: 2, province: "1307600000", region: "1300000000" });
-    expect(all.towns.find((one) => one.town === TARLAC_CITY)).toMatchObject({ net: 30000, region: "0300000000" });
+    expect(all.towns.find((one) => one.town === TARLAC_CITY)).toMatchObject({ net: 70000, region: "0300000000" });
     expect(all.unplaced).toMatchObject({ net: 10000, invoices: 1 });
     // The NCR region: its towns by the chain; the hospital named, the patient summed only.
     const ncr = await read<SalesOfPlace>("naresh", "/api/places/sales/1300000000");
@@ -86,10 +95,11 @@ describe("sales on the map (30 Nov)", () => {
     // A period with nothing sold.
     expect((await read<SalesOnMap>("naresh", "/api/places/sales?from=2020-01-01&to=2020-01-31")).total).toBe(0);
     expect((await call("naresh", "/api/places/sales?from=2026-02-01&to=2026-01-01")).status).toBe(400);
-    // Ryan sees his HQ's customers' sales (Las Piñas is Pasay's), not Tarlac's; HR none.
+    // Ryan sees his HQ's customers' sales (Las Piñas is Pasay's) and, since 20 Dec (change log 511),
+    // the customers of orders that are his: his own Tarlac sale, never another seller's; HR none.
     const his = await read<SalesOnMap>("ryan", "/api/places/sales");
     expect(his.towns.some((one) => one.town === LAS_PINAS)).toBe(true);
-    expect(his.towns.some((one) => one.town === TARLAC_CITY)).toBe(false);
+    expect(his.towns.find((one) => one.town === TARLAC_CITY)).toMatchObject({ net: 30000, invoices: 1 });
     expect((await call("helen", "/api/places/sales")).status).toBe(403);
   });
 });

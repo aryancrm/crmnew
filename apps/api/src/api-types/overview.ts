@@ -91,6 +91,9 @@ export type SearchResult = {
   }[];
   /** This CRM's invoices by number, among the customers the person may see; each opens its order (29 Nov). */
   invoices: { id: number; code: string; orderId: number; orderCode: string; customer: string; status: string }[];
+  /** Online desk cases by their code or the website's number for them (2MG-100102, RX-100082), for
+   *  whoever reads the desk (19 Dec 2026). */
+  cases: { id: number; code: string; name: string; state: string; webRef: string | null }[];
 };
 
 // ---- The company's flow, live (overview/flow.ts, 8 Dec 2026) ----

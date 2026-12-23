@@ -120,6 +120,18 @@ export function WebsiteOrderCard({ web, canWork }: { web: WebOrderView; canWork:
             </dl>
           </div>
           <div className="flex flex-col gap-2 text-[12px]">
+            {/* The delivery option and area the customer chose (19 Dec 2026). */}
+            {web.delivery && (
+              <div>
+                <span className="text-slate-500">Delivery: </span>
+                {[
+                  web.delivery.name ?? web.delivery.option,
+                  web.delivery.area === "metro_manila" ? "Metro Manila" : web.delivery.area === "outside_metro_manila" ? "Outside Metro Manila" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
             <div>
               <span className="text-slate-500">Pays by: </span>
               {web.paymentMethod === "cod" ? "Cash on delivery" : (web.paymentMethod ?? "Not said")}

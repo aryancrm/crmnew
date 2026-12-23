@@ -1507,7 +1507,9 @@ export function Order() {
           what={asking}
           // Finance's hold carries screenshots for the seller; Management's is words only.
           financeHold={desk === "finance" && ["finance_check", "ready_for_invoice"].includes(order.status)}
-          seller={order.medrep}
+          // Whoever placed it for them is told too (20 Dec walk: another MedRep's referral for
+          // Marwin's doctor went back to both, the dialog named only Marwin).
+          seller={order.raisedBy && order.raisedBy !== order.medrep ? `${order.medrep} and ${order.raisedBy}, who placed it` : order.medrep}
           seen={order.status}
           choices={asking === "resume" ? data.resumeTo : []}
           initial={askFrom.initial}

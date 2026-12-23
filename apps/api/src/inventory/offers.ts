@@ -35,7 +35,7 @@ export async function runningOffers(db: Runner, today: string): Promise<Map<numb
   const found = await rows<CatalogueOffer & { medicineId: number }>(
     db,
     sql`select id::int as id, medicine_id::int as "medicineId", buyer_kind as "buyerKind", buy::int as buy, take::int as take,
-        price::int as price, name, ${day("ends_on")} as "endsOn", kind, percent_bp::int as "percentBp", amount_off::int as "amountOff", divisions
+        price::bigint::float8 as price, name, ${day("ends_on")} as "endsOn", kind, percent_bp::int as "percentBp", amount_off::bigint::float8 as "amountOff", divisions
       from offer where ended_at is null and starts_on <= ${today}::date and (ends_on is null or ends_on >= ${today}::date)
       order by medicine_id, buyer_kind nulls last, id`,
   );
@@ -49,8 +49,8 @@ export async function offersOf(db: Runner, medicineId: number): Promise<Medicine
   const today = todayManila();
   const found = await rows<Omit<MedicineOffer, "buyerLabel" | "state"> & { ended: boolean }>(
     db,
-    sql`select o.id::int as id, o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::int as price,
-        o.kind, o.percent_bp::int as "percentBp", o.amount_off::int as "amountOff", o.divisions,
+    sql`select o.id::int as id, o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::bigint::float8 as price,
+        o.kind, o.percent_bp::int as "percentBp", o.amount_off::bigint::float8 as "amountOff", o.divisions,
         o.name, o.note, ${day("o.starts_on")} as "startsOn", ${day("o.ends_on")} as "endsOn", p.name as by,
         (o.ended_at is not null or coalesce(o.ends_on >= ${today}::date, true) = false) as ended
       from offer o join person p on p.id = o.created_by

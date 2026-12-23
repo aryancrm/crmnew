@@ -65,7 +65,7 @@ export async function myKpis(
     ),
     rows<Omit<MyKpis["orders"][number], "statusLabel">>(
       db,
-      sql`select o.id::int as id, o.code, c.name as customer, c.kind as "customerKind", o.total::int as total, o.status,
+      sql`select o.id::int as id, o.code, c.name as customer, c.kind as "customerKind", o.total::bigint::float8 as total, o.status,
           ${iso("coalesce(o.submitted_at, o.created_at)")} as at,
           (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id)
              from order_item i join medicine m on m.id = i.medicine_id where i.order_id = o.id) as lines,

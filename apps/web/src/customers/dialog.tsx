@@ -299,6 +299,7 @@ export function CustomerDialog(props: {
       sub="A customer is known by their phone number: one number, one customer. Each gets a CUS number."
       onClose={props.onClose}
       busy={action.busy}
+      wide
     >
       {picking ? (
         <KindPicker
@@ -503,7 +504,9 @@ export function CustomerDialog(props: {
           </div>
         </div>
         {contactAsked && (
-          <div className="grid gap-3 sm:grid-cols-3">
+          // Two columns, not three (23 Dec, the developer: "anlawak lawak di kayang ma spread?"): the
+          // phone's country picker needs room, or the number box is squeezed to nothing.
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Person to call" error={action.at("contactName")}>
               {(field) => <input {...field} className={INPUT} value={contactName} onChange={(event) => setContactName(event.target.value)} />}
             </Field>

@@ -21,6 +21,7 @@ import { StartWorkingDialog } from "../mr/home";
 import { clockOf, directions, minutesWords, shiftDay, useMrMe, whereAmI } from "../mr/parts";
 import { AddVisitsDialog } from "../mr/plan";
 import { lngLat } from "./people-map";
+import { SentBackOrders } from "../sellers/medrep-home";
 
 const TICK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
 const BASEMAP = "https://tiles.openfreemap.org/styles/liberty";
@@ -229,6 +230,8 @@ function Today() {
         )}
         peek={
           <div className="flex flex-col gap-3">
+            {/* An order sent back or on hold, first (20 Dec): Today is where a field rep is all day. */}
+            <SentBackOrders />
             {status}
             {main}
           </div>

@@ -105,10 +105,10 @@ export async function customerUpdate(
     chat: string | null;
   }>(
     db,
-    sql`select o.code, o.lead_id::int as "leadId", o.status, o.total::int as total, o.delivery_fee::int as "deliveryFee",
-        o.points_used::int as "pointsUsed", o.payment_terms as terms, o.payment_days::int as days, o.payment_term as "termLabel", o.delivery_method as method,
+    sql`select o.code, o.lead_id::int as "leadId", o.status, o.total::bigint::float8 as total, o.delivery_fee::bigint::float8 as "deliveryFee",
+        o.points_used::bigint::float8 as "pointsUsed", o.payment_terms as terms, o.payment_days::int as days, o.payment_term as "termLabel", o.delivery_method as method,
         o.courier, o.tracking, o.rider, o.delivery_address as address, to_char(o.expected_on, 'YYYY-MM-DD') as "expectedOn",
-        to_char(o.delivered_on, 'YYYY-MM-DD') as "deliveredOn", o.cod_collected::int as "codCollected",
+        to_char(o.delivered_on, 'YYYY-MM-DD') as "deliveredOn", o.cod_collected::bigint::float8 as "codCollected",
         o.cod_noted_at::text as "codNotedAt", c.name as customer, c.kind, coalesce(l.patient_name, l.name) as patient,
         coalesce(nullif(l.email, ''), nullif(c.email, '')) as email, coalesce(nullif(o.receiver_phone, ''), nullif(l.phone, ''), nullif(c.phone, '')) as phone,
         l.chat_channel as chat
@@ -128,17 +128,17 @@ export async function customerUpdate(
     }>(
       db,
       sql`select medicine_label(m.name, m.strength) as name, i.qty::int as qty, m.unit, i.unit_price::float8 as price,
-          i.amount::int as amount, i.free, i.price_reason as reason
+          i.amount::bigint::float8 as amount, i.free, i.price_reason as reason
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${orderId} order by i.id`,
     ),
     rows<{ paid: number; balance: number; status: string; dueOn: string }>(
       db,
-      sql`select paid::int as paid, (total - paid)::int as balance, status, to_char(due_on, 'YYYY-MM-DD') as "dueOn"
+      sql`select paid::bigint::float8 as paid, (total - paid)::bigint::float8 as balance, status, to_char(due_on, 'YYYY-MM-DD') as "dueOn"
         from invoice where order_id = ${orderId} and status <> 'cancelled'`,
     ).then((found) => found[0] ?? null),
     rows<{ amount: number; reference: string | null; paidOn: string }>(
       db,
-      sql`select p.amount::int as amount, p.reference, to_char(p.paid_on, 'YYYY-MM-DD') as "paidOn"
+      sql`select p.amount::bigint::float8 as amount, p.reference, to_char(p.paid_on, 'YYYY-MM-DD') as "paidOn"
         from payment p join invoice i on i.id = p.invoice_id
         where i.order_id = ${orderId} and p.active and p.method <> 'points' order by p.at desc, p.id desc limit 1`,
     ).then((found) => found[0] ?? null),
@@ -150,7 +150,7 @@ export async function customerUpdate(
     o.terms === "cod" && o.codCollected && o.codNotedAt
       ? await rows<{ amount: number }>(
           db,
-          sql`select coalesce(sum(p.amount), 0)::int as amount from payment p join invoice i on i.id = p.invoice_id
+          sql`select coalesce(sum(p.amount), 0)::bigint::float8 as amount from payment p join invoice i on i.id = p.invoice_id
             where i.order_id = ${orderId} and i.status <> 'cancelled' and p.active and p.at >= ${o.codNotedAt}::timestamptz`,
         )
       : [];

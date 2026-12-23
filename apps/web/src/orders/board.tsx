@@ -730,10 +730,12 @@ export function OrdersToCheck({
                   // A seller: a MedRep, the Online desk or PAP (29 Nov, the review: "Every MedRep").
                   select("Seller", medrep, (value) => set({ medrep: value, shown: "" }), [
                     { value: "", label: "Every seller" },
-                    ...data.medreps.map((rep) => ({
-                      value: String(rep.id),
-                      label: `${rep.name} (${data.byRep.find((one) => one.id === rep.id)?.orders ?? 0})`,
-                    })),
+                    // Those with orders here first, the rest after (20 Dec, the practical walk: Finance's
+                    // 13 sellers with orders were scattered among 55 "(0)"); every name stays.
+                    ...data.medreps
+                      .map((rep) => ({ rep, orders: data.byRep.find((one) => one.id === rep.id)?.orders ?? 0 }))
+                      .sort((a, b) => Number(b.orders > 0) - Number(a.orders > 0))
+                      .map(({ rep, orders }) => ({ value: String(rep.id), label: `${rep.name} (${orders})` })),
                   ])}
                 {/* Finance's prepaid orders, a chip on its queue (29 Nov: once a page of its own): how many
                     of the tab's orders are paid in advance; pressed, only those, pressed again, all. */}

@@ -523,7 +523,7 @@ export async function releaseNow(tx: Runner, releasedBy: number, key: string): P
 export async function myPayslips(db: Database, me: Me): Promise<MyPayslips> {
   const found = await rows<{ month: string; payDay: string; gross: number; net: number }>(
     db,
-    sql`select s.month, to_char(r.pay_day, 'YYYY-MM-DD') as "payDay", s.gross::int as gross, s.net::int as net
+    sql`select s.month, to_char(r.pay_day, 'YYYY-MM-DD') as "payDay", s.gross::bigint::float8 as gross, s.net::bigint::float8 as net
       from payslip s join pay_run r on r.id = s.run_id where s.person_id = ${me.id}
       order by r.period_from desc`,
   );

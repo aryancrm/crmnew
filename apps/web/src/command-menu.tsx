@@ -2,6 +2,7 @@
 // one command menu for the open app's pages and for the people and records the old search box found
 // (/api/search). The same menu on a phone, behind the magnifier.
 
+import { prcLabel } from "./words";
 import type { SearchResult } from "@2mg/api/types";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -19,7 +20,7 @@ import { NoResults } from "./no-results";
 export function useSearchResults(text: string) {
   // HR searches people only, by what HR knows them by (26 Nov).
   const hr = useMe().data?.role === "hr";
-  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
+  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, cases, people";
   const [asked, setAsked] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setAsked(text.trim()), 250);
@@ -32,6 +33,12 @@ export function useSearchResults(text: string) {
     placeholderData: (previous) => previous,
   });
   const results: { to: string; label: string; sub: string }[] = [
+    // A case on the Online desk, by its code or the website's number (main, 19 Dec: "2MG-100102").
+    ...(found.data?.cases ?? []).map((row) => ({
+      to: `/leads/${row.id}`,
+      label: `${row.webRef ?? row.code} · ${row.name}`,
+      sub: `Online case ${row.code}${row.webRef ? " · from the website" : ""}${row.state === "open" ? "" : ` · ${row.state}`}`,
+    })),
     // An order code or PO typed: the order first.
     ...(found.data?.orders ?? []).map((row) => ({
       to: `/orders/${row.id}`,
@@ -74,7 +81,7 @@ export function useSearchResults(text: string) {
       to: `/customers/${row.id}`,
       label: row.name,
       // A doctor's PRC number with him (29 Nov: he is found by it too).
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
+      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), prcLabel(row.prc), row.city].filter(Boolean).join(" · "),
     })),
   ];
   return { hint, asked, found, results };
@@ -180,7 +187,7 @@ export function CommandMenu({ groups }: { groups: MenuGroup[] }) {
               ) : search.results.length === 0 ? (
                 pages.length === 0 && (
                   <NoResults title={<>No results for &ldquo;{search.asked}&rdquo;</>} size={88}>
-                    Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
+                    Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order, invoice or website order number, or a person's name.
                   </NoResults>
                 )
               ) : (

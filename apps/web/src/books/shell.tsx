@@ -5,7 +5,7 @@
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useMe } from "../auth";
+import { placesOrders, useMe } from "../auth";
 import { SignedOut } from "../account/signed-out";
 import { kindByPath, LEDGER_ROLES } from "./kinds";
 import { APP_HOME } from "../menus";
@@ -140,6 +140,10 @@ const QUICK: { group: string; items: { label: string; to: string; hint: string }
 
 export function QuickCreate() {
   const [open, setOpen] = useState(false);
+  // An order is placed by a seller (the order form's own rule): Books' people get no link to a
+  // form that would say "No such page" (19 Dec walk).
+  const sells = placesOrders(useMe().data);
+  const groups = QUICK.map((group) => ({ ...group, items: group.items.filter((item) => sells || item.to !== "/orders/new") }));
   const location = useLocation();
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => setOpen(false), [location.pathname]);
@@ -171,7 +175,7 @@ export function QuickCreate() {
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 grid w-[min(780px,92vw)] gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xl sm:grid-cols-2 lg:grid-cols-4">
-          {QUICK.map((group) => (
+          {groups.map((group) => (
             <div key={group.group} className="min-w-0">
               <div className="mb-2 border-b border-slate-100 pb-1 text-[10.5px] font-semibold tracking-wider text-slate-400 uppercase">
                 {group.group}

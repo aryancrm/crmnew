@@ -95,6 +95,7 @@ import {
   ListFilter,
   History,
   UserCog,
+  BadgePercent,
 } from "lucide-react";
 import { createElement, forwardRef } from "react";
 import { heroLogo } from "./portal/hero-logos";
@@ -765,6 +766,8 @@ const reportsApp: Space = {
         { to: "/tenders/finder", label: "Tender finder", icon: Search },
         { to: "/tenders/report", label: "Bid report", icon: FileText },
         { to: "/targets", label: "Targets", icon: Target },
+        // The sales incentives by My KPIs (20 Dec): the CEO sets the slabs.
+        { to: "/incentives", label: "Sales incentives", icon: BadgePercent },
       ],
     },
     {
@@ -844,9 +847,9 @@ export const appsFor = (me: Me): Space[] =>
         customersApp(me),
         fieldApp,
         hrApp,
-        // Targets are the CEO's (1 Dec): not on the Admin's Reports.
+        // Targets and the sales incentives are the CEO's (1 Dec, 20 Dec): not on the Admin's Reports.
         me.role === "admin"
-          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets") })) }
+          ? { ...reportsApp, groups: reportsApp.groups.map((group) => ({ ...group, items: group.items.filter((item) => item.to !== "/targets" && item.to !== "/incentives") })) }
           : reportsApp,
       ]
     : [];
@@ -2219,6 +2222,8 @@ function ownDesk(me: Me): Space {
               ]),
               tabbed({ label: "Payroll", icon: Wallet }, [
                 { to: "/hr/payroll", label: "Pay runs", icon: Wallet },
+                // A finished month's sales incentives onto the next payroll (main, 20 Dec).
+                { to: "/incentives", label: "Incentives", icon: BadgePercent },
                 // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
                 { to: "/approvals", label: "Approvals", icon: BadgeCheck },
               ]),
@@ -2406,6 +2411,11 @@ function withoutRepeats(space: Space): Space {
               // An app whose every page is already above (the Customers app: All customers,
               // Hospitals, Doctors, Patients are the "Customers" folder at the top) isn't a second
               // folder of the same name with the same four links (7 Dec).
+              // An app left with one page of its own is that page, by its own name: the Customers app
+              // kept only "Customer reports" and showed as a second "Customers" folder beside the
+              // first (20 Dec, the audit).
+              const only = kept.length === 1 && !kept[0]?.children ? kept[0] : undefined;
+              if (only) return [only];
               return kept.length ? [{ ...app, children: kept, to: kept[0]?.to ?? app.to }] : [];
             }),
           },

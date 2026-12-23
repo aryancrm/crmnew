@@ -1,5 +1,6 @@
 // What the API sends and takes: checks. All of them are re-exported by ../types.ts.
 import type { CustomerKind } from "./customers";
+import type { IncentiveOf } from "./incentives";
 import type { DeductionKind } from "./finance";
 import type { LeadSource } from "./online";
 import type { OrderStage, OrderStatus } from "./orders";
@@ -112,7 +113,8 @@ export type KpiPanel = {
   running: boolean;
   /** The day picked (Today, Yesterday, a date), or null for the month only. */
   day: string | null;
-  own: (KpiFigures & { enteredForOthers: number; enteredForMe: number }) | null;
+  /** incentive: the month's sales incentive by the CEO's slabs (null with no plan or no target). */
+  own: (KpiFigures & { enteredForOthers: number; enteredForMe: number; incentive: IncentiveOf | null }) | null;
   team: (KpiFigures & { label: string }) | null;
   ownDay: KpiDay | null;
   teamDay: KpiDay | null;

@@ -19,6 +19,11 @@ import { DepartmentCollage } from "../portal/department-collage";
 import { DepartmentMark } from "../portal/department-side";
 import { rememberWorkspace, type Workspace, WORKSPACES, workspaceOf } from "../workspaces";
 
+/** Who sees the company's systems after the company's sign-in (/signin): the company's ID (its
+ *  Admin), once its own password is chosen. Anyone else goes to their own portal (Aryan, 27 Nov). */
+export const seesGrid = (me: { role: string; mustChangePassword?: boolean; deskScreen?: unknown }): boolean =>
+  me.role === "admin" && !me.mustChangePassword && !me.deskScreen;
+
 
 /** The sign-in: the departments, then the one picked (Aryan, 21 Nov: no other way in; the old
  *  "Log in with ID and password" page is gone, so every session is opened for a department). */
@@ -196,7 +201,20 @@ export function SignIn({
   loginId,
   pickerSlot,
   adding = false,
-}: { workspace: Workspace | null; from: string; loginId?: string; pickerSlot: HTMLElement | null; adding?: boolean }) {
+  title,
+  companyStep = false,
+}: {
+  workspace: Workspace | null;
+  from: string;
+  loginId?: string;
+  pickerSlot: HTMLElement | null;
+  adding?: boolean;
+  /** The heading in place of the usual one ("Sign in to your company"). */
+  title?: string;
+  /** The company's sign-in (/signin on a server with several companies): the company's ID comes
+   *  back to the company's systems; anyone else goes on as usual. */
+  companyStep?: boolean;
+}) {
   const queries = useQueryClient();
   const navigate = useNavigate();
   // With several companies on the server: the one this browser signs in to (companies.ts).
@@ -240,7 +258,9 @@ export function SignIn({
     // An app picked (10 Dec 2026, the user: "when I picked an app and I have access on it, direct me
     // to that app"): that app; "Not sure where to go": their portal (4 Dec 2026). A page waiting for
     // them comes first either way.
-    const to = back === "/" ? (picked ? APP_HOME : startOf(signedIn)) : back;
+    const to = back === "/" ? (picked ? APP_HOME : companyStep && seesGrid(signedIn) ? "/signin" : startOf(signedIn)) : back;
+    // The browser is inside this company from now on (companies.ts).
+    void queries.invalidateQueries({ queryKey: ["company"] });
     navigate(picked ? landing(signedIn.role, picked, to) : to, { replace: true });
     rememberPerson(signedIn.id);
   };
@@ -302,7 +322,7 @@ export function SignIn({
     <div className="w-full text-left">
       <div className="relative flex items-center gap-3">
         <h1 className="min-w-0 text-[24px] leading-tight font-medium tracking-[-0.03em] text-[#1f2733]">
-          {picked ? `Sign in to ${picked.label}` : "Sign in to your Employee portal"}
+          {title ?? (picked ? `Sign in to ${picked.label}` : "Sign in to your Employee portal")}
         </h1>
         {/* Vite's dev server only: no build has import.meta.hot, so none carries the picker. */}
         {/* On the company sign-in (/signin, adding an account too) there is no top bar: it sits beside the heading. */}

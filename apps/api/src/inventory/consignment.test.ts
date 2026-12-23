@@ -68,6 +68,15 @@ describe("stock at pharmacies (consignment), billed on their report", () => {
     expect(after.free).toBe(before.free - 12);
     expect(after.consigned).toBe((before.consigned ?? 0) + 12);
     expect(after.atPharmacies?.find((one) => one.warehouseId === warehouseId)?.qty).toBe(12);
+    // An order reads the same free pieces as the shelf: the 12 at the pharmacy aren't free for it
+    // (19 Dec walk: the order said more was free than the shelf held, so Management's stock check
+    // passed and Approve then refused it).
+    const trial = await post("ryan", "/api/orders", { customerId: store.id, items: [{ medicineId: batch.medicineId, qty: 1, priceKind: "drugstore" }] });
+    expect(trial.status, await trial.clone().text()).toBe(200);
+    const trialId = ((await trial.json()) as { id: number }).id;
+    const read = (await (await get("sarla", `/api/orders/${trialId}`)).json()) as { items: { medicineId: number; inStock: number }[] };
+    expect(read.items.find((item) => item.medicineId === batch.medicineId)?.inStock).toBe(after.free);
+    expect((await post("sarla", `/api/orders/${trialId}/cancel`, { reason: "Test order" })).status).toBe(200);
 
     const page = (await (await get("irene", "/api/inventory/consignment")).json()) as ConsignmentPage;
     const mine = page.pharmacies.find((one) => one.warehouseId === warehouseId);

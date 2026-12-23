@@ -238,6 +238,16 @@ export type MedicineDetail = {
   /** At pharmacies (consignment): still ours, not physically available; each pharmacy's pieces. */
   consigned?: number;
   atPharmacies?: { warehouseId: number; name: string; customerId: number | null; qty: number }[];
+  /** Its FDA registration (CPR) as Regulatory keeps it (19 Dec: the registrations were read
+   *  nowhere else): the latest one tied to this medicine, with how it stands today. */
+  registration?: {
+    id: number;
+    number: string | null;
+    status: string;
+    validUntil: string | null;
+    daysLeft: number | null;
+    flag: "expired" | "urgent" | "soon" | null;
+  } | null;
   expired: number;
   batches: {
     batchId: number;

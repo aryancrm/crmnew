@@ -32,7 +32,7 @@ beforeAll(async () => {
   await migrate(db);
   await seedDemo(db, PASSWORD);
   app = createApp(db, { webUrl: "http://localhost:5180" });
-  for (const name of ["ryan", "daniel", "vanessa", "sarla", "marco", "jane"]) {
+  for (const name of ["ryan", "daniel", "vanessa", "sarla", "marco", "jane", "helen", "irene", "fiona"]) {
     const response = await app.request("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -645,5 +645,65 @@ describe("a lead's own customer on the list (29 Nov, the full check)", () => {
     expect((await list("daniel")).rows.find((one) => one.id === own)?.ownLine).toBe("Daniel");
     // A customer in an HQ isn't anyone's own line.
     expect((await list("sarla")).rows.find((one) => one.id === ids.sanjuan)?.ownLine ?? null).toBeNull();
+  });
+});
+
+describe("who reads customers outside the sales line (the audit of 22 Dec 2026)", () => {
+  const listOf = async (who: string, more = "") => (await (await get(who, `/api/customers?page=1${more}`)).json()) as CustomerList;
+  const pages = (id: number) => [`/api/customers/${id}`, `/api/customers/${id}/page`, `/api/customers/${id}/timeline`, `/api/customers/${id}/files`];
+  const money = (id: number) => [`/api/customers/${id}/prices`, `/api/finance/statement/${id}`];
+
+  it("HR, Regulatory and the office staff see no customer at all", async () => {
+    const all = await listOf("sarla");
+    const patient = all.rows.find((row) => row.kind === "patient") ?? (await listOf("sarla", "&kind=patient")).rows[0];
+    const hospital = (await listOf("sarla", "&kind=hospital")).rows[0];
+    if (!patient || !hospital) throw new Error("no customers in the demo");
+    for (const role of ["hr", "regulatory", "staff"]) {
+      await db.execute(sql`update person set role = ${role} where email = 'helen@2mg.test'`);
+      const mine = await listOf("helen");
+      expect(mine.total, role).toBe(0);
+      expect(mine.rows, role).toEqual([]);
+      for (const id of [patient.id, hospital.id])
+        for (const path of [...pages(id), ...money(id)]) expect((await get("helen", path)).status, `${role} ${path}`).toBeGreaterThanOrEqual(403);
+    }
+    await db.execute(sql`update person set role = 'hr' where email = 'helen@2mg.test'`);
+  });
+
+  it("Inventory finds a business by name, nothing more; Dispatch keeps its customers without their money", async () => {
+    const hospital = (await listOf("sarla", "&kind=hospital")).rows[0];
+    const patient = (await listOf("sarla", "&kind=patient")).rows[0];
+    if (!patient || !hospital) throw new Error("no customers in the demo");
+    // Inventory: businesses only, no phone, no money, no page.
+    const irene = await listOf("irene");
+    expect(irene.rows.length).toBeGreaterThan(0);
+    expect(irene.rows.every((row) => row.kind !== "patient" && row.kind !== "doctor")).toBe(true);
+    expect(irene.rows.every((row) => row.phone === null && row.owed === 0 && row.creditLimit === null)).toBe(true);
+    expect((await listOf("irene", "&kind=patient")).rows).toEqual([]);
+    for (const path of [...pages(hospital.id), ...money(hospital.id), ...pages(patient.id)])
+      expect((await get("irene", path)).status, path).toBeGreaterThanOrEqual(403);
+    // Dispatch: the list and the customer's page, with no money on them; no statement, no prices.
+    const marco = await listOf("marco");
+    expect(marco.total).toBe((await listOf("sarla")).total);
+    expect(marco.rows.every((row) => row.owed === 0 && row.overdue === 0 && row.creditLimit === null)).toBe(true);
+    const page = (await (await get("marco", `/api/customers/${hospital.id}`)).json()) as CustomerDetail;
+    expect(page.customer).toMatchObject({ id: hospital.id, owed: 0, overdue: 0 });
+    for (const path of money(hospital.id)) expect((await get("marco", path)).status, path).toBe(403);
+    // Nor does the list say who owes by filtering or ordering, or the customer's page by its totals.
+    expect((await listOf("marco", "&owes=any")).total).toBe(marco.total);
+    expect((await listOf("marco", "&owes=overdue")).total).toBe(marco.total);
+    expect((await listOf("marco", "&sort=owed")).rows.map((row) => row.id)).toEqual(marco.rows.map((row) => row.id));
+    expect(marco.can.money).toBe(false);
+    for (const row of marco.rows.filter((one) => one.kind !== "doctor").slice(0, 8)) {
+      const whole = (await (await get("marco", `/api/customers/${row.id}/page`)).json()) as CustomerPage;
+      expect(whole.can.money, row.name).toBe(false);
+      expect(whole.totals, row.name).toMatchObject({ bought: 0, paid: 0, owed: 0, overdue: 0 });
+      expect([whole.invoices, whole.payments, whole.refunds], row.name).toEqual([[], [], []]);
+      expect(whole.orders.every((order) => order.invoice === null), row.name).toBe(true);
+      expect(whole.medicines.every((medicine) => medicine.lastPrice === null && medicine.amount === 0), row.name).toBe(true);
+    }
+    expect((await listOf("sarla")).can.money).toBe(true);
+    // Finance and Management read all of it as before.
+    for (const who of ["fiona", "sarla"])
+      for (const path of [...pages(hospital.id), ...money(hospital.id)]) expect((await get(who, path)).status, `${who} ${path}`).toBe(200);
   });
 });

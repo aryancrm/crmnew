@@ -107,6 +107,9 @@ describe("one road for buying", () => {
     // The freight bill (₱1,000) is part of those goods' cost: ₱10 more a piece, kept in Inventory Asset.
     const landedChoices = await read<BookChoices>("irene", "/api/books-choices");
     expect(landedChoices.receivedOrders.some((one) => one.id === order.id)).toBe(true);
+    // The vendor who sold the medicine comes first in the next order's picker; the freight forwarder doesn't.
+    expect(landedChoices.vendors.find((one) => one.id === vendor.id)?.medicines).toBe(true);
+    expect(landedChoices.vendors.find((one) => one.id === freight.id)?.medicines).toBe(false);
     const bill = await made(
       await post("irene", "/api/books/bill/new", {
         supplierId: freight.id,

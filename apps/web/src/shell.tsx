@@ -325,7 +325,7 @@ export function Shell() {
       {/* At the foot, the person signed in (UI guide 3): it opens the same account menu as the
           top bar's circle; it stays in sight while the links scroll. */}
       <div className={`sticky bottom-0 mt-auto bg-sidebar ${rail ? "py-2" : "p-2"}`}>
-        <Account me={me.data} role={role} place="side" rail={rail} onPick={onPick} />
+        {me.data && <Account me={me.data} role={role} place="side" rail={rail} onPick={onPick} />}
       </div>
     </div>
   );
