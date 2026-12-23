@@ -156,9 +156,20 @@ const tableShell = (heads, rows, empty, count) => `
     <div class="flex items-center gap-6"><span class="hidden items-center gap-2 sm:flex">Rows per page <span class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 px-2">10 ${ic("chevron-down", "size-3.5 text-zinc-400")}</span></span><span class="font-medium">Page 1 of 1</span>
     <span class="flex gap-1">${["chevrons-left", "chevron-left", "chevron-right", "chevrons-right"].map((i) => `<button type="button" disabled class="grid size-8 place-items-center rounded-md border border-zinc-200 opacity-50">${ic(i)}</button>`).join("")}</span></div></div>`;
 const check = (on, attr) => `<button type="button" ${attr} role="checkbox" aria-checked="${on}" aria-label="Select" class="grid size-4 place-items-center rounded-sm border ${on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300"}">${on ? ic("check", "size-3") : ""}</button>`;
+// The row's ••• menu is drawn outside the table, fixed over the page at the button (a table that
+// scrolls sideways would clip it), and opens upward when there's no room below.
+const MENU_ITEMS = {};
 function rowMenu(p, items) {
-  return `<div class="relative inline-block"><button type="button" data-rowmenu="${p.id}" class="grid size-8 place-items-center rounded-md hover:bg-zinc-100" aria-label="Open menu">${ic("ellipsis")}</button>
-  ${S.rowMenu === p.id ? `<div class="absolute top-9 right-0 z-30 w-52 rounded-md border border-zinc-200 bg-white p-1 text-left shadow-pop">${items.map((it) => it === "-" ? `<div class="-mx-1 my-1 h-px bg-zinc-100"></div>` : `<button type="button" data-act="${it[1]}" data-pid="${p.id}" class="flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-sm ${it[2] ? "text-red-600" : ""} hover:bg-zinc-100">${it[0]}</button>`).join("")}</div>` : ""}</div>`;
+  MENU_ITEMS[p.id] = items;
+  return `<button type="button" data-rowmenu="${p.id}" aria-haspopup="menu" aria-expanded="${S.rowMenu && S.rowMenu.id === p.id}" class="grid size-8 place-items-center rounded-md hover:bg-zinc-100 ${S.rowMenu && S.rowMenu.id === p.id ? "bg-zinc-100" : ""}" aria-label="Open menu">${ic("ellipsis")}</button>`;
+}
+function rowMenuLayer() {
+  const m = S.rowMenu; if (!m || !MENU_ITEMS[m.id]) return "";
+  const items = MENU_ITEMS[m.id];
+  const h = items.reduce((n, it) => n + (it === "-" ? 9 : 32), 10);
+  const up = m.bottom + 4 + h > innerHeight - 8 && m.top - 4 - h > 8;
+  const pos = up ? `bottom:${innerHeight - m.top + 4}px` : `top:${m.bottom + 4}px`;
+  return `<div role="menu" class="fixed z-50 w-52 rounded-md border border-zinc-200 bg-white p-1 text-left shadow-pop" style="${pos};right:${Math.max(8, innerWidth - m.right)}px">${items.map((it) => it === "-" ? `<div class="-mx-1 my-1 h-px bg-zinc-100"></div>` : `<button type="button" role="menuitem" data-act="${it[1]}" data-pid="${m.id}" class="flex w-full items-center rounded-sm px-2 py-1.5 text-sm ${it[2] ? "text-red-600" : ""} hover:bg-zinc-100">${it[0]}</button>`).join("")}</div>`;
 }
 
 /* ---------- HR: Employees ---------- */
@@ -379,7 +390,7 @@ function render() {
   const v = S.view;
   document.getElementById("page").innerHTML = v === "dash" ? (admin() ? pageAdminDash() : pageHrDash()) : v === "employees" ? pageEmployees() : v === "users" ? pageUsers() : v === "org" ? pageOrg()
     : v === "profile" ? pageProfile() : v === "add" ? pageAdd(false) : v === "add-nonemp" ? pageAdd(true) : JOINS[v] ? pageJoin(v) : "";
-  document.getElementById("layer").innerHTML = dialogs() + (S.toast ? `<div role="status" class="fixed right-4 bottom-4 z-50 w-[min(380px,calc(100%-32px))] rounded-lg border border-zinc-200 bg-white p-4 text-sm shadow-lg"><p class="font-medium">${esc(S.toast[0])}</p>${S.toast[1] ? `<p class="mt-0.5 text-zinc-500">${esc(S.toast[1])}</p>` : ""}</div>` : "");
+  document.getElementById("layer").innerHTML = dialogs() + rowMenuLayer() + (S.toast ? `<div role="status" class="fixed right-4 bottom-4 z-50 w-[min(380px,calc(100%-32px))] rounded-lg border border-zinc-200 bg-white p-4 text-sm shadow-lg"><p class="font-medium">${esc(S.toast[0])}</p>${S.toast[1] ? `<p class="mt-0.5 text-zinc-500">${esc(S.toast[1])}</p>` : ""}</div>` : "");
   try { window.lucide && lucide.createIcons(); } catch {}
   if (S.cmd) { const c = document.getElementById("cmdq"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }
 }
@@ -405,7 +416,11 @@ document.addEventListener("click", (e) => {
   if (t.dataset.reset) { if (t.dataset.reset === "e") S.f = { q: "", status: [], dept: [] }; else S.uf = { q: "", status: [], type: [] }; render(); return; }
   if (t.dataset.sel) { const id = Number(t.dataset.sel); S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); render(); return; }
   if (t.dataset.selall) { const ids = [...document.querySelectorAll("[data-sel]")].map((x) => Number(x.dataset.sel)); const all = ids.every((i) => S.sel.has(i)); ids.forEach((i) => (all ? S.sel.delete(i) : S.sel.add(i))); render(); return; }
-  if (t.dataset.rowmenu) { const id = Number(t.dataset.rowmenu); S.rowMenu = S.rowMenu === id ? null : id; S.pop = null; render(); return; }
+  if (t.dataset.rowmenu) {
+    const id = Number(t.dataset.rowmenu), r = t.getBoundingClientRect();
+    S.rowMenu = S.rowMenu && S.rowMenu.id === id ? null : { id, top: r.top, bottom: r.bottom, right: r.right };
+    S.pop = null; render(); return;
+  }
   if (t.dataset.ptab) { S.ptab = t.dataset.ptab; render(); return; }
   if (t.dataset.otab) { S.otab = t.dataset.otab; render(); return; }
   if (t.dataset.subtab) { S.sub[t.dataset.sub] = t.dataset.subtab; render(); return; }
@@ -460,6 +475,9 @@ document.addEventListener("click", (e) => {
     note(p.id, actor(), `Assigned to ${d.name}`); S.modal = null; toast("Designation assigned", `${p.name} · ${d.name}.${p.email ? "" : " A pending action was sent to the Administrator."}`); return;
   }
 });
+// A menu fixed over the page would drift from its row on scroll or resize: close it instead.
+addEventListener("scroll", () => { if (S.rowMenu) { S.rowMenu = null; render(); } }, true);
+addEventListener("resize", () => { if (S.rowMenu) { S.rowMenu = null; render(); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q-emp" || e.target.id === "q-usr") { const f = e.target.id === "q-emp" ? S.f : S.uf; f.q = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById(e.target.id); el.focus(); el.setSelectionRange(pos, pos); }
   if (e.target.id === "cmdq") { S.cmdq = e.target.value; render(); }
