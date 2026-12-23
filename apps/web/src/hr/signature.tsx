@@ -222,14 +222,14 @@ export function SignatureDialog({ onClose, start = "draw" }: { onClose: () => vo
                 setOver(false);
                 void choose(event.dataTransfer.files[0]);
               }}
-              className={`grid h-40 w-full place-items-center rounded-xl border border-dashed p-3 hover:border-brand ${
+              className={`grid h-40 w-full place-items-center overflow-hidden rounded-xl border border-dashed p-3 hover:border-brand ${
                 over ? "border-brand bg-brand/5" : "border-slate-300 bg-white"
               }`}
             >
               {reading ? (
                 <span className="text-sm text-slate-500">Cleaning up the photo…</span>
               ) : photo ? (
-                <img src={photo.url} alt="Your signature from the photo" className="max-h-full max-w-full object-contain" />
+                <img src={photo.url} alt="Your signature from the photo" className="max-h-[8.5rem] max-w-full object-contain" />
               ) : (
                 <span className="flex flex-col items-center gap-1 text-sm text-slate-500">
                   <ImageUp size={22} className="text-slate-400" />
