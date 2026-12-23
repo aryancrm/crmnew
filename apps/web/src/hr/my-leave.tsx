@@ -39,7 +39,7 @@ import { FixDialog, FixLineRow } from "./corrections";
 import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
 import { DateInput, TimeInput } from "../pickers";
-import { MySignatureCard, SignatureDialog } from "./signature";
+import { SignatureDialog } from "./signature";
 import { EmptyState } from "../no-results";
 
 /** A second action beside the blue one: outlined, on white. */
@@ -391,7 +391,6 @@ export function MyLeavePage() {
         </ul>
         <Pager paged={fixesPaged} />
       </section>
-      <MySignatureCard />
         </>
       )}
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
@@ -1285,7 +1284,11 @@ function FormDialog({
             <div className="min-w-0">
               <div className="text-sm font-semibold text-amber-900">Add your e-signature first</div>
               <div className="text-xs text-amber-800">
-                Every form carries it above your name. Draw it once; it is kept for all your forms.
+                Every form carries it above your name. Draw it once here; it is kept in{" "}
+                <Link to="/profile" className="font-semibold underline">
+                  My Profile
+                </Link>{" "}
+                for all your forms.
               </div>
             </div>
             <Button small variant="primary" onClick={() => setDrawing(true)}>

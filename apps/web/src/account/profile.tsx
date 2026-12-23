@@ -15,6 +15,7 @@ import { Button, dayLabel, Field, PageState, Problem, useAction } from "../ui";
 import { Avatar } from "./avatar";
 import { PROFILE, Section } from "./profile-parts";
 import { ProfileSecurity } from "./profile-security";
+import { MySignatureCard } from "../hr/signature";
 import { APP_HOME } from "../menus";
 import { PhoneInput } from "../phone-input";
 import { AddressInput } from "../places/address-input";
@@ -89,6 +90,7 @@ export function ProfilePage() {
               </section>
             )}
             <Work work={data.work} />
+            <MySignatureCard inProfile />
           </div>
         </div>
       </div>

@@ -9,8 +9,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Button, CARD, Dialog, Problem, useAction } from "../ui";
 
-/** The person's signature box: theirs as drawn, and a button to draw (again). */
-export function MySignatureCard() {
+/** The person's signature box: theirs as drawn, and a button to draw (again). On My Profile, as
+ *  the HR Portal's "Profile → My e-signature" (the user, 23 Dec). */
+export function MySignatureCard({ inProfile = false }: { inProfile?: boolean }) {
   const query = useQuery({
     queryKey: ["signature"],
     queryFn: () => api<MySignature>("/api/hr/signature"),
@@ -18,21 +19,29 @@ export function MySignatureCard() {
   const [drawing, setDrawing] = useState(false);
   const signature = query.data?.signature ?? null;
   return (
-    <section className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4`}>
+    <section
+      className={
+        inProfile
+          ? "flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+          : `${CARD} flex flex-wrap items-center justify-between gap-3 p-4`
+      }
+    >
       <div className="min-w-0">
-        <div className="text-sm font-semibold text-slate-900">Your signature</div>
+        <div className={inProfile ? "text-base font-semibold text-ink" : "text-sm font-semibold text-slate-900"}>
+          {inProfile ? "My e-signature" : "Your signature"}
+        </div>
         <div className="text-xs text-slate-500">
           {signature
-            ? "On the printouts of your leave and forms."
-            : "Draw it once: it goes on the printouts of your leave and forms."}
+            ? "Placed above your name on your leave and forms."
+            : "Draw it once: it is placed above your name on your leave and forms, and needed to send a form."}
         </div>
       </div>
-      <div className="flex items-center gap-3">
+      <div className={inProfile ? "flex flex-col items-start gap-3" : "flex items-center gap-3"}>
         {signature && (
           <img
             src={signature.image}
             alt="Your signature"
-            className="h-12 max-w-48 rounded-lg border border-slate-200 bg-white object-contain"
+            className={`${inProfile ? "h-24 w-full" : "h-12 max-w-48"} rounded-lg border border-slate-200 bg-white object-contain`}
           />
         )}
         <Button small onClick={() => setDrawing(true)}>
