@@ -80,6 +80,7 @@ export function SignatureDialog({ onClose, start = "draw" }: { onClose: () => vo
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [reading, setReading] = useState(false);
   const [photoProblem, setPhotoProblem] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
 
   useEffect(() => {
     if (way !== "draw") return;
@@ -210,7 +211,20 @@ export function SignatureDialog({ onClose, start = "draw" }: { onClose: () => vo
               type="button"
               onClick={() => picker.current?.click()}
               disabled={reading || action.busy}
-              className="grid h-40 w-full place-items-center rounded-xl border border-dashed border-slate-300 bg-white p-3 hover:border-brand"
+              onDragOver={(event) => {
+                event.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setOver(false);
+                void choose(event.dataTransfer.files[0]);
+              }}
+              className={`grid h-40 w-full place-items-center rounded-xl border border-dashed p-3 hover:border-brand ${
+                over ? "border-brand bg-brand/5" : "border-slate-300 bg-white"
+              }`}
             >
               {reading ? (
                 <span className="text-sm text-slate-500">Cleaning up the photo…</span>
@@ -219,7 +233,7 @@ export function SignatureDialog({ onClose, start = "draw" }: { onClose: () => vo
               ) : (
                 <span className="flex flex-col items-center gap-1 text-sm text-slate-500">
                   <ImageUp size={22} className="text-slate-400" />
-                  <span className="font-semibold text-brand">Choose a photo</span>
+                  <span className="font-semibold text-brand">Choose a photo or drop it here</span>
                   <span className="text-xs">JPG or PNG. The paper is removed; only the ink is kept.</span>
                 </span>
               )}

@@ -18,6 +18,15 @@ export async function signatureFromPhoto(file: File): Promise<Blob> {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   removePaper(context, canvas.width, canvas.height);
+  // A signature is thin lines on paper: ink on well under a third of the picture. More than that
+  // is a photo of something else (a room, a face, a dark page), refused rather than saved.
+  const alpha = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  let ink = 0;
+  for (let i = 3; i < alpha.length; i += 4) if ((alpha[i] as number) > 128) ink++;
+  if (ink / (canvas.width * canvas.height) > 0.3)
+    throw new Error(
+      "This doesn't look like a signature. Sign on plain white paper with a dark pen, take the photo close up, and try again.",
+    );
   return trimmedPng(canvas);
 }
 

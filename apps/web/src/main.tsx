@@ -251,6 +251,16 @@ document.addEventListener("click", (event) => {
   }
 });
 
+/** A file dropped anywhere outside a box made for it does nothing. Without this the browser
+ *  opens the file in place of the app and whatever was being filled in is lost (the user,
+ *  23 Dec: a signature photo dragged onto the upload box replaced the page). Boxes that take a
+ *  dropped file handle the drop themselves and stop it before it reaches here. */
+for (const kind of ["dragover", "drop"] as const)
+  window.addEventListener(kind, (event) => {
+    const fileBox = event.target instanceof HTMLInputElement && event.target.type === "file";
+    if (!fileBox && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root element.");
 
