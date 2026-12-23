@@ -83,6 +83,33 @@
 
   --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.025), 0 8px 24px -16px rgb(15 23 42 / 0.16), 0 0 0 1px rgb(15 23 42 / 0.035);
   --shadow-pop: 0 8px 24px -6px rgb(15 23 42 / 0.16), 0 0 0 1px rgb(15 23 42 / 0.06);
+
+  /* shadcn/ui's colour names (PLAN 52, UI guide, 23 Dec 2026), each one of ours: the brand blue is
+     primary, its tint the accent, slate the greys. They point at our names, so a theme that
+     redefines ours (dark) moves these too. Used by src/components/ui. */
+  --color-background: #ffffff;
+  --color-foreground: var(--color-ink);
+  --color-card: #ffffff;
+  --color-card-foreground: var(--color-ink);
+  --color-popover: #ffffff;
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-brand);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--color-slate-100);
+  --color-secondary-foreground: var(--color-slate-900);
+  --color-muted: var(--color-slate-100);
+  --color-muted-foreground: var(--color-slate-500);
+  --color-accent: var(--color-brand-tint);
+  --color-accent-foreground: var(--color-brand-dark);
+  --color-destructive: var(--color-bad);
+  --color-border: var(--color-line);
+  --color-input: var(--color-line);
+  --color-ring: var(--color-brand);
+  --color-sidebar: #ffffff;
+  --color-sidebar-foreground: var(--color-slate-700);
+  --color-sidebar-accent: var(--color-brand-tint);
+  --color-sidebar-accent-foreground: var(--color-slate-900);
+  --color-sidebar-border: var(--color-line);
 }
 
 html,
@@ -494,6 +521,11 @@ html[data-theme="dark"] {
   --color-emerald-50: #0f2a3b;
   --color-emerald-100: #113549;
   --color-emerald-200: #154763;
+  /* shadcn/ui's surfaces (the rest follow our names above). */
+  --color-background: #0f1729;
+  --color-card: #0f1729;
+  --color-popover: #131c2e;
+  --color-sidebar: #0f1729;
   background: #0b1220;
 }
 html[data-theme="dark"] body,
