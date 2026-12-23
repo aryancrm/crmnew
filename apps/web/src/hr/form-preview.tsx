@@ -88,7 +88,12 @@ export function WordForm({
       <div className="flex flex-col gap-3">
         <Problem message={error} />
         {!file && !error && <p className="text-sm text-slate-500">Opening the form…</p>}
-        <div ref={holder} className="max-h-[70vh] overflow-auto rounded-lg bg-slate-100 [&_.docx-wrapper]:bg-slate-100 [&_.docx-wrapper]:p-2" />
+        {/* Pictures keep the size the Word form gives them: the page's own "no wider than its box"
+            rule drew the floating e-signatures 0 wide, so they vanished (the user, 23 Dec). */}
+        <div
+          ref={holder}
+          className="max-h-[70vh] overflow-auto rounded-lg bg-slate-100 [&_.docx-wrapper]:bg-slate-100 [&_.docx-wrapper]:p-2 [&_img]:max-w-none"
+        />
         {downloadable && file && (
           <div className="flex justify-end">
             <Button onClick={download}>
