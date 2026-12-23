@@ -26,7 +26,7 @@ const WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 // Drawn as the app's .field (slate-300 border, the border turns blue on focus): one box, the
 // icon inside it, never a second ring around the text part.
 const BOX =
-  "flex min-h-10 w-full items-center rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900 transition focus-within:border-brand focus-within:shadow-[0_0_0_1px_var(--color-brand)]";
+  "flex h-10 w-full items-center rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900 transition focus-within:border-brand focus-within:shadow-[0_0_0_1px_var(--color-brand)]";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
@@ -251,7 +251,7 @@ export function DateInput({
             setText(event.target.value);
           }}
           onBlur={() => typing && settle()}
-          className="in-bar h-full min-w-0 flex-1 self-stretch rounded-l-lg border-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
+          className="in-bar h-full min-w-0 flex-1 rounded-l-lg border-0 py-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
         />
       </Shell>
       {open && (
@@ -429,7 +429,7 @@ export function TimeInput({
             setText(event.target.value);
           }}
           onBlur={() => typing && settle()}
-          className="in-bar h-full min-w-0 flex-1 self-stretch rounded-l-lg border-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
+          className="in-bar h-full min-w-0 flex-1 rounded-l-lg border-0 py-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
         />
       </Shell>
       {open && (
