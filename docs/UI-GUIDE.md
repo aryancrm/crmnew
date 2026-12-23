@@ -39,6 +39,7 @@ moves over when it is next worked on, not all at once.
 | Record page | Breadcrumb, avatar, name, status badge, one secondary action (Separate employee). Then a **left sub-menu** (Overview, Employment details, User account, Compensation, Documents, History) and the sections on the right: heading, grey description, a line, then fields in two columns. |
 | Field (read view) | Label, a 36px box, an optional grey note under it. Boxes in one row stay level: a note never pushes the box beside it. A long value takes both columns. |
 | Badges | Small, rounded, one colour per meaning: green Active, blue New hire, amber Incomplete record / Separation scheduled / Vacant, red Separated / Deactivated, grey Non-employee. The word is always written; colour is never the only signal. |
+| Menus and popovers | A row's ••• menu, a filter's checklist and the account menu open **over the page** (fixed, high layer), never inside the table's own box: a table that scrolls sideways would clip them. Near the bottom of the screen they open upward. Scrolling or resizing closes them. |
 | Dialog | Centred, dark backdrop, title and one grey line, body, buttons bottom right (Cancel outline, action dark). A flow of steps shows a thin progress bar and "step 2 of 3". |
 | Toast | Bottom right, white card: a bold first line, a grey second line. |
 | Empty state | "No results." in the table; a page without content yet says what goes there. |
