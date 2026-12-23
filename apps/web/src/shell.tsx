@@ -1210,197 +1210,132 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
     );
   }
 
-  // On a computer: laid out as Google's account switcher (27 Nov): the account in use on top with
-  // Switch in the same row, the other accounts below (press to switch, x to remove), Add another
-  // account, and Sign out (asked first) at the foot.
+  // On a computer: a compact menu, as GitHub's account switcher (the developer, 23 Dec 2026: "kayang
+  // maging maayos to ng github"): the account in use on top, its pages as plain rows, the theme on
+  // one line, then the other accounts on this browser as one row each (press to switch or sign in
+  // again; × to remove), Add account, and Sign out (asked first) at the foot.
+  const item = "flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-60 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
+  const go = (to: string) => {
+    onDone();
+    navigate(to);
+  };
+  const line = <div className="-mx-1 my-1 h-px bg-border" aria-hidden="true" />;
+  const accountRow = (key: string, person: { id: number; name: string; email: string | null; title?: string | null; photo?: number | null }, company: string | null | undefined, note: string | null, onOpen: () => void, onRemove: () => void, removeLabel: string) => (
+    <div key={key} className="group flex items-center rounded-md hover:bg-accent">
+      <button type="button" role="menuitem" disabled={switching !== null} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left disabled:opacity-60">
+        <Avatar person={{ id: person.id, name: person.name, photo: person.photo ?? null }} size="sm" />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block truncate text-sm font-medium">
+            {switching === key ? "Opening…" : person.name}
+            {companyTag(company)}
+          </span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {person.email ?? person.title ?? ""}
+            {note ? ` · ${note}` : ""}
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        disabled={switching !== null}
+        onClick={onRemove}
+        aria-label={removeLabel}
+        title={removeLabel}
+        className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background hover:text-destructive focus-visible:opacity-100 disabled:opacity-40"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
   return (
     <>
-      <div className="rounded-2xl bg-white p-3">
-        <div className="flex items-center gap-3">
-          <Avatar person={me} size="md" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{me.name}</div>
-            <div className="truncate text-xs text-ink-2">{me.email ?? role}</div>
-            {me.email && <div className="truncate text-xs text-ink-2">{role}</div>}
-          </div>
-          {!me.viewedBy && (
-            <button
-              type="button"
-              role="menuitem"
-              disabled={switching !== null}
-              // Another account here: it opens at once (the first below, when several); none yet:
-              // add one. The others are always listed below, to pick (1 Dec).
-              onClick={() => {
-                const next = others[0];
-                if (next) void switchTo(next.key);
-                else addAccount();
-              }}
-              title={others[0] ? `Switch to ${others[0].name}` : "Add an account to switch to"}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-line-soft px-3 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-60"
-            >
-              <ArrowLeftRight size={14} aria-hidden="true" /> Switch
-            </button>
-          )}
-        </div>
-        <div className="mt-2 flex flex-col border-t border-line-soft pt-1">
-          {/* Someone looking as them doesn't get their profile. */}
-          {!me.viewedBy && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onDone();
-                  navigate("/profile");
-                }}
-                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-              >
-                <UserRound size={16} aria-hidden="true" /> My profile
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onDone();
-                  navigate("/profile/security");
-                }}
-                className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-              >
-                <ShieldCheck size={16} aria-hidden="true" />
-                <span className="flex-1">Security</span>
-                <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>{me.twoStep ? "2FA on" : "2FA off"}</span>
-              </button>
-              {/* Everyone's own HR pages (PLAN 52, 23 Dec 2026): here for every employee, so no
-                  department's sidebar carries them (HR's My Workspace moved here). */}
-              {hasPortal(me) && (
-                <div className="mt-1 border-t border-line-soft pt-1">
-                  {[
-                    { to: "/me/payslips", label: "My payslips", icon: ReceiptText },
-                    { to: "/me/leave", label: "My leave", icon: CalendarDays },
-                    { to: "/me/leave?of=forms", label: "Request a form", icon: ClipboardList },
-                    { to: "/me/documents", label: "My documents", icon: FileText },
-                  ].map((one) => (
-                    <button
-                      key={one.to}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onDone();
-                        navigate(one.to);
-                      }}
-                      className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-                    >
-                      <one.icon size={16} aria-hidden="true" /> {one.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-          {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}
-          <div className="flex items-center gap-3 px-2 pt-1 pb-1.5">
-            <Palette size={16} aria-hidden="true" />
-            <span className="flex-1">Theme</span>
-          </div>
-          <div role="radiogroup" aria-label="Theme" className="mx-2 mb-1.5 flex gap-0.5 rounded-lg bg-slate-100 p-1">
-            {THEMES.map((one) => (
-              <button
-                key={one.key}
-                type="button"
-                role="radio"
-                aria-checked={theme === one.key}
-                onClick={() => setTheme(one.key)}
-                className={`flex-1 rounded-md px-2 py-1.5 text-[12px] transition-colors ${
-                  theme === one.key ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]" : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {one.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onDone();
-              navigate("/password");
-            }}
-            className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
-          >
-            <KeyRound size={16} aria-hidden="true" /> Change password
-          </button>
-          {me.viewedBy && (
-            <button type="button" role="menuitem" onClick={signOut} className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover">
-              <LogOut size={16} aria-hidden="true" /> Sign out
-            </button>
-          )}
+      <div className="flex items-center gap-2.5 px-2 py-2">
+        <Avatar person={me} size="md" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate text-sm font-semibold">{me.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{me.email ?? role}</div>
+          {me.email && <div className="truncate text-xs text-muted-foreground">{role}</div>}
         </div>
       </div>
-
+      {line}
       {!me.viewedBy && (
-        <div className="mt-1.5 overflow-hidden rounded-2xl bg-white">
-          {others.length > 0 && <div className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">Switch to</div>}
-          {others.map((one) => (
-            <div key={one.key} className="group flex items-center hover:bg-hover">
-              <button
-                type="button"
-                role="menuitem"
-                disabled={switching !== null}
-                onClick={() => void switchTo(one.key)}
-                title={`Switch to ${one.name}`}
-                className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-60"
-              >
-                <Avatar person={one} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">
-                    {switching === one.key ? "Opening…" : one.name}
-                    {companyTag(one.company)}
-                  </span>
-                  <span className="block truncate text-xs text-ink-2">{one.email ?? one.title ?? one.roleLabel}</span>
-                </span>
-              </button>
-              {/* Sign this account out of this browser: it stays listed, "Signed out" (5 Dec 2026). */}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={switching !== null}
-                onClick={() => void remove(one.key)}
-                aria-label={`Sign ${one.name} out of this browser`}
-                title="Sign out of this browser (it stays listed)"
-                className="mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-white hover:text-rose-600 disabled:opacity-60"
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-          {remembered.map((one) => (
-            <div key={one.key} className="border-t border-line-soft">
-              <RememberedRow one={one} companyTag={companyTag(one.company)} onSignIn={() => signInAgain(one)} onRemove={() => forget(one.key)} />
-            </div>
-          ))}
-          {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
+        <>
+          <button type="button" role="menuitem" onClick={() => go("/profile")} className={item}>
+            <UserRound /> My profile
+          </button>
+          <button type="button" role="menuitem" onClick={() => go("/profile/security")} className={item}>
+            <ShieldCheck />
+            <span className="flex-1">Security</span>
+            <span className={`text-xs font-medium ${me.twoStep ? "text-good" : "text-warn"}`}>{me.twoStep ? "2FA on" : "2FA off"}</span>
+          </button>
+          {/* Everyone's own HR pages (PLAN 52): here for every employee. */}
+          {hasPortal(me) && (
+            <>
+              {line}
+              {[
+                { to: "/me/payslips", label: "My payslips", icon: ReceiptText },
+                { to: "/me/leave", label: "My leave", icon: CalendarDays },
+                { to: "/me/leave?of=forms", label: "Request a form", icon: ClipboardList },
+                { to: "/me/documents", label: "My documents", icon: FileText },
+              ].map((one) => (
+                <button key={one.to} type="button" role="menuitem" onClick={() => go(one.to)} className={item}>
+                  <one.icon /> {one.label}
+                </button>
+              ))}
+            </>
+          )}
+          {line}
+        </>
+      )}
+      {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark), on one line. */}
+      <div className="flex h-9 items-center gap-2.5 px-2 text-sm">
+        <Palette size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+        <span className="flex-1">Theme</span>
+        <div role="radiogroup" aria-label="Theme" className="flex gap-0.5 rounded-md bg-muted p-0.5">
+          {THEMES.map((one) => (
             <button
+              key={one.key}
               type="button"
-              role="menuitem"
-              onClick={addAccount}
-              className={`flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-hover ${others.length ? "border-t border-line-soft" : ""}`}
+              role="radio"
+              aria-checked={theme === one.key}
+              onClick={() => setTheme(one.key)}
+              className={`rounded px-2 py-0.5 text-[11.5px] transition-colors ${theme === one.key ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
             >
-              <span className="grid size-9 place-items-center rounded-full bg-slate-100">
-                <UserPlus size={16} aria-hidden="true" />
-              </span>
-              Add another account
+              {one.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <button type="button" role="menuitem" onClick={() => go("/password")} className={item}>
+        <KeyRound /> Change password
+      </button>
+      {me.viewedBy && (
+        <button type="button" role="menuitem" onClick={signOut} className={item}>
+          <LogOut /> Sign out
+        </button>
+      )}
+      {!me.viewedBy && (
+        <>
+          {line}
+          {(others.length > 0 || remembered.length > 0) && <div className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">Switch account</div>}
+          {others.map((one) =>
+            accountRow(one.key, one, one.company, null, () => void switchTo(one.key), () => void remove(one.key), `Sign ${one.name} out of this browser`),
+          )}
+          {remembered.map((one) =>
+            accountRow(one.key, one, one.company, one.out ? "Signed out" : "Session expired", () => signInAgain(one), () => forget(one.key), `Remove ${one.name} from this list`),
+          )}
+          {(accounts?.accounts.length ?? 1) < (accounts?.max ?? 5) && (
+            <button type="button" role="menuitem" onClick={addAccount} className={item}>
+              <UserPlus /> Add account
             </button>
           )}
-          {/* Below Add another account: Sign out alone, or of every account here; asked first. */}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => setAskingOut(true)}
-            className="flex h-11 w-full items-center justify-center gap-2 border-t border-line-soft text-left font-medium hover:bg-hover"
-          >
-            <LogOut size={15} aria-hidden="true" /> {others.length ? "Sign out of all accounts" : "Sign out"}
+          {line}
+          {/* Sign out alone, or of every account here; asked first. */}
+          <button type="button" role="menuitem" onClick={() => setAskingOut(true)} className={item}>
+            <LogOut /> {others.length ? "Sign out of all accounts" : "Sign out"}
           </button>
-        </div>
+        </>
       )}
       {askOut}
     </>
@@ -1578,7 +1513,7 @@ function Account({
           ref={menu}
           role="menu"
           style={place === "side" && at ? { left: at.left, bottom: at.bottom } : undefined}
-          className={`w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-left text-[13px] font-normal text-ink shadow-pop ${
+          className={`w-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-left text-popover-foreground shadow-md ${
             place === "side" ? "fixed z-50 max-h-[calc(100dvh-1rem)]" : "absolute right-0 mt-2 max-h-[calc(100dvh-5rem)]"
           }`}
         >
