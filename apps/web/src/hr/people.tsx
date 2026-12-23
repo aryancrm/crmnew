@@ -26,6 +26,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOwnCompanyName } from "../companies";
 import {
   ArrowRightLeft,
+  Repeat,
   Check,
   ChevronLeft,
   Copy,
@@ -37,6 +38,8 @@ import {
   Search,
   Upload,
   UserPlus,
+  UserRound,
+  UserX,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import {
@@ -49,6 +52,8 @@ import { Avatar } from "../account/avatar";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { FIELD } from "../org/dialogs";
+import { RowMenu } from "../admin/accounts";
+import { ReassignDialog } from "./reassign-dialog";
 import { smaller } from "../photo";
 import { LeaveCreditsBox } from "./credits";
 import { weekdaysWords } from "./schedules";
@@ -62,7 +67,6 @@ import {
   Pager,
   Problem,
   peso,
-  Tabs,
   useAction,
   usePaged,
 } from "../ui";
@@ -222,7 +226,7 @@ export function HrPeoplePage() {
     >
       <PageHead
         title="Employees"
-        sub={`${data.counts.active} active · ${ownName}`}
+        sub={`Everyone with an Employee ID, and their designation · ${data.counts.active} active · ${ownName}`}
         actions={
           data.can.add && (
             <>
@@ -239,51 +243,55 @@ export function HrPeoplePage() {
             </>
           )
         }
-      >
-        <Tabs<View>
-          value={view}
-          onChange={setView}
-          tabs={[
-            { key: "all", label: "All", count: data.counts.active + data.counts.left },
-            // The HR Portal's word (12 Dec): still employed, whether or not they have signed in yet.
-            { key: "working", label: "Active", count: data.counts.active },
-            { key: "joining", label: "New Hires", count: data.counts.joining },
-            {
-              key: "missing",
-              label: "Details missing",
-              count: data.counts.missing,
-            },
-            { key: "left", label: "Left", count: data.counts.left },
-          ]}
-        />
-      </PageHead>
+      />
 
       <section className={`${CARD} overflow-hidden`}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-          <label className="relative flex items-center">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3 text-slate-400"
-            />
-            <input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
-              placeholder="Find a name, ID or team"
-              className="h-9 w-64 max-w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-sm"
-            />
-          </label>
-          <span className="text-xs text-slate-500">{paged.total} people</span>
+          {/* A subset of the list is a filter, not a page of its own (PLAN 52, UI guide). */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex items-center">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 text-slate-400"
+              />
+              <input
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                placeholder="Filter employees..."
+                aria-label="Filter employees"
+                className="h-9 w-64 max-w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-sm"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-500">
+              Status
+              <select
+                value={view}
+                onChange={(event) => setView(event.target.value as View)}
+                className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800"
+              >
+                <option value="all">All ({data.counts.active + data.counts.left})</option>
+                <option value="working">Active ({data.counts.active})</option>
+                <option value="joining">New hires ({data.counts.joining})</option>
+                <option value="missing">Incomplete records ({data.counts.missing})</option>
+                <option value="left">Separated ({data.counts.left})</option>
+              </select>
+            </label>
+          </div>
+          <span className="text-xs text-slate-500">{paged.total} employees</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-                <th className="px-4 py-2">Person</th>
-                <th className="px-3 py-2">Job</th>
+                <th className="px-4 py-2">Employee</th>
+                <th className="px-3 py-2">Designation</th>
                 <th className="px-3 py-2">Company</th>
-                <th className="px-3 py-2">Started</th>
-                <th className="px-3 py-2">Signs in with</th>
-                <th className="px-3 py-2">Record</th>
+                <th className="px-3 py-2">Date hired</th>
+                <th className="px-3 py-2">Work email</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="w-12 px-3 py-2">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -302,7 +310,7 @@ export function HrPeoplePage() {
                       {one.name}
                     </Link>
                     <div className="text-xs text-slate-500">
-                      {one.employeeCode ?? "No ID yet"}
+                      {one.employeeCode ?? "No Employee ID"}
                     </div>
                   </td>
                   <td className="px-3 py-2.5">
@@ -310,7 +318,7 @@ export function HrPeoplePage() {
                       {one.position ?? one.roleLabel}
                     </div>
                     <div className="text-xs text-slate-500">
-                      {one.team ?? "No seat"}
+                      {one.team ?? "No designation"}
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-slate-700">
@@ -345,15 +353,30 @@ export function HrPeoplePage() {
                       <span className="text-emerald-700">Complete</span>
                     )}
                   </td>
+                  <td className="px-3 py-2.5 text-right" onClick={(event) => event.stopPropagation()}>
+                    {/* The row's actions (PLAN 52): each opens the record with its step ready. */}
+                    <RowMenu
+                      label={`Actions for ${one.name}`}
+                      items={[
+                        { icon: UserRound, label: "View profile", onSelect: () => navigate(`/hr/people/${one.personId}`) },
+                        one.stage !== "left" && one.team
+                          ? { icon: Repeat, label: "Reassign designation", onSelect: () => navigate(`/hr/people/${one.personId}?do=reassign`) }
+                          : null,
+                        one.stage !== "left"
+                          ? { icon: UserX, label: "Separate employee", danger: true, onSelect: () => navigate(`/hr/people/${one.personId}?do=separate`) }
+                          : null,
+                      ]}
+                    />
+                  </td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     {words ? (
                       <NoResults title="Nobody here.">Check the spelling, or clear the search.</NoResults>
                     ) : (
-                      <EmptyState title="Nobody here.">People in this tab show here. Try another tab.</EmptyState>
+                      <EmptyState title="Nobody here.">Employees with this status show here. Try another status.</EmptyState>
                     )}
                   </td>
                 </tr>
@@ -407,6 +430,12 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
   const [added, setAdded] = useState<JoinerMade | null>(null);
   const set = (next: Partial<typeof values>) =>
     setValues((now) => ({ ...now, ...next }));
+  const [parts, setParts] = useState({ first: "", middle: "", last: "", suffix: "" });
+  const setPart = (next: Partial<typeof parts>) => {
+    const all = { ...parts, ...next };
+    setParts(all);
+    set({ name: [all.first, all.middle, all.last, all.suffix].map((one) => one.trim()).filter(Boolean).join(" ") });
+  };
   const teams = useMemo(() => {
     const byTeam = new Map<string, JoinerForm["seats"]>();
     for (const seat of form.data?.seats ?? [])
@@ -459,30 +488,41 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
   return (
     <Dialog
       title="Add employee"
-      sub="Who they are, their place and the email they sign in with. Their login is made with it."
+      sub="Fields marked * are required. The designation brings its territory, customers and work email. Their user account is created with it."
       onClose={onClose}
       busy={action.busy}
       wide
     >
       <form onSubmit={submit} className="flex flex-col gap-5">
-        <Section title="Who">
+        <Section title="Personal information">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Full name *" error={at("name")}>
-              <input
-                value={values.name}
-                onChange={(event) => set({ name: event.target.value })}
-                className={FIELD}
-                placeholder="Juan dela Cruz"
-              />
+            {/* The legal name in its parts (PLAN 52); the record keeps it as one name. */}
+            <Label text="First name *" error={at("name")}>
+              <input value={parts.first} onChange={(event) => setPart({ first: event.target.value })} className={FIELD} placeholder="Juan" />
+            </Label>
+            <Label text="Middle name" error={undefined}>
+              <input value={parts.middle} onChange={(event) => setPart({ middle: event.target.value })} className={FIELD} placeholder="Santos" />
+            </Label>
+            <Label text="Last name *" error={undefined}>
+              <input value={parts.last} onChange={(event) => setPart({ last: event.target.value })} className={FIELD} placeholder="Dela Cruz" />
+            </Label>
+            <Label text="Suffix" error={undefined}>
+              <select value={parts.suffix} onChange={(event) => setPart({ suffix: event.target.value })} className={FIELD}>
+                {["", "Jr.", "Sr.", "II", "III", "IV"].map((one) => (
+                  <option key={one} value={one}>
+                    {one || "None"}
+                  </option>
+                ))}
+              </select>
             </Label>
             <Label text="Mobile *" error={at("mobile")}>
               <PhoneInput aria-label="Mobile" value={values.mobile} onValue={(mobile) => set({ mobile })} className={FIELD} />
             </Label>
           </div>
         </Section>
-        <Section title="Job">
+        <Section title="Employment details">
           <Label
-            text="Seat *"
+            text="Designation *"
             error={
               at("seatId") ??
               (form.isError ? "The seats couldn't load." : undefined)
@@ -495,8 +535,8 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             >
               <option value="">
                 {form.data && !form.data.seats.length
-                  ? "No vacant seat: add one on the Org chart first"
-                  : "Pick a vacant seat"}
+                  ? "No vacant designation: add one in Organization first"
+                  : "Select a vacant designation"}
               </option>
               {teams.map(([team, seats]) => (
                 <optgroup key={team} label={team}>
@@ -510,7 +550,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             </select>
           </Label>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Label text="First day *" error={at("startsOn")}>
+            <Label text="Date hired *" error={at("startsOn")}>
               <input
                 type="date"
                 value={values.startsOn}
@@ -518,7 +558,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
                 className={FIELD}
               />
             </Label>
-            <Label text="Employed as *" error={at("classification")}>
+            <Label text="Employment type *" error={at("classification")}>
               <select
                 value={values.classification}
                 onChange={(event) =>
@@ -535,7 +575,7 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             </Label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Employee ID" error={at("employeeCode")}>
+            <Label text="Employee ID *" error={at("employeeCode")}>
               <input
                 value={values.employeeCode}
                 onChange={(event) => set({ employeeCode: event.target.value })}
@@ -543,17 +583,17 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
                 placeholder="2MG-0123"
               />
             </Label>
-            <Label text="Position" error={at("position")}>
+            <Label text="Job title" error={at("position")}>
               <input
                 value={values.position}
                 onChange={(event) => set({ position: event.target.value })}
                 className={FIELD}
-                placeholder={seat?.title ?? "The seat's title"}
+                placeholder={seat?.title ?? "From the designation"}
               />
             </Label>
           </div>
         </Section>
-        <Section title="Pay (monthly, seen by HR and the CEO)">
+        <Section title="Compensation (monthly; seen by HR, the Administrator and the CEO)">
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text="Salary (₱)" error={at("salary")}>
               <input
@@ -576,8 +616,8 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
           </div>
         </Section>
         {/* Their login is made here (4 Dec 2026): any email, Gmail and the like too. */}
-        <Section title="Their login">
-          <Label text="Email they sign in with *" error={at("loginEmail") ?? at("accountId")}>
+        <Section title="User account">
+          <Label text="Work email *" error={at("loginEmail") ?? at("accountId")}>
             <input
               type="email"
               value={values.accountId ? "" : values.loginEmail}
@@ -593,13 +633,13 @@ export function NewJoinerDialog({ onClose, seatId }: { onClose: () => void; seat
             own when they first sign in.
           </p>
           {(form.data?.accounts.length ?? 0) > 0 && (
-            <Label text="Or give them a login the Admin already made" error={undefined}>
+            <Label text="Or give them a user account the Administrator already made" error={undefined}>
               <select
                 value={values.accountId}
                 onChange={(event) => set({ accountId: event.target.value })}
                 className={FIELD}
               >
-                <option value="">No, make a new login</option>
+                <option value="">No, create a new user account</option>
                 {(form.data?.accounts ?? []).map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.email ?? account.label}
@@ -713,6 +753,9 @@ function HandOver({
 
 // ------------------------------------------------------------------ One person
 
+/** A record section's anchor: "Employment details" → "employment-details". */
+const sectionId = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
 export function HrPersonPage() {
   const ownName = useOwnCompanyName();
   const { id } = useParams();
@@ -722,7 +765,10 @@ export function HrPersonPage() {
     queryKey: ["hr", "person", id],
     queryFn: () => api<HrPerson>(`/api/hr/people/${id}`),
   });
-  const [open, setOpen] = useState<"edit" | "login" | "left" | "schedule" | "move" | null>(null);
+  const [asked] = useSearchParams();
+  const [open, setOpen] = useState<"edit" | "login" | "left" | "schedule" | "move" | "reassign" | null>(
+    asked.get("do") === "reassign" ? "reassign" : asked.get("do") === "separate" ? "left" : null,
+  );
   const data = query.data;
   if (!data) return <PageState query={query} what="the record" />;
   const mine = me?.id === data.personId;
@@ -742,7 +788,7 @@ export function HrPersonPage() {
     </dl>
   );
   const box = (title: string, body: ReactNode, action?: ReactNode) => (
-    <section className={`${CARD} overflow-hidden`}>
+    <section id={sectionId(title)} className={`${CARD} scroll-mt-20 overflow-hidden`}>
       <div className="flex min-h-11 items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
         <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         {action}
@@ -757,7 +803,7 @@ export function HrPersonPage() {
     body: ReactNode,
     action?: ReactNode,
   ) => (
-    <section className="grid gap-x-10 gap-y-4 py-7 md:grid-cols-[15rem_1fr]">
+    <section id={sectionId(title)} className="grid scroll-mt-20 gap-x-10 gap-y-4 py-7 md:grid-cols-[15rem_1fr]">
       <div className="flex flex-col items-start gap-1">
         <h2 className="text-base font-semibold text-slate-900">{title}</h2>
         <p className="text-sm text-pretty text-slate-500">{about}</p>
@@ -828,6 +874,13 @@ export function HrPersonPage() {
                     <FileText size={15} /> Documents
                   </Link>
                 )}
+                {/* The designation to a successor in one step (PLAN 52): separated, successor seated,
+                    the work email to the Administrator. */}
+                {data.can.leave && data.seat && (
+                  <Button variant="primary" onClick={() => setOpen("reassign")}>
+                    <Repeat size={15} /> Reassign designation
+                  </Button>
+                )}
                 {data.can.leave && (
                   <Button onClick={() => setOpen("move")}>
                     <ArrowRightLeft size={15} /> Move
@@ -835,7 +888,7 @@ export function HrPersonPage() {
                 )}
                 {data.can.leave && (
                   <Button variant="danger" onClick={() => setOpen("left")}>
-                    Mark as left
+                    Separate employee
                   </Button>
                 )}
                 {data.can.back && <BackAtWork personId={data.personId} />}
@@ -890,13 +943,30 @@ export function HrPersonPage() {
               {data.missing.join(", ")}.
             </Notice>
           )}
-          <div className="divide-y divide-slate-100">
+          {/* The record's parts in a left sub-menu (PLAN 52, UI guide): each opens its section. */}
+          <div className="mt-2 grid gap-x-8 lg:grid-cols-[12rem_1fr]">
+          <nav aria-label="Parts of the record" className="hidden lg:block">
+            <ul className="sticky top-20 flex flex-col gap-0.5 pt-7">
+              {["Employment details", "Contact", "Personal", ...(data.can.edit || mine ? ["Compensation and IDs"] : []), "User account", ...(data.history.length > 0 || data.career.length > 0 ? ["Job history"] : [])].map((title) => (
+                <li key={title}>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById(sectionId(title))?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    className="flex h-9 w-full items-center rounded-lg px-3 text-left text-[13px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    {title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="min-w-0 divide-y divide-slate-100">
             {section(
-              "Job",
-              "Their seat, schedule and where they work.",
+              "Employment details",
+              "Their designation, schedule and where they work.",
               facts([
                 [
-                  "Seat",
+                  "Designation",
                   data.seat ? `${data.seat.title} · ${data.seat.team}` : "No seat",
                 ],
                 ["Channel", data.seat?.channel ?? null],
@@ -968,7 +1038,7 @@ export function HrPersonPage() {
             )}
             {(data.can.edit || mine) &&
               section(
-                "Pay and IDs",
+                "Compensation and IDs",
                 mine ? "Only you and HR see this." : "Only HR and they see this.",
                 facts([
                   [
@@ -1006,7 +1076,7 @@ export function HrPersonPage() {
                 ]),
               )}
             {section(
-              "Login",
+              "User account",
               "How they sign in to Bishnoi One.",
               facts([
                 ["Login ID", data.loginId],
@@ -1021,6 +1091,7 @@ export function HrPersonPage() {
                 </Button>
               ),
             )}
+          </div>
           </div>
         </div>
       </article>
@@ -1076,6 +1147,7 @@ export function HrPersonPage() {
         <LoginDialog person={data} onClose={() => setOpen(null)} />
       )}
       {open === "move" && <MoveDialog person={data} onClose={() => setOpen(null)} />}
+      {open === "reassign" && <ReassignDialog person={data} onClose={() => setOpen(null)} />}
       {open === "left" && (
         <LeftDialog person={data} onClose={() => setOpen(null)} />
       )}
@@ -2188,8 +2260,8 @@ function LeftDialog({
   }
   return (
     <Dialog
-      title={`${person.name} is leaving`}
-      sub="Their login stops and their seat falls vacant. The record is kept."
+      title={`Separate ${person.name}`}
+      sub="Their user account stops and their designation falls vacant. The record is kept."
       onClose={onClose}
       busy={action.busy}
     >
@@ -2219,7 +2291,7 @@ function LeftDialog({
             Cancel
           </Button>
           <Button type="submit" variant="danger" disabled={action.busy}>
-            {action.busy ? "Saving…" : "Mark as left"}
+            {action.busy ? "Saving…" : "Separate employee"}
           </Button>
         </div>
       </form>

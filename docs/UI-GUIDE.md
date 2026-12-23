@@ -70,6 +70,18 @@ My Workspace moves to the account menu (My payslips, My leave, Request a form, M
 `apps/web/src/menus.ts`, drawn by `section-tabs.tsx`), and the account menu's own pages. The pages
 themselves are unchanged; they move to the new patterns one by one.
 
+**Built 23 Dec (step 2):** Reassign designation (HR, on the employee record: outgoing employee,
+successor, review; `POST /api/hr/people/:id/reassign`, `hr/reassign.ts`), the Administrator's
+Pending actions with Transfer work email and the Accounts requiring attention on the Admin
+Console's Dashboard (`GET /api/admin/pending-actions`, `POST /api/admin/pending-actions/:id/complete`,
+`GET /api/admin/attention`; migration 0221), Employees' views as a Status filter, and the
+corporate words on Employees, the employee record, Add employee, Separate employee and Users;
+the Employee ID required on Add employee (server too), the name in its parts, the record's left
+sub-menu, and Users' Type filter (Employees / Non-employee accounts).
+Employees' rows have the ••• menu (View profile, Reassign designation, Separate employee).
+Still to come: the dashed filter buttons with counts (today a Status dropdown), and Add employee as
+a full page with the live summary (today a wide dialog with the same sections).
+
 **Admin Console (7):** Dashboard · Users · Access Control · Security · Audit · Settings · System
 Health.
 

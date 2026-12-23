@@ -19,6 +19,7 @@ import {
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { AdminActions } from "./pending-actions";
 import { Bars, Donut, type Slice } from "../team/charts";
 import { CARD, count, PageHead, PageState, Status, Tile, timeLabel } from "../ui";
 
@@ -70,7 +71,7 @@ export function AdminDashboardPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Overview" sub={`Users, sign-ins and system health${updated ? ` · updated ${updated}` : ""}`} />
+      <PageHead title="Dashboard" sub={`Users, sign-ins, pending actions and system health${updated ? ` · updated ${updated}` : ""}`} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile
@@ -102,6 +103,9 @@ export function AdminDashboardPage() {
           to="/admin/accounts"
         />
       </div>
+
+      {/* What HR's changes leave for the Admin, and the accounts to put right (PLAN 52). */}
+      <AdminActions />
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Box

@@ -31,6 +31,7 @@ import {
 } from "./credits";
 import { documentRoutes } from "./documents-routes";
 import { hrHistory } from "./events";
+import { reassignDesignation } from "./reassign";
 import { addHoliday, archiveHoliday, holidayYear } from "./holidays";
 import {
   compareAgain,
@@ -678,6 +679,15 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     const input = await readBody(c, z.object({ lastDay: day.nullish(), reason: words(300) }));
     return c.json(await markLeft(db, c.get("me"), idParam(c), input));
   });
+  // Reassign designation (PLAN 52): the person in it is separated, a successor takes it from the
+  // next day, and the Administrator gets the work email to transfer.
+  app.post("/api/hr/people/:id/reassign", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({ reason: words(300), lastDay: day.nullish(), successorId: z.number().int().positive().nullish() }),
+    );
+    return c.json(await reassignDesignation(db, c.get("me"), idParam(c), input));
+  });
   app.get("/api/hr/joiners/form", async (c) => c.json(await joinerForm(db, c.get("me"))));
   app.post("/api/hr/joiners", async (c) => {
     const input = await readBody(
@@ -686,7 +696,8 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
         name: z.string().max(120),
         mobile: z.string().max(30),
         company,
-        employeeCode: words(40),
+        // Required (PLAN 52): the Employee ID is what makes an account an employee in HR.
+        employeeCode: z.string({ error: "Type the Employee ID." }).trim().min(1, "Type the Employee ID.").max(40),
         seatId: z.number().int().positive("Pick the seat they join."),
         startsOn: z.string().max(10),
         classification,

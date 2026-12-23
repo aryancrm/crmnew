@@ -237,7 +237,7 @@ describe("HR's people", () => {
       "/api/hr/joiners",
       joiner(seat?.id as number, {
         name: "Carlo Reyes",
-        employeeCode: null,
+        employeeCode: "e-1003",
         accountId: carlo.id,
         startsOn: addDays(todayManila(), 10),
       }),

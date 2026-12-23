@@ -48,6 +48,8 @@ export function AdminAccountsPage() {
   });
   const [view, setView] = useState<View>("all");
   const [where, setWhere] = useState<Where>("any");
+  // Employee (with an Employee ID) or non-employee account (PLAN 52: the Employee ID is the switch).
+  const [kind, setKind] = useState<"any" | "employee" | "nonemployee">("any");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<number>(25);
   const [making, setMaking] = useState(false);
@@ -62,7 +64,8 @@ export function AdminAccountsPage() {
   const shown = data.accounts.filter(
     (one) =>
       (view === "open" ? one.open : view === "no_two_step" ? one.active && !one.twoStep : view === "closed" ? !one.active : one.active) &&
-      (where === "any" || one.works === where),
+      (where === "any" || one.works === where) &&
+      (kind === "any" || (kind === "employee") === Boolean(one.employeeCode)),
   );
   const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
@@ -87,8 +90,8 @@ export function AdminAccountsPage() {
   return (
     <div>
       <PageHead
-        title="Accounts"
-        sub="Sign-in security for everyone: passwords, two-step sign-in, signed-in devices and switching logins off. Employees get their login when HR adds them on People."
+        title="Users"
+        sub="Every user account and its sign-in security. Employees get their user account when HR adds them; non-employee accounts have no Employee ID."
         actions={
           <Button onClick={() => setMaking(true)}>
             <Plus size={16} aria-hidden="true" /> New HR or CEO login
@@ -138,6 +141,21 @@ export function AdminAccountsPage() {
               );
             })}
           </div>
+          <label className="flex items-center gap-2 text-xs text-slate-500">
+            Type
+            <select
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value as typeof kind);
+                setPage(1);
+              }}
+              className="field h-9 w-auto pr-8"
+            >
+              <option value="any">All</option>
+              <option value="employee">Employees</option>
+              <option value="nonemployee">Non-employee accounts</option>
+            </select>
+          </label>
           <label className="relative">
             <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
             <input
@@ -148,7 +166,7 @@ export function AdminAccountsPage() {
                 setQ(event.target.value);
                 setPage(1);
               }}
-              placeholder="Search by name or email"
+              placeholder="Filter users..."
               className="field h-9 w-72 pl-9"
             />
           </label>
@@ -168,7 +186,7 @@ export function AdminAccountsPage() {
                   Employee ID
                 </th>
                 <th scope="col" className="px-4 py-3">
-                  Email
+                  Work email
                 </th>
                 <th scope="col" className="px-4 py-3">
                   Status
@@ -221,11 +239,11 @@ export function AdminAccountsPage() {
                         {one.employeeCode ? (
                           <span className="font-medium text-slate-900 tabular-nums">{one.employeeCode}</span>
                         ) : (
-                          <span className="text-slate-400">No employee ID</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">Non-employee account</span>
                         )}
                       </WhoTip>
                     </td>
-                    <td className="px-4 py-3 text-slate-700">{one.email ?? <span className="text-slate-400">No login email</span>}</td>
+                    <td className="px-4 py-3 text-slate-700">{one.email ?? <span className="text-slate-400">No user account</span>}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col items-start gap-1">
                         {!one.active ? (
@@ -258,12 +276,12 @@ export function AdminAccountsPage() {
                             !one.open && one.role !== "admin"
                               ? { icon: Eye, label: "View as user", hint: "Look only; act after your own password", onSelect: () => void lookAs(one.id) }
                               : null,
-                            { icon: Mail, label: "Change login email", onSelect: () => setEmailOf(one) },
+                            { icon: Mail, label: "Change work email", onSelect: () => setEmailOf(one) },
                             { icon: KeyRound, label: "Reset password", disabled: action.busy, onSelect: () => void newPassword(one) },
                             one.sessions > 0
                               ? { icon: LogOut, label: "Sign out of all devices", disabled: action.busy, onSelect: () => void signOut(one) }
                               : null,
-                            one.twoStep ? { icon: ShieldOff, label: "Reset two-step sign-in", danger: true, onSelect: () => setTwoStepOf(one) } : null,
+                            one.twoStep ? { icon: ShieldOff, label: "Reset two-step verification", danger: true, onSelect: () => setTwoStepOf(one) } : null,
                           ]}
                         />
                       )}
