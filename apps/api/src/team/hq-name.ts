@@ -19,8 +19,9 @@ export function hqOf(area: string | null, person: string | null): string {
   return (area ? deskNameOf(area) : undefined) ?? hqOfName(area, person);
 }
 
-/** The HQ in a word by its name alone (HQ mode). */
-function hqOfName(area: string | null, person: string | null): string {
+/** The HQ in a word by its name alone (HQ mode): what an order placed before the Territory Map named
+ *  its HQ ("SL NORTH"), read back to today's name (orders/detail.ts). */
+export function hqOfName(area: string | null, person: string | null): string {
   const own = person ? plain(person) : null;
   const parts = (area ?? "")
     .split("|")

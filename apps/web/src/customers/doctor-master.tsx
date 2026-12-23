@@ -46,6 +46,7 @@ import { CustomerDialog } from "./dialog";
 import { PricesGiven } from "./prices";
 import { RefillCard } from "./refill";
 import { RefillFlow, type refillFrom, refillsList } from "./refill-flow";
+import { prcLabel } from "../words";
 
 type Work = ReturnType<typeof useCustomerWork>;
 type Ways = CustomerDoctor["buys"]["now"];
@@ -130,7 +131,9 @@ export function notPaidWords(money: CustomerDoctor["money"]): string {
       whole(money.agencies) ? `the agencies, ${plural(money.letters, "letter")}` : `the agencies ${peso(money.agencies)} (${plural(money.letters, "letter")})`,
     );
   if (money.patients > 0) parts.push(whole(money.patients) ? "the patients he sent" : `patients ${peso(money.patients)}`);
-  parts.push(`he owes ${peso(money.clinic)}`);
+  // His clinic's orders' part, in those words (20 Dec, the practical walk: "he owes ₱0" stood over
+  // "His money · owes ₱4,400", an old order with no source being neither way).
+  parts.push(`his clinic ${peso(money.clinic)}`);
   if (money.withFinance > 0) parts.push(`${peso(money.withFinance)} with Finance`);
   return parts.join(" · ");
 }
@@ -226,9 +229,12 @@ export function DoctorMaster({
               <SlidersHorizontal className="size-4 text-slate-400" /> Field details (best day, time)
             </button>
           )}
-          <Link to={`/customers/${customer.id}/statement`} className={MENU_ITEM}>
-            <FileText className="size-4 text-slate-400" /> Statement of account
-          </Link>
+          {/* Dispatch keeps the customer, not their money (the audit of 22 Dec 2026). */}
+          {me?.role !== "dispatch" && (
+            <Link to={`/customers/${customer.id}/statement`} className={MENU_ITEM}>
+              <FileText className="size-4 text-slate-400" /> Statement of account
+            </Link>
+          )}
           <Link to={`/complaints?report=1&customer=${customer.id}`} className={MENU_ITEM}>
             <MessageSquareWarning className="size-4 text-slate-400" /> Report a complaint or side-effect
           </Link>
@@ -423,7 +429,7 @@ function Head({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h1 className="text-[20px] leading-tight font-semibold tracking-tight text-slate-900 md:text-[24px]">{customer.name}</h1>
-          {customer.licenceNo && <span className={`${FLAG} ${FLAG_TONE.grey}`}>PRC {customer.licenceNo}</span>}
+          {customer.licenceNo && <span className={`${FLAG} ${FLAG_TONE.grey}`}>{prcLabel(customer.licenceNo)}</span>}
           {(customer.channel || customer.hq) && (
             <span className={`${FLAG} ${FLAG_TONE.grey}`} title="The channel and HQ he belongs to">
               {customer.channel && <span className="hidden md:inline">{customer.channel}</span>}

@@ -6,7 +6,7 @@ import type { Database } from "../db/index";
 import { type Env, idParam, readBody } from "../http";
 import { saveCaseMail, saveCompany, savePointsProgram, settingsOf } from "../settings/service";
 import type { CompanyInfo } from "../types";
-import { addPointsByPhone, adjustPoints, openAccountFor, pointsAccount, pointsList } from "./service";
+import { addPointsByPhone, adjustPoints, decidePointsRequest, openAccountFor, pointsAccount, pointsList } from "./service";
 
 const line = (max: number) => z.string().trim().max(max, `Keep it under ${max} characters.`);
 
@@ -30,6 +30,12 @@ export function pointsRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
     );
     return c.json(await addPointsByPhone(db, c.get("me"), input));
   });
+  // The CEO's yes or no to an add above the day's limit (22 Dec 2026).
+  app.post("/api/points/requests/:id/decide", async (c) => {
+    const input = await readBody(c, z.object({ approve: z.boolean(), note: line(300).nullish() }));
+    await decidePointsRequest(db, c.get("me"), idParam(c), input);
+    return c.json({ ok: true });
+  });
   app.get("/api/points/:id", async (c) => c.json(await pointsAccount(db, c.get("me"), idParam(c))));
   app.post("/api/points/:id/adjust", async (c) => {
     const input = await readBody(
@@ -39,8 +45,7 @@ export function pointsRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
         reason: line(300),
       }),
     );
-    await adjustPoints(db, c.get("me"), idParam(c), input);
-    return c.json({ ok: true });
+    return c.json({ ok: true, ...(await adjustPoints(db, c.get("me"), idParam(c), input)) });
   });
   app.post("/api/points/open/:id", async (c) =>
     c.json(await openAccountFor(db, c.get("me"), idParam(c))),

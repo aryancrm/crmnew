@@ -6,6 +6,31 @@ export type ChannelKind = ChatChannel | "website";
 export type CaseType = "enquiry" | "website_order";
 
 /** A website order as the customer placed it, on its case. Money in centavos. */
+/** Where a delivery option delivers, as the website names it. */
+export type DeliveryArea = "metro_manila" | "outside_metro_manila";
+
+/** One of the delivery options the website's checkout offers (Channels → Delivery options). Money
+ *  in whole centavos. */
+export type DeliveryOption = {
+  id: number;
+  /** The website knows it by this; never changes. */
+  code: string;
+  name: string;
+  description: string | null;
+  fee: number;
+  /** Free when the medicines come to this much or more; null: never free. */
+  freeAbove: number | null;
+  areas: DeliveryArea[];
+  active: boolean;
+  sort: number;
+};
+
+/** Channels → Delivery options: the list and what each website last took. */
+export type DeliveryOptionsPage = {
+  options: DeliveryOption[];
+  websites: { id: number; name: string; linked: boolean; sentAt: string | null; error: string | null }[];
+};
+
 export type WebOrderView = {
   id: number;
   site: string;
@@ -37,6 +62,9 @@ export type WebOrderView = {
   files: { name: string | null; kind: string; fetched: boolean; gaveUp: boolean }[];
   /** What the CRM is telling the website, and why it didn't go. */
   push: { status: string | null; error: string | null; pushedAt: string | null };
+  /** The delivery option and area the customer chose at the website's checkout (19 Dec 2026);
+   *  null for an order placed while the CRM sent no options. */
+  delivery: { option: string | null; name: string | null; area: DeliveryArea | null } | null;
 };
 
 /** A website's connection, under Channels. */

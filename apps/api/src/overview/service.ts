@@ -7,6 +7,7 @@ import { may } from "../http";
 import { COST_ROLES, inventoryCan, NO_STOCK_ROLES, todayManila } from "../inventory/rules";
 import { day, iso, listInventory } from "../inventory/service";
 import { findOrders } from "../orders/service";
+import { LEAD_DESK_ROLES } from "../online/rules";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import type {
   ChannelPerson,
@@ -250,17 +251,17 @@ export async function channelReport(db: Database): Promise<ChannelReport> {
 /** The top bar's search: medicines by name, molecule or SKU; customers the person may see. */
 export async function search(db: Database, me: Me, text: string): Promise<SearchResult> {
   const q = text.trim().slice(0, 60);
-  if (q.length < 2) return { medicines: [], customers: [], orders: [], people: [], invoices: [] };
+  if (q.length < 2) return { medicines: [], customers: [], orders: [], people: [], invoices: [], cases: [] };
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   // People: the CEO and the Admin anyone; a lead their own team; others nobody (by name or the
   // seat's login ID, "hos1").
   // HR searches people only (26 Nov: its work is people, leave and pay): anyone, those who left
   // too, by name, login ID, email or employee ID; it opens their HR record.
-  if (me.role === "hr") return { medicines: [], customers: [], orders: [], people: await hrPeople(db, like), invoices: [] };
+  if (me.role === "hr") return { medicines: [], customers: [], orders: [], people: await hrPeople(db, like), invoices: [], cases: [] };
   const whole = me.role === "ceo" || me.role === "admin";
   const lead = me.role === "team_lead" || me.role === "manager";
   const today = todayManila();
-  const [orders, people, invoices] = await Promise.all([
+  const [orders, people, invoices, cases] = await Promise.all([
     findOrders(db, me, like),
     // People (29 Nov, the walk: Marwin's search promised people and found none, "Honey Cordero",
     // "Javed", "Aljean"): anyone finds anyone by name or login ID, as the Messages address book
@@ -295,6 +296,22 @@ export async function search(db: Database, me: Me, text: string): Promise<Search
         where i.code ilike ${like} and ${seen(me)}
         order by i.issued_on desc, i.id desc limit 4`,
     ),
+    // A case on the Online desk by its own code (ENQ-…), or by the number the website gave it: a
+    // website order (2MG-100102) or a prescription or enquiry sent there (RX-100082). Aryan, 19 Dec:
+    // the patient on Messenger gave the website's number and the CRM's search found nothing. For
+    // whoever reads the Online desk (its people, the CEO, the Admin).
+    may(me, LEAD_DESK_ROLES)
+      ? rows<SearchResult["cases"][number]>(
+          db,
+          sql`select l.id::int as id, l.code, coalesce(nullif(l.patient_name, ''), l.name) as name, l.state,
+              coalesce(w.ref, r.ref) as "webRef"
+            from lead l
+              left join lateral (select ref from web_order where lead_id = l.id and ref ilike ${like} limit 1) w on true
+              left join lateral (select ref from web_request where lead_id = l.id and ref ilike ${like} limit 1) r on true
+            where l.code ilike ${like} or w.ref is not null or r.ref is not null
+            order by l.id desc limit 5`,
+        )
+      : Promise.resolve([] as SearchResult["cases"]),
   ]);
   const [medicines, customers] = await Promise.all([
     // HR never looks at the stock (NO_STOCK_ROLES), so its search finds no medicines.
@@ -317,6 +334,7 @@ export async function search(db: Database, me: Me, text: string): Promise<Search
     orders,
     people,
     invoices,
+    cases,
   };
 }
 

@@ -23,7 +23,10 @@ const DONE: [RegExp, string][] = [
   [/^\/api\/orders\/\d+\/resubmit$/, "Sent again to Management"],
   [/^\/api\/orders\/\d+\/take_back$/, "Approval taken back"],
   [/^\/api\/orders\/\d+\/answer$/, "Answer sent"],
-  [/^\/api\/orders\/\d+\/(change|revise)$/, "Changes saved: the MedRep is told"],
+  // Management's change tells the MedRep; the MedRep's own fix goes back to Management (20 Dec, the
+  // practical walk: Marwin was told "the MedRep is told" after sending his own fix).
+  [/^\/api\/orders\/\d+\/change$/, "Changes saved: the MedRep is told"],
+  [/^\/api\/orders\/\d+\/revise$/, "Sent to Management again"],
   [/^\/api\/orders\/\d+\/details$/, "Details saved"],
   [/^\/api\/orders\/\d+\/papers$/, "Added to the order"],
   [/^\/api\/orders\/\d+\/ask$/, "Question sent"],

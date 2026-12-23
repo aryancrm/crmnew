@@ -91,7 +91,7 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
         case when ${glOrderSql} then coalesce(${glAgencySql}, '') end as letter,
         o.customer_po as "customerPo", o.delivery_method as method, o.courier, rep.name as medrep, ch.code as channel,
         o.note, o.division, o.sub_division as "subDivision", o.headquarter, o.invoice_from as "invoiceFrom", doc.name as doctor,
-        l.code as "leadCode", l.source as "leadSource", o.delivery_fee::int as "deliveryFee", o.total::int as total,
+        l.code as "leadCode", l.source as "leadSource", o.delivery_fee::bigint::float8 as "deliveryFee", o.total::bigint::float8 as total,
         i.id::int as "invoiceId", i.code as "invoiceCode", i.status as "invoiceStatus"
       from sales_order o join customer c on c.id = o.customer_id join person rep on rep.id = o.medrep_id
         left join channel ch on ch.id = o.channel_id left join customer doc on doc.id = o.doctor_id
@@ -116,7 +116,7 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
       db,
       sql`select i.id::int as id, coalesce(i.name_then, m.name) as name, coalesce(i.strength_then, m.strength) as strength,
           coalesce(i.form_then, m.form) as form, i.qty::int as qty, i.unit_price::float8 as "unitPrice",
-          i.amount::int as amount, coalesce(i.vat_then, case when i.relief then 'exempt' else m.vat end) as vat,
+          i.amount::bigint::float8 as amount, coalesce(i.vat_then, case when i.relief then 'exempt' else m.vat end) as vat,
           i.free, i.relief
         from order_item i join medicine m on m.id = i.medicine_id where i.order_id = ${id} order by i.id`,
     ),
@@ -168,7 +168,9 @@ export async function salesOrderDoc(db: Database, me: Me, id: number): Promise<S
       expectedOn: o.expectedOn,
       ref: o.customerPo,
       deliveryMethod: method,
-      salesperson: `${o.channel ?? "—"} | ${o.medrep}`,
+      // The seller by name on the customer's paper, never the Zoho-era "RX | Marwin Dy" (20 Dec, the
+      // practical walk); the channel is the paper's Division line.
+      salesperson: o.medrep,
       invoiceStatus:
         o.invoiceStatus === "paid" ? "PAID" : o.invoiceCode ? "INVOICED" : "NOT INVOICED",
       shipment:

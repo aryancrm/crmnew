@@ -10,7 +10,7 @@ import { DeliverySection } from "./order-form/delivery";
 import { CustomerDialogs, OrderDialogs } from "./order-form/dialogs";
 import { DocumentsPart } from "./order-form/documents";
 import { GeneralPart } from "./order-form/general";
-import { Part } from "./order-form/kit";
+import { FormSection } from "./order-form/kit";
 import { MedicinesSection } from "./order-form/medicines";
 import { ReviewPart } from "./order-form/review";
 import { type OrderNewProps, orderView, useOrderForm } from "./order-form/state";
@@ -68,33 +68,29 @@ export function OrderNew(props: OrderNewProps) {
     <form ref={formRef} onSubmit={submit} data-no-draft className="lofi mx-auto flex max-w-screen-2xl flex-col gap-4 pb-4">
       <OrderTop f={f} />
 
+      {/* One card in five parts, in the order the developer set (15 Dec): who it is for, where it
+          goes, what comes with it, what is ordered, then the terms and placing it. */}
       <div className={`${CARD} flex flex-col gap-6 p-4 sm:p-6`}>
-
-      {/* 1 · General: whose order, the day, the Division (the hub's first part) */}
-
-
-      {/* Short as the hub's (Aryan, 23 Nov: "he went to take an order, not to sit an exam"): the
-          day and the MedRep on the part's header, the Division one small list. */}
-      {/* 2 · Customer details: who buys, where it goes, how they pay (the hub's second part) */}
-      <Part number={2} title="Customer details">
-        <CustomerSection f={f} />
-      {/* The customer first, then the medicines at that customer's price (12 Dec, the developer). */}
-      <MedicinesSection f={f} />
-        <DeliverySection f={f} />
-      </Part>
-
-      <GeneralPart f={f} />
-
-
-      {(
-      <>
-
-      <DocumentsPart f={f} />
-
-      <ReviewPart f={f} />
-
-      </>
-      )}
+        <FormSection title="Customer Details">
+          <CustomerSection f={f} />
+        </FormSection>
+        {(!f.handsToPap || f.fulfilment === "deliver") && (
+          <FormSection title="Delivery Address">
+            <DeliverySection f={f} show="address" />
+          </FormSection>
+        )}
+        <FormSection title="Attachments">
+          <DocumentsPart f={f} />
+        </FormSection>
+        <FormSection title="Order Details">
+          <MedicinesSection f={f} />
+          <GeneralPart f={f} />
+          <DeliverySection f={f} show="order" />
+        </FormSection>
+        <FormSection title="Terms and Conditions">
+          <DeliverySection f={f} show="terms" />
+          <ReviewPart f={f} />
+        </FormSection>
       </div>
 
       <OrderDialogs f={f} />

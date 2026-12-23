@@ -16,6 +16,7 @@ import {
   Headset,
   History,
   KeyRound,
+  LayoutGrid,
   LoaderCircle,
   Lock,
   LogOut,
@@ -59,6 +60,8 @@ type Company = {
   loginId: string | null;
   /** The extras it has, switched here ("pap"). */
   features?: string[];
+  /** The apps it doesn't have (PLAN 51). */
+  appsOff?: string[];
 };
 type Event = { id: number; at: string; what: string; detail: Record<string, unknown>; by: string | null; company: string | null };
 
@@ -553,6 +556,7 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
   const companies = useQuery({ queryKey: COMPANIES_KEY, queryFn: () => api<{ companies: Company[] }>("/api/control/companies") });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
+  const [appsOf, setAppsOf] = useState<Company | null>(null);
   const [pausing, setPausing] = useState<Company | null>(null);
   const [resetting, setResetting] = useState<Company | null>(null);
   const [given, setGiven] = useState<ShownProps | null>(null);
@@ -687,6 +691,15 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
                         label={`Actions for ${one.name}`}
                         items={[
                           boss ? { icon: Pencil, label: "Edit details", hint: "Name, code and admin login", onSelect: () => setEditing(one) } : null,
+                          // The apps it pays for (PLAN 51).
+                          boss
+                            ? {
+                                icon: LayoutGrid,
+                                label: "Apps",
+                                hint: one.appsOff?.length ? `${one.appsOff.length} switched off` : "All apps on",
+                                onSelect: () => setAppsOf(one),
+                              }
+                            : null,
                           // PAP (the Patient Assistance Program) is an extra: ours, not every company's.
                           boss
                             ? {
@@ -742,6 +755,7 @@ function Companies({ boss, onActivity }: { boss: boolean; onActivity: () => void
 
       {adding && <AddCompany companies={all} onClose={() => setAdding(false)} onDone={(made) => { setAdding(false); setGiven(made); }} />}
       {editing && <EditCompany company={editing} onClose={() => setEditing(null)} />}
+      {appsOf && <CompanyApps company={appsOf} onClose={() => setAppsOf(null)} />}
       {pausing && <PauseCompany company={pausing} onClose={() => setPausing(null)} />}
       {resetting && <NewAdminPassword company={resetting} onClose={() => setResetting(null)} onDone={(made) => { setResetting(null); setGiven(made); }} />}
       {given && <Shown {...given} onClose={() => setGiven(null)} />}
@@ -1428,6 +1442,61 @@ function EditCompany({ company, onClose }: { company: Company; onClose: () => vo
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={action.busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The apps a company has (PLAN 51, 22 Dec 2026): it takes only the ones it pays for. Administration,
+ *  CEO and Office staff are always on. Off: nobody of it signs in to the app or sees its tile; nothing
+ *  of its data is touched, and on again all is as it was. */
+function CompanyApps({ company, onClose }: { company: Company; onClose: () => void }) {
+  const apps = useQuery({ queryKey: ["control", "apps"], queryFn: () => api<{ apps: { key: string; label: string }[] }>("/api/control/apps") });
+  const refresh = useRefresh();
+  const action = useAction();
+  const [off, setOff] = useState<string[]>(company.appsOff ?? []);
+  const was = company.appsOff ?? [];
+  const changed = (apps.data?.apps ?? []).filter((one) => was.includes(one.key) !== off.includes(one.key));
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const ok = await action.run(async () => {
+      for (const one of changed)
+        await api(`/api/control/companies/${company.orgId}/apps`, { body: { key: one.key, on: !off.includes(one.key) } });
+    });
+    if (ok) {
+      refresh();
+      onClose();
+    }
+  }
+  return (
+    <Dialog title={`${company.name}'s apps`} sub="Only the apps it pays for. Administration, CEO and Office staff are always on." onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2">
+          {(apps.data?.apps ?? []).map((one) => (
+            <label key={one.key} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-800">
+              <input
+                type="checkbox"
+                checked={!off.includes(one.key)}
+                onChange={(event) => setOff((now) => (event.target.checked ? now.filter((key) => key !== one.key) : [...now, one.key]))}
+              />
+              {one.label}
+            </label>
+          ))}
+        </div>
+        {changed.some((one) => off.includes(one.key)) && (
+          <Notice icon={CircleAlert} title="Its people can't open an app switched off.">
+            Nothing of its data is deleted: switched on again, everything is as it was.
+          </Notice>
+        )}
+        <Problem message={action.general(["key"])} />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={action.busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={action.busy || changed.length === 0}>
             Save
           </Button>
         </div>

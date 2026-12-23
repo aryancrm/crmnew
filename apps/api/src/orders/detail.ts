@@ -11,7 +11,7 @@ import { day, iso, warehouses } from "../inventory/service";
 import { loginDomain } from "../org/service";
 import type { Role } from "../people/roles";
 import { quotationOfOrder } from "../quotations/link";
-import { hqOf } from "../team/hq-name";
+import { hqOf, hqOfName } from "../team/hq-name";
 import type { CustomerPaperKind, Me, OrderDetail, OrderPaper, OrderPick, OrderStage, OrderStatus, OrderVersion } from "../types";
 import { asksOf, leadsUp } from "./asks";
 import { approverSql, caseColumns, roleWord, warehouseFill } from "./board";
@@ -79,7 +79,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         o.customer_po as "customerPo", o.invoice_from as "invoiceFrom", o.doctor_id::int as "doctorId", doc.name as doctor, o.doctor_area_id::int as "doctorAreaId",
         ${day("o.expected_on")} as "expectedOn", o.warehouse_id::int as "warehouseId", w.name as warehouse,
         o.held_from as "heldFrom", ${iso("o.submitted_at")} as "submittedAt", ${iso("o.approved_at")} as "approvedAt",
-        approver.name as "approvedBy", c.credit_limit::int as "creditLimit", o.held_role as "heldRole",
+        approver.name as "approvedBy", c.credit_limit::bigint::float8 as "creditLimit", o.held_role as "heldRole",
         ${iso("o.papers_checked_at")} as "papersCheckedAt", (select pc.name from person pc where pc.id = o.papers_checked_by) as "papersCheckedBy",
         o.delivery_method as "deliveryMethod", o.courier, o.tracking, o.tracking_wait as "trackingWait", o.rider,
         ${iso("o.packed_at")} as "packedAt", packer.name as "packedBy", ${iso("o.shipped_at")} as "shippedAt", shipper.name as "shippedBy",
@@ -91,7 +91,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
         o.order_type as type, o.headquarter, o.no_rx_reason as "noRxReason",
         (select json_build_object('leadId', gc.id, 'agency', gc.agency, 'sentOn', to_char(gc.claim_sent_on, 'YYYY-MM-DD'), 'ref', gc.claim_ref)
           from lead gc where gc.order_id = o.id and gc.road = 'gl' order by gc.id desc limit 1) as "glClaim",
-        o.gl_number as "glNumber", o.gl_amount::int as "glAmount", (select gp.name from person gp where gp.id = o.gl_set_by) as "glSetBy",
+        o.gl_number as "glNumber", o.gl_amount::bigint::float8 as "glAmount", (select gp.name from person gp where gp.id = o.gl_set_by) as "glSetBy",
         ${restorableSql} as restorable, ${paidInSql} as "paidIn", ${iso("o.waiting_stock_at")} as "waitingSince",
         (select wp.name from person wp where wp.id = o.waiting_stock_by) as "waitingBy", ${actedSql} as acted
       from sales_order o ${rowJoins}
@@ -215,6 +215,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
     beforeDispatch(order)
       ? { owes: owes.get(order.customerId), creditLimit, total: order.total }
       : undefined,
+    { used: order.pointsUsed ?? 0, total: order.total },
   );
   return {
     order: {
@@ -226,6 +227,12 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       invoiceFromLabel: invoiceFromLabel(order.invoiceFrom),
       // The HQ it was placed from, before the MedRep's name, as on the order cards (PLAN 268).
       hq: seatArea ? hqOf(seatArea, order.medrep) : null,
+      // The HQ it counts for, kept on the order in the words of its day: the seller's own HQ said by
+      // today's name (20 Dec, the practical walk: "Taguig · Kevin Sean Apid" placed it, "HQ SL NORTH"
+      // one line up, the same HQ before the Territory Map named it). Another HQ (a doctor's) as kept.
+      ...(seatArea && order.headquarter && order.headquarter === hqOfName(seatArea, order.medrep)
+        ? { headquarter: hqOf(seatArea, order.medrep) }
+        : {}),
       customerMissing: missingOf(
         {
           kind: order.customerKind,

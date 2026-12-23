@@ -350,6 +350,35 @@ describe("a credit order", () => {
     expect((await pay()).status).toBe(200);
   });
 
+  it("makes no new invoice and cancels none inside a locked period (the audit of 22 Dec 2026)", async () => {
+    // One order approved before the lock: its invoice is out.
+    const before = await approved(creditHospital);
+    const invoiced = (await order("fiona", before)).money.invoice;
+    if (!invoiced) throw new Error("no invoice");
+    // One waiting for Management when Finance locks Sales up to today.
+    const waiting = ((await (await post("ryan", "/api/orders", { customerId: creditHospital, items: [line()] })).json()) as { id: number }).id;
+    await db.execute(sql`insert into book_lock (module, lock_date, reason) values ('sales', ${todayManila()}::date, 'test')`);
+    const codeOf = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
+
+    // Approving would make an invoice dated in the locked period: refused, and nothing is made.
+    const approve = await post("sarla", await ticked(db, `/api/orders/${waiting}/approve`));
+    expect(approve.status).toBe(409);
+    expect(await codeOf(approve)).toBe("locked");
+    expect((await order("sarla", waiting)).order.status).toBe("pending_approval");
+    expect((await order("sarla", waiting)).money.invoice).toBeNull();
+
+    // Cancelling the invoiced order would take its sale out of the locked period: refused too.
+    const cancel = await post("sarla", `/api/orders/${before}/cancel`, { reason: "Hospital bought elsewhere" });
+    expect(cancel.status).toBe(409);
+    expect(await codeOf(cancel)).toBe("locked");
+    expect((await order("fiona", before)).money.invoice).toMatchObject({ id: invoiced.id, status: invoiced.status });
+
+    // Unlocked, both go through.
+    await db.execute(sql`delete from book_lock where module = 'sales'`);
+    expect((await post("sarla", await ticked(db, `/api/orders/${waiting}/approve`))).status).toBe(200);
+    expect((await post("sarla", `/api/orders/${before}/cancel`, { reason: "Hospital bought elsewhere" })).status).toBe(200);
+  });
+
   it("takes its money later, part by part; a mistaken payment is taken off with why", async () => {
     const id = await approved(creditHospital);
     await post("fiona", `/api/finance/orders/${id}/invoice`);

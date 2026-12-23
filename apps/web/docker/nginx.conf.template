@@ -46,6 +46,14 @@ server {
     location /assets/ {
         expires 1y;
         add_header Cache-Control "public, immutable";
+        # Never shown inside another site's page, never guessed as another kind of file, and only
+        # over https once seen over https (the audit of 22 Dec 2026, H8). Repeated in each
+        # location: nginx drops the outer headers where a location adds its own.
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         try_files $uri =404;
     }
 
@@ -53,6 +61,14 @@ server {
     # named like a folder of files (/places, /maps) is the app's, not a folder listing (a 403).
     location / {
         add_header Cache-Control "no-cache";
+        # Never shown inside another site's page, never guessed as another kind of file, and only
+        # over https once seen over https (the audit of 22 Dec 2026, H8). Repeated in each
+        # location: nginx drops the outer headers where a location adds its own.
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
         try_files $uri /index.html;
     }
 }

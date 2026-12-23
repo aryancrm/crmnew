@@ -73,7 +73,7 @@ export async function tellCase(db: Database, me: Me | null, leadId: number, even
     if (!settings.enabled || !settings.events[event]) return false;
     const [lead] = await rows<CaseRow>(
       db,
-      sql`select l.code, l.name, l.email, l.state, l.road, l.agency, l.gl_letter_no as "letterNo", l.gl_amount::int as amount,
+      sql`select l.code, l.name, l.email, l.state, l.road, l.agency, l.gl_letter_no as "letterNo", l.gl_amount::bigint::float8 as amount,
           to_char(l.quote_saved_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "savedAt",
           to_char(l.quote_sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "sentAt",
           jsonb_array_length(l.canvass)::int as canvass

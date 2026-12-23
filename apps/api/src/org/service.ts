@@ -18,6 +18,7 @@ import { addDays, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
 import { sendMessage } from "../messages/service";
 import { notify } from "../notify/service";
+import { sendFromMailbox } from "../online/email";
 import { divisionOf } from "../orders/divisions";
 import { isRole, ROLE_LABEL, ROLES, type Role } from "../people/roles";
 import type { HrChange, SeatWorks } from "../types";
@@ -1209,6 +1210,11 @@ export async function personLeaves(
     const person = await activePerson(tx, personId);
     if (person.role === "ceo" && me.role !== "ceo")
       throw new Refusal(403, "not_allowed", "Only the CEO can change the CEO's seat.");
+    // The company's only Admin can't be taken out: nobody could give logins after (the audit of 22 Dec 2026, H6).
+    if (person.role === "admin") {
+      const [others] = await rows<{ n: number }>(tx, sql`select count(*)::int as n from person where role = 'admin' and active and id <> ${personId}`);
+      if (!others?.n) throw new Refusal(409, "last_admin", "This is the company's only Admin. Add another Admin first.");
+    }
     const lastDay = input.lastDay ?? today;
     if (lastDay > today)
       throw new Refusal(400, "invalid", "The last day can't be in the future yet.", "lastDay");
@@ -1246,17 +1252,32 @@ export async function personLeaves(
 /** A new password for someone who forgot theirs, shown once; they change it when they sign in. */
 export async function resetPassword(db: Database, me: Me, personId: number): Promise<OrgLogin> {
   allow(me, ACCOUNT_ROLES, "give a new password");
+  // Their own password is changed in their profile, where the current one is asked: a session
+  // left open on a desk can't lock its owner out (the audit of 22 Dec 2026, H6).
+  if (personId === me.id)
+    throw new Refusal(400, "own_password", "Change your own password in your profile: it asks for the one you have now.");
   const password = freshPassword();
   const hash = await hashPassword(password);
-  const [person] = await rows<{ id: number; email: string | null }>(
+  const [person] = await rows<{ id: number; email: string | null; role: string }>(
     db,
     sql`update person set password_hash = ${hash}, must_change_password = true, password_pending = false, failed_logins = 0, locked_until = null
-      where id = ${personId} and active returning id::int as id, email`,
+      where id = ${personId} and active returning id::int as id, email, role`,
   );
   if (!person) throw new Refusal(404, "not_found", "That person isn't working here any more.");
   await db.execute(sql`delete from session where person_id = ${person.id} or viewed_by = ${person.id}`);
   // Two-step sign-in stays on: a given password alone opens nothing of theirs.
   await accountEvent(db, person.id, me.id, "password_given");
+  // The CEO and an Admin are told at once, in the app and by email, who did it (Aryan, 22 Dec
+  // 2026: "tell the CEO each time"): a new password for the top accounts is never a quiet thing.
+  if (person.role === "ceo" || person.role === "admin") {
+    const when = new Date().toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" });
+    const line = `${me.name} (${ROLE_LABEL[me.role] ?? me.role}) gave your login a new one-time password on ${when}. If you did not ask for it, tell the company's owner now.`;
+    await notify(db, { to: [person.id], kind: "account", title: "Your password was reset", body: line, link: "/profile", key: `password-given:${person.id}:${Date.now()}` });
+    if (person.email)
+      await sendFromMailbox(db, { to: person.email, subject: "Your Bishnoi One password was reset", text: line }).catch((error: unknown) =>
+        console.error("org: the password notice email didn't go", error),
+      );
+  }
   const [seat] = await rows<{ id: number; login: string | null }>(
     db,
     sql`select s.id::int as id, s.login from seat_holder h join seat s on s.id = h.seat_id and s.active

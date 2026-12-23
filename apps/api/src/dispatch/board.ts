@@ -29,7 +29,7 @@ export async function dispatchBoard(db: Database, me: Me): Promise<DispatchBoard
     (o.status = 'packing' and o.came_back_at is not null) as "cameBack", o.received_by as "receivedBy",
     ${iso("o.delivered_at")} as "deliveredAt", ${day("o.delivered_on")} as "deliveredOn",
     -- Cash the courier or rider collects: an open cash-on-delivery invoice's balance.
-    (select (i.total - i.paid)::int from invoice i where i.order_id = o.id and i.status = 'open' and i.terms = 'cod'
+    (select (i.total - i.paid)::bigint::float8 from invoice i where i.order_id = o.id and i.status = 'open' and i.terms = 'cod'
       and i.total > i.paid limit 1) as collect,
     -- How it is paid (Aryan, 19 Nov: Dispatch sees which are COD, prepaid or on terms): the invoice as it stands.
     (select json_build_object('terms', i.terms, 'days', o.payment_days, 'payBy', to_char(o.pay_by, 'YYYY-MM-DD'),

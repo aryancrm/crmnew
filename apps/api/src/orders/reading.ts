@@ -2,7 +2,7 @@
 import { type Database, rows } from "../db/index";
 import { dispatchCounts } from "../dispatch/service";
 import { financeCounts, moneyOf } from "../finance/service";
-import { buyerLabel } from "../inventory/rules";
+import { buyerLabel, OWN_SHELF } from "../inventory/rules";
 import type { Runner } from "../inventory/service";
 import { marketingToDo } from "../marketing/service";
 import { reliefPrice } from "../online/rules";
@@ -206,16 +206,20 @@ export const itemsOf = (db: Runner, orderIds: number[]) =>
         db,
         sql`select i.id::int as id, i.order_id::int as "orderId", i.medicine_id::int as "medicineId",
             medicine_label(m.name, m.strength) as medicine, m.sku, m.unit, m.pack_size::int as "packSize",
-            i.qty::int as qty, i.price_kind as "priceKind", i.list_price::int as "listPrice",
-            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::int as amount, i.relief, m.vat, i.free, m.rx,
+            i.qty::int as qty, i.price_kind as "priceKind", i.list_price::bigint::float8 as "listPrice",
+            i.unit_price::float8 as "unitPrice", i.price_reason as reason, i.amount::bigint::float8 as amount, i.relief, m.vat, i.free, m.rx,
             i.offer_id::int as "offerId", i.bundle_id::int as "bundleId", m.cold_chain as cold, m.cold_box as "coldBox",
             -- Free for this order: sellable on the shelf, less what the orders ahead of it (placed
             -- before it, or approved already) are promised and not packed yet: first placed, first served.
+            -- Our own shelves only, as Approve counts them (stock-wait.ts): stock at a pharmacy or not for
+            -- sale isn't free (19 Dec walk: the order said 43,032 free, the shelf held 21,000); a
+            -- pharmacy's report counts that pharmacy's.
             greatest(0, coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-              where b.medicine_id = i.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date), 0)
+              where b.medicine_id = i.medicine_id and b.expires_on >= (now() at time zone 'Asia/Manila')::date
+                and (case when so.consignment_warehouse_id is null then ${OWN_SHELF} else s.warehouse_id = so.consignment_warehouse_id end)), 0)
               - case when so.status in ('packing', 'shipped', 'completed', 'cancelled', 'draft') then 0 else coalesce((select sum(oi.qty) from order_item oi join sales_order o on o.id = oi.order_id
                   where oi.medicine_id = i.medicine_id and ${aheadOf(sql`i.order_id`)}), 0) end)::int as "inStock",
-            (select mp.amount::int from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",
+            (select mp.amount::bigint::float8 from medicine_price mp where mp.medicine_id = i.medicine_id and mp.buyer_type = case when c.kind = 'government' then 'hospital' else c.kind end) as "ownPrice",
             case when c.kind = 'government' then 'hospital' else c.kind end as "ownKind",
             (select oi.unit_price::float8 from order_item oi join sales_order o2 on o2.id = oi.order_id
               where o2.customer_id = so.customer_id and oi.medicine_id = i.medicine_id and not oi.free
@@ -279,8 +283,19 @@ export function findingsOf(
     returning?: boolean;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
+  /** Points the customer pays part of it with, and the order's total. */
+  points?: { used: number; total: number },
 ): OrderFinding[] {
   const found: OrderFinding[] = [];
+  // Points are money the company gives: Management sees every order they pay for, and how much
+  // of it (the audit of 22 Dec 2026, H1: an order paid in full with points raised nothing).
+  if (points && points.used > 0)
+    found.push({
+      kind: "price",
+      short: points.used * 100 >= points.total ? "Paid in full with points" : "Paid with points",
+      decide: `${peso(points.used * 100)} of ${peso(points.total)} is paid with points, the customer pays ${peso(Math.max(0, points.total - points.used * 100))}`,
+      text: `Paid with points: ${points.used.toLocaleString("en-PH")} points (${peso(points.used * 100)}) of the ${peso(points.total)} total. The customer pays ${peso(Math.max(0, points.total - points.used * 100))}. Open the customer's points to see who added them and why.`,
+    });
   // The order form's "Customer remarks" (needed on every order: what the customer asked, anything
   // Management should know) is no finding (29 Nov, R5: every MedRep order read "MedRep's note" on
   // Medicines & price, so none was ever "nothing found"): the cards and the order's page show the
@@ -495,10 +510,11 @@ export async function findingsOfOrder(db: Runner, orderId: number) {
     leadId: number | null;
     patientOrder: boolean;
     website: boolean;
+    pointsUsed: number;
   }>(
     db,
-    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
-        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::int as total,
+    sql`select o.customer_id::int as "customerId", c.review, c.kind, o.payment_terms as terms, c.credit_limit::bigint::float8 as "creditLimit", o.patient_order as "patientOrder", (o.website and o.order_type = 'patient') as website,
+        coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", o.total::bigint::float8 as total, coalesce(o.points_used, 0)::float8 as "pointsUsed",
         coalesce(l.road = 'gl', false) as gl, o.lead_id::int as "leadId"
       from sales_order o join customer c on c.id = o.customer_id left join lead l on l.id = o.lead_id where o.id = ${orderId}`,
   );
@@ -520,6 +536,7 @@ export async function findingsOfOrder(db: Runner, orderId: number) {
       website: order.website,
     },
     { owes: money.get(order.customerId), creditLimit: order.creditLimit, total: order.total },
+    { used: order.pointsUsed, total: order.total },
   );
   return { order, found };
 }
@@ -580,7 +597,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
     }
   >(
     db,
-    sql`${team(me)} select ${rowColumns}, c.review, c.kind, o.payment_terms as terms, c.credit_limit::int as "creditLimit",
+    sql`${team(me)} select ${rowColumns}, c.review, c.kind, o.payment_terms as terms, c.credit_limit::bigint::float8 as "creditLimit",
         coalesce(c.licence_expires < (now() at time zone 'Asia/Manila')::date, false) as "licenceExpired", ${caseColumns}
       from sales_order o ${rowJoins}
       where ${seen(me)} and o.status = 'pending_approval' and ${inApprovalScopeSql(me)}
@@ -610,6 +627,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         website: row.website && row.orderType === "patient",
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
+      { used: row.pointsUsed ?? 0, total: row.total },
     );
     return {
       ...labelled(row),

@@ -20,9 +20,10 @@ import { logEvent, peso } from "./events";
 import { CHECK_LABEL, clearChecks, openChecks } from "./papers";
 import { type KeptRelief, NAME_THE_DOCTOR, checkedLines, checkedRelief, divisionPicked, saveVersion } from "./placing";
 import { lineAmount } from "./price";
+import { notSeated } from "./line-seat";
 import { routeOrder } from "./reading";
 import { FINANCE_STATUSES, ORDER_MANAGE_ROLES, STATUSES, STATUS_LABEL, WHERE_NOW, WITHDRAWN_BY, afterApproval, holder, orderActions, resumeChoices } from "./rules";
-import { LINE_STEP, TAKE_BACK_MINUTES, actedSql, inApprovalScopeSql, inTeamSql, paidInSql, restorableSql, seen, takeBackSql, team } from "./scope-sql";
+import { TAKE_BACK_MINUTES, actedSql, inApprovalScopeSql, inTeamSql, paidInSql, restorableSql, seen, takeBackSql, team } from "./scope-sql";
 import { shortLines, shortWords } from "./stock-wait";
 import { type SQL, sql } from "drizzle-orm";
 
@@ -98,18 +99,8 @@ export async function actOnOrder(
     // steps stay with the people seated there (7 Dec, the review: someone given "Management" was
     // told the order "is Pending Management Approval now, so that can't be done").
     // (Their seat couldn't do it even with the order at that step: it isn't a matter of "not now".)
-    const step = LINE_STEP[action];
-    if (
-      step &&
-      !orderActions(me, order)[action] &&
-      (extraRolesOf(me.id).size || scopedRolesOf(me.id).size) &&
-      !orderActions(me, { ...order, status: step.at })[action]
-    )
-      throw new Refusal(
-        403,
-        "forbidden",
-        `Only the people seated at ${step.desk} do this step on an order. A role given on top of your seat opens ${step.desk}'s pages to look, not its place on the order line.`,
-      );
+    const seated = notSeated(me, order, action);
+    if (seated) throw seated;
     if (!orderActions(me, order)[action])
       throw new Refusal(
         409,
@@ -536,7 +527,7 @@ export async function reviseOrder(
   const kept = await rows<KeptRelief & { medicineId: number }>(
     db,
     sql`select medicine_id::int as "medicineId", unit_price::float8 as "unitPrice", price_kind as "priceKind",
-        list_price::int as "listPrice", price_reason as reason
+        list_price::bigint::float8 as "listPrice", price_reason as reason
       from order_item where order_id = ${id} and relief and not free`,
   );
   // A patient's order keeps to the patient's price, or another with its reason (29 Nov, decision 11).
@@ -580,7 +571,7 @@ export async function reviseOrder(
     }>(
       tx,
       sql`select o.status, o.raised_by::int as "raisedBy", o.medrep_id::int as "medrepId", o.customer_id::int as "customerId", o.source,
-          o.code, o.delivery_fee::int as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
+          o.code, o.delivery_fee::bigint::float8 as "deliveryFee", o.payment_term as "paymentTerm", o.payment_terms as "paymentTerms",
           o.payment_days::int as "paymentDays", ${day("o.expected_on")} as "expectedOn", o.delivery_address as "deliveryAddress",
           o.receiver, o.receiver_phone as "receiverPhone", o.customer_po as "customerPo", o.note, o.division, o.sub_division as "subDivision",
           ${inTeamSql(me)} as team
@@ -826,7 +817,7 @@ export async function saveOrderDetails(
     // Order; after that the details stay as invoiced.
     const [invoiced] = await rows<{ id: number; code: string; paid: number }>(
       tx,
-      sql`select id::int as id, code, paid::int as paid from invoice where order_id = ${id} and status <> 'cancelled'`,
+      sql`select id::int as id, code, paid::bigint::float8 as paid from invoice where order_id = ${id} and status <> 'cancelled'`,
     );
     const replaceable =
       invoiced && invoiced.paid === 0 && FINANCE_STATUSES.includes(order.status);

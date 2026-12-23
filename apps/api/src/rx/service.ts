@@ -133,10 +133,10 @@ export async function rxDay(db: Database, me: Me): Promise<RxDay> {
       db,
       sql`select l.id::int as "leadId", coalesce(l.patient_name, l.name) as patient, l.agency, l.state,
           to_char(l.gl_applied_on, 'YYYY-MM-DD') as "appliedOn", to_char(l.gl_letter_on, 'YYYY-MM-DD') as "letterOn",
-          l.gl_amount::int as "letterAmount",
-          o.id::int as "orderId", o.code as "orderCode", o.total::int as "orderTotal", o.status as "orderStatus",
-          i.code as "invoiceCode", i.total::int as invoiced, coalesce(i.paid, 0)::int as paid,
-          (case when i.status = 'open' then greatest(i.total - i.paid, 0) else 0 end)::int as owed,
+          l.gl_amount::bigint::float8 as "letterAmount",
+          o.id::int as "orderId", o.code as "orderCode", o.total::bigint::float8 as "orderTotal", o.status as "orderStatus",
+          i.code as "invoiceCode", i.total::bigint::float8 as invoiced, coalesce(i.paid, 0)::bigint::float8 as paid,
+          (case when i.status = 'open' then greatest(i.total - i.paid, 0) else 0 end)::bigint::float8 as owed,
           to_char(i.due_on, 'YYYY-MM-DD') as "dueOn"
         from lead l
           left join sales_order o on o.id = l.order_id and o.status not in ('draft', 'cancelled')

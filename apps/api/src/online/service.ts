@@ -181,8 +181,8 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
      from customer bc where bc.id = l.customer_id and bc.kind <> 'patient') as "buyerTerms",
   l.quote_lines as "quoteLines", l.quote_road as "quoteRoad", l.quote_agency as "quoteAgency", ${iso("l.quote_saved_at")} as "quoteSavedAt",
   l.quote_sent_via as "quoteSentVia", ${iso("l.quote_sent_at")} as "quoteSentAt", ${day("l.gl_applied_on")} as "glAppliedOn",
-  l.cash_added::int as "cashAdded", l.fulfilment,
-  l.gl_letter_no as "glLetterNo", l.gl_amount::int as "glAmount", ${day("l.gl_letter_on")} as "glLetterOn", ${iso("l.gl_verified_at")} as "glVerifiedAt",
+  l.cash_added::bigint::float8 as "cashAdded", l.fulfilment,
+  l.gl_letter_no as "glLetterNo", l.gl_amount::bigint::float8 as "glAmount", ${day("l.gl_letter_on")} as "glLetterOn", ${iso("l.gl_verified_at")} as "glVerifiedAt",
   ${day("l.gl_expires_on")} as "glExpiresOn", ${day("l.claim_sent_on")} as "claimSentOn", l.claim_ref as "claimRef", l.canvass, l.desk,
   -- Who the case came to PAP from, and the channel their sale counts in (their main seat's, on the target sheet).
   l.origin_person_id::int as "originPersonId", (select op.name from person op where op.id = l.origin_person_id) as "originName",
@@ -202,11 +202,11 @@ const leadColumns = sql`l.id::int as id, l.code, l.source, l.name, l.relation, l
   l.chat_channel as "chatChannel", ca.name as "chatAccount", (l.awaiting_reply and l.state = 'open') as "awaitingReply",
   (l.awaiting_reply and l.state = 'open' and (l.seen_at is null or l.last_inbound_at > l.seen_at)) as unread, l.last_message as "lastMessage",
   ${iso("l.last_message_at")} as "lastMessageAt", ${iso("l.last_inbound_at")} as "lastInboundAt",
-  l.case_type as "caseType", site.name as "siteName", l.phone_key as "phoneKey", l.points_to_use::int as "pointsToUse",
-  o.code as "orderCode", o.status as "orderStatus", o.total::int as "orderTotal", o.payment_terms as "orderTerms",
+  l.case_type as "caseType", site.name as "siteName", l.phone_key as "phoneKey", l.points_to_use::bigint::float8 as "pointsToUse",
+  o.code as "orderCode", o.status as "orderStatus", o.total::bigint::float8 as "orderTotal", o.payment_terms as "orderTerms",
   exists (select 1 from order_file pf where pf.order_id = o.id and pf.kind = 'payment_proof' and pf.active) as "orderProof", o.flag_reason as "flagReason", o.courier, o.tracking, o.rider,
   o.delivery_method as method, i.code as "invoiceCode", i.status as "invoiceStatus", i.terms as "invoiceTerms", ${day("i.due_on")} as "invoiceDue",
-  i.paid::int as "invoicePaid", i.total::int as "invoiceTotal", ${letGoSql}::int as "invoiceLetGo",
+  i.paid::bigint::float8 as "invoicePaid", i.total::bigint::float8 as "invoiceTotal", ${letGoSql}::int as "invoiceLetGo",
   (select coalesce(array_agg(distinct f.kind), '{}'::text[]) from lead_file f where f.lead_id = l.id and f.active) as kinds`;
 const leadFrom = sql`from lead l left join person maker on maker.id = l.created_by left join person who on who.id = l.assigned_to
   left join channel_account ca on ca.id = l.chat_account_id left join channel_account site on site.id = l.site_account_id
@@ -484,6 +484,8 @@ export async function leadDesk(
       sql`(lower(l.name) like ${like} or lower(coalesce(l.patient_name, '')) like ${like} or lower(l.code) like ${like}
         or lower(coalesce(l.request, '')) like ${like} or lower(l.quote_lines::text) like ${like} or lower(coalesce(l.city, '')) like ${like}
         or lower(coalesce(l.last_message, '')) like ${like} or lower(coalesce(l.email, '')) like ${like}
+        or exists (select 1 from web_order w where w.lead_id = l.id and lower(w.ref) like ${like})
+        or exists (select 1 from web_request r where r.lead_id = l.id and lower(r.ref) like ${like})
         ${digits.length >= 4 ? sql`or coalesce(l.phone_key, '') like ${`%${digits}%`}` : sql``})`,
     );
   }
@@ -737,7 +739,7 @@ async function orderTrail(db: Runner, orderId: number): Promise<CaseOrderTrail> 
         o.held_role as "heldRole", ${iso("o.packed_at")} as "packedAt", packer.name as "packedBy", w.name as warehouse,
         ${iso("o.shipped_at")} as "shippedAt", shipper.name as "shippedBy", o.delivery_method as method, o.courier, o.tracking, o.rider,
         ${day("o.delivered_on")} as "deliveredOn", o.received_by as "receivedBy", deliverer.name as "deliveredBy",
-        o.receiver, o.receiver_phone as "receiverPhone", o.delivery_address as address, o.points_used::int as "pointsUsed"
+        o.receiver, o.receiver_phone as "receiverPhone", o.delivery_address as address, o.points_used::bigint::float8 as "pointsUsed"
       from sales_order o
         left join person approver on approver.id = o.approved_by left join person packer on packer.id = o.packed_by
         left join person shipper on shipper.id = o.shipped_by left join person deliverer on deliverer.id = o.delivered_by
@@ -867,7 +869,7 @@ export async function canvassFromMedicines(db: Runner, lines: QuoteLine[]): Prom
   const ids = [...new Set(lines.map((line) => line.medicineId))];
   const prices = await rows<{ medicineId: number; slot: 2 | 3; vendor: string; amount: number }>(
     db,
-    sql`select medicine_id::int as "medicineId", slot::int as slot, vendor, amount::int as amount
+    sql`select medicine_id::int as "medicineId", slot::int as slot, vendor, amount::bigint::float8 as amount
       from medicine_canvass where medicine_id in (${sql.join(ids.map((one) => sql`${one}`), sql`, `)})`,
   );
   const quotes: CanvassQuote[] = [];
@@ -1685,8 +1687,8 @@ export async function saveQuote(
     db,
     // The medicine said once (medicine_label, the full check: "AnnaGet 1mg 1mg" on the quotation).
     sql`select m.id::int as id, medicine_label(m.name, m.strength) as name, m.vat, m.rx, m.pack_size::int as "packSize",
-        coalesce(${website ? sql`(select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website')` : sql`null::int`},
-          (select amount::int from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list})) as price
+        coalesce(${website ? sql`(select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = 'website')` : sql`null::int`},
+          (select amount::bigint::float8 from medicine_price p where p.medicine_id = m.id and p.buyer_type = ${list})) as price
       from medicine m where m.active and m.id in (${sql.join(
         ids.map((value) => sql`${value}`),
         sql`, `,

@@ -20,6 +20,8 @@ export type CustomerCan = {
   manage: boolean;
   /** Change only the payment terms and the credit limit (Finance too). */
   credit: boolean;
+  /** Shown what the customer bought, paid and owes, and their credit limit (not Dispatch). */
+  money: boolean;
 };
 
 export type CustomerRow = {

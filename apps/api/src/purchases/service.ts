@@ -101,7 +101,7 @@ export async function listPurchases(db: Database, me: Me): Promise<PurchaseList>
             from purchase_line l join medicine m on m.id = l.medicine_id
             where l.purchase_id = p.id
           ), '') as lines,
-          (p.goods_total + p.extras_total)::int as total
+          (p.goods_total + p.extras_total)::bigint::float8 as total
         from purchase p join supplier s on s.id = p.supplier_id
         order by (p.state = 'ordered') desc, p.expected_on desc, p.id desc
         limit 200`,
@@ -119,7 +119,7 @@ export async function purchaseDetail(db: Database, me: Me, id: number): Promise<
             ${day("p.ordered_on")} as "orderedOn", ${day("p.expected_on")} as "expectedOn",
             (p.state = 'ordered' and p.expected_on < ${today}::date) as late,
             p.currency, p.fx_rate::float8 as "fxRate", p.supplier_ref as "supplierRef", p.note,
-            p.goods_total::int as "goodsTotal", p.extras_total::int as "extrasTotal",
+            p.goods_total::bigint::float8 as "goodsTotal", p.extras_total::bigint::float8 as "extrasTotal",
             c.name as "createdBy", r.name as "receivedBy", ${iso("p.received_at")} as "receivedAt"
           from purchase p
           join supplier s on s.id = p.supplier_id
@@ -134,7 +134,7 @@ export async function purchaseDetail(db: Database, me: Me, id: number): Promise<
             medicine_label(m.name, m.strength) as medicine,
             l.qty::int as qty, l.unit_cost::float8 as "unitCost", l.received_qty::int as "receivedQty",
             b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
-            l.goods::int as goods, l.extras::int as extras, l.landed_unit::int as "landedUnit"
+            l.goods::bigint::float8 as goods, l.extras::bigint::float8 as extras, l.landed_unit::bigint::float8 as "landedUnit"
           from purchase_line l
           join medicine m on m.id = l.medicine_id
           left join batch b on b.id = l.batch_id
@@ -143,7 +143,7 @@ export async function purchaseDetail(db: Database, me: Me, id: number): Promise<
     ),
     rows<PurchaseDetail["costs"][number]>(
       db,
-      sql`select kind, amount::int as amount, note from purchase_cost where purchase_id = ${id} order by id`,
+      sql`select kind, amount::bigint::float8 as amount, note from purchase_cost where purchase_id = ${id} order by id`,
     ),
     purchaseChoices(db),
   ]);
@@ -366,7 +366,7 @@ export async function receivePurchase(
 
     const [{ extras } = { extras: 0 }] = await rows<{ extras: number }>(
       tx,
-      sql`select coalesce(sum(amount), 0)::int as extras from purchase_cost where purchase_id = ${id}`,
+      sql`select coalesce(sum(amount), 0)::bigint::float8 as extras from purchase_cost where purchase_id = ${id}`,
     );
     const landed = landedCosts(came, purchase.fxRate, extras);
 
@@ -383,7 +383,7 @@ export async function receivePurchase(
           onShelf: number;
         }>(
           tx,
-          sql`select b.id::int as id, ${day("b.expires_on")} as "expiresOn", b.unit_cost::int as "unitCost",
+          sql`select b.id::int as id, ${day("b.expires_on")} as "expiresOn", b.unit_cost::bigint::float8 as "unitCost",
                 coalesce((select sum(qty) from stock where batch_id = b.id), 0)::int as "onShelf"
               from batch b where b.medicine_id = ${line.medicineId} and b.batch_no = ${line.batchNo}`,
         );
@@ -452,8 +452,8 @@ async function recostBatch(tx: Runner, batchId: number, landing?: number): Promi
     costBefore: number | null;
   }>(
     tx,
-    sql`select l.received_qty::int as qty, l.landed_unit::int as "landedUnit",
-          l.shelf_before::int as "shelfBefore", l.cost_before::int as "costBefore"
+    sql`select l.received_qty::int as qty, l.landed_unit::bigint::float8 as "landedUnit",
+          l.shelf_before::int as "shelfBefore", l.cost_before::bigint::float8 as "costBefore"
         from purchase_line l join purchase p on p.id = l.purchase_id
         where l.batch_id = ${batchId} and l.received_qty > 0
           and (p.state = 'received' ${landing ? sql`or p.id = ${landing}` : sql``})

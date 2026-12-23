@@ -85,6 +85,7 @@ export type AccountsOnBrowser = {
   max: number;
 };
 import { unreadIn, useUpdates } from "./updates";
+import { prcLabel } from "./words";
 
 export function Shell() {
   const me = useMe();
@@ -998,7 +999,7 @@ function MenuList({
 function useSearchResults(text: string) {
   // HR searches people only, by what HR knows them by (26 Nov).
   const hr = useMe().data?.role === "hr";
-  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
+  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, cases, people";
   const [asked, setAsked] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setAsked(text.trim()), 250);
@@ -1011,6 +1012,12 @@ function useSearchResults(text: string) {
     placeholderData: (previous) => previous,
   });
   const results: { to: string; label: string; sub: string }[] = [
+    // A case on the Online desk, by its code or the website's number (19 Dec: "2MG-100102").
+    ...(found.data?.cases ?? []).map((row) => ({
+      to: `/leads/${row.id}`,
+      label: `${row.webRef ?? row.code} · ${row.name}`,
+      sub: `Online case ${row.code}${row.webRef ? " · from the website" : ""}${row.state === "open" ? "" : ` · ${row.state}`}`,
+    })),
     // An order code or PO typed: the order first.
     ...(found.data?.orders ?? []).map((row) => ({
       to: `/orders/${row.id}`,
@@ -1053,7 +1060,7 @@ function useSearchResults(text: string) {
       to: `/customers/${row.id}`,
       label: row.name,
       // A doctor's PRC number with him (29 Nov: he is found by it too).
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
+      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), prcLabel(row.prc), row.city].filter(Boolean).join(" · "),
     })),
   ];
   return { hint, asked, found, results };
@@ -1067,7 +1074,7 @@ function SearchAnswers({ search, go }: { search: ReturnType<typeof useSearchResu
   if (results.length === 0)
     return (
       <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
-        Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
+        Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order, invoice or website order number, or a person's name.
       </NoResults>
     );
   return (

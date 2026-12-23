@@ -112,6 +112,7 @@ export const customerCan = (me: Me): CustomerCan => ({
   add: CUSTOMER_ADD_ROLES.includes(me.role),
   manage: CUSTOMER_MANAGE_ROLES.includes(me.role),
   credit: CUSTOMER_CREDIT_ROLES.includes(me.role),
+  money: seesCustomerMoney(me),
 });
 
 export const PAGE_SIZE = 50;
@@ -152,6 +153,30 @@ export const team = (me: Me): SQL => sql`
     select p.id from person p join team t on p.reports_to = t.id
   )`;
 
+/** Whose dealings with a customer a seller sees (15 Dec, the developer): a customer may be served by
+ *  two or more teams, and each team sees only its own history. A MedRep sees their whole team's (their
+ *  team lead and the MedReps under them); a team lead their team; a head every team under them.
+ *  Everyone else (Management, Finance, the Admin, the CEO, the desks) sees all of it. Null: no limit. */
+export function historyCircle(me: Me): SQL | null {
+  if (!["medrep", "team_lead", "manager"].includes(me.role)) return null;
+  const top =
+    me.role === "medrep"
+      ? sql`coalesce((select r.id from person m join person r on r.id = m.reports_to where m.id = ${me.id} and r.role = 'team_lead'), ${me.id})`
+      : sql`${me.id}`;
+  // Typed: a bare number sent alone reads as text, and "bigint = text" fails for a lead or a head.
+  return sql`(with recursive hist as (select (${top})::bigint as id union all select p.id from person p join hist h on p.reports_to = h.id) select id from hist)`;
+}
+/** A person column (who did it) inside the circle; `true` when there's no limit. */
+export const byCircle = (me: Me, column: SQL): SQL => {
+  const circle = historyCircle(me);
+  return circle ? sql`${column} in ${circle}` : sql`true`;
+};
+/** An order (its alias) the team's: placed by or for someone in the circle. */
+export const orderInCircle = (me: Me, order: SQL): SQL => {
+  const circle = historyCircle(me);
+  return circle ? sql`(${order}.medrep_id in ${circle} or ${order}.raised_by in ${circle})` : sql`true`;
+};
+
 /** The areas of the seats a person sits in or covers today. */
 const seatAreasOf = (
   me: Me,
@@ -162,14 +187,43 @@ const seatAreasOf = (
 const teamSeatAreas = sql`(select s.area_id from seat s
   where s.active and s.area_id is not null and s.boss_id in (select id from team))`;
 
+/** Seats outside the sales line see no customer at all (the audit of 22 Dec 2026, H3; Aryan the
+ *  same day: "close for all four"): HR, Regulatory and the office staff (Digital Marketing, IT) read
+ *  every customer and patient before, with phone, address and what they owe. */
+const NO_CUSTOMERS: ReadonlySet<Role> = new Set<Role>(["hr", "regulatory", "staff"]);
+/** Inventory finds a business by name for where its stock goes (a pharmacy holding our stock, a
+ *  stock request's customer): never a patient or a doctor, never a customer's own page. */
+const BUSINESS_NAMES_ONLY: ReadonlySet<Role> = new Set<Role>(["inventory"]);
+/** Dispatch keeps the customers it delivers to, without their money: no statement, no prices. */
+const NO_CUSTOMER_MONEY: ReadonlySet<Role> = new Set<Role>(["dispatch", "inventory", "hr", "regulatory", "staff"]);
+
+/** Refuses a customer's own page to a seat that only finds customers by name. */
+export function customerPageOpen(me: Me): void {
+  if (BUSINESS_NAMES_ONLY.has(me.role) || NO_CUSTOMERS.has(me.role))
+    throw new Refusal(403, "not_allowed", "Customers' pages are for the sales line, Management and Finance.");
+}
+/** Refuses a customer's money (statement of account, the prices given) to Dispatch and the seats above. */
+export function customerMoneyOpen(me: Me): void {
+  if (NO_CUSTOMER_MONEY.has(me.role))
+    throw new Refusal(403, "not_allowed", "A customer's statement and prices are for the sales line, Management and Finance.");
+}
+/** Whether this seat is shown what a customer owes and their phone in a list. */
+export const seesCustomerMoney = (me: Me): boolean => !NO_CUSTOMER_MONEY.has(me.role);
+
 /** Which customers (alias `c`) this person may see. Needs `team` in front of the query. */
 export function seen(me: Me): SQL {
+  if (NO_CUSTOMERS.has(me.role)) return sql`false`;
+  if (BUSINESS_NAMES_ONLY.has(me.role)) return sql`(c.kind not in ('patient', 'doctor'))`;
   if (me.role === "medrep")
     return sql`(c.added_by = ${me.id} ${me.area ? sql`or c.area_id = ${me.area.id}` : sql``}
       or c.area_id in ${seatAreasOf(me)}
       or exists (select 1 from lead l where l.customer_id = c.id and l.desk = 'pap' and l.assigned_to = ${me.id})
       or exists (select 1 from b2b_account ba where ba.customer_id = c.id and (ba.nbd_id = ${me.id} or ba.crr_id = ${me.id}))
-      ${me.works === "office" ? sql`or exists (select 1 from sales_order so where so.customer_id = c.id and so.medrep_id = ${me.id})` : sql``}
+      -- The customers of orders that are theirs: an office desk's, and since the doctor's HQ owns his
+      -- sales (30 Nov) a field MedRep's too: another MedRep's patient sent by their doctor is their
+      -- order, sent back to them to fix (20 Dec, the practical walk: Marwin's fix form couldn't load
+      -- the patient).
+      or exists (select 1 from sales_order so where so.customer_id = c.id and so.medrep_id = ${me.id})
       ${careGroupDoctors(me) ? sql`or ${careGroupDoctors(me)}` : sql``})`;
   if (me.role === "team_lead" || me.role === "manager")
     return sql`(c.added_by in (select id from team)
@@ -235,6 +289,9 @@ const SORTS: Record<string, (today: string) => SQL> = {
   recent: () => sql`ob.last_at desc nulls last, lower(c.name), c.id`,
   quiet: () => sql`ob.last_at asc nulls first, lower(c.name), c.id`,
 };
+
+/** The orders of the list that read what customers owe. */
+const MONEY_SORTS: ReadonlySet<string> = new Set(["owed", "overdue"]);
 
 /** Each customer's orders as the list counts them (29 Nov, the walk: a doctor with only Zoho's
  *  October order read "0 orders · no order yet" on the list, the table, /doctors and Javed's view,
@@ -445,6 +502,9 @@ export async function listCustomers(
   const conditions: SQL[] = [sql`c.active`, seen(me)];
   if (filter.kind) conditions.push(sql`c.kind = ${filter.kind}`);
   if (filter.review) conditions.push(sql`c.review = 'to_review'`);
+  // A seat that is not shown what customers owe can neither filter nor order the list by it: the
+  // list itself would say who owes (22 Dec 2026).
+  if (!seesCustomerMoney(me)) filter = { ...filter, owes: undefined, sort: MONEY_SORTS.has(filter.sort ?? "") ? "name" : filter.sort };
   if (filter.owes === "any") conditions.push(sql`${owedOf(today)} > 0`);
   if (filter.owes === "overdue") conditions.push(sql`${overdueOf(today)} > 0`);
   if (filter.ordered === "month") conditions.push(ORDERED_THIS_MONTH);
@@ -490,7 +550,7 @@ export async function listCustomers(
               where l.customer_id = c.id order by l.first_contact_at desc limit 1) as "deskOwner",
             ${ownLineOf} as "ownLine",
             coalesce(ob.own, 0)::int as orders, coalesce(ob.sent, 0)::int as sent, ${iso("ob.last_at")} as "lastOrderAt",
-            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::int as "creditLimit",
+            ${owedOf(today)} as owed, ${overdueOf(today)} as overdue, c.credit_limit::bigint::float8 as "creditLimit",
             ${PATIENT_DOCTOR} as "doctorJson", case when c.kind = 'patient' then ${RX_ON_FILE} end as rx
           from customer c
           left join area a on a.id = c.area_id
@@ -566,6 +626,9 @@ export async function listCustomers(
     pageSize: PAGE_SIZE,
     rows: list.map(({ leadArea: lead, doctorJson, rx, ...row }) => ({
       ...row,
+      // Dispatch and Inventory find a customer; what it owes is not theirs to read (22 Dec 2026).
+      ...(seesCustomerMoney(me) ? {} : { owed: 0, overdue: 0, creditLimit: null }),
+      ...(BUSINESS_NAMES_ONLY.has(me.role) ? { phone: null } : {}),
       hq: hqOfCustomer({ ...row, leadArea: lead }),
       ...(row.kind === "patient"
         ? {
@@ -602,7 +665,7 @@ export async function customerDetail(db: Database, me: Me, id: number, reading =
             -- The sheet's channel of the seat that has the customer's area; PAP as PAP; else the area's code.
             (case when ch.code = 'PAP' then ch.code else coalesce((select seat_division(ds.id) from seat ds
               where ds.area_id = c.area_id and ds.active order by ds.id limit 1), ch.code) end) as channel, ${holder} as medrep,
-            c.payment_terms as "paymentTerms", c.payment_days::int as "paymentDays", c.credit_limit::int as "creditLimit",
+            c.payment_terms as "paymentTerms", c.payment_days::int as "paymentDays", c.credit_limit::bigint::float8 as "creditLimit",
             c.review, r.name as "reviewedBy", p.name as "addedBy", ${iso("c.created_at")} as "addedAt",
             -- The last order anywhere: the CRM's own, or the old invoices kept from Zoho (a customer of
             -- years must not read "no order yet" on the order form).
@@ -672,6 +735,7 @@ export async function customerDetail(db: Database, me: Me, id: number, reading =
     // The HQ it belongs to, shown in place of the territory's whole name (28 Nov).
     customer: {
       ...customer,
+      ...(seesCustomerMoney(me) ? {} : { owed: 0, overdue: 0, overdueDays: 0, creditLimit: null }),
       barangay: barangayByCode(customer.barangayCode)?.name ?? null,
       licenceState,
       hq: hqOfCustomer({ ...customer, leadArea: lead }),
@@ -708,14 +772,14 @@ async function standingOf(db: Database, id: number, kind: string): Promise<Custo
       db,
       // With the bid's own lines: the award's order is placed at the prices that won it (Aryan, 23 Nov).
       sql`select t.id::int as id, t.code, t.title, t.step, ${day("t.deliver_by")} as "deliverBy",
-          coalesce((select json_agg(json_build_object('medicineId', l.medicine_id::int, 'qty', l.qty::int, 'unitPrice', l.unit_price::int) order by l.id)
+          coalesce((select json_agg(json_build_object('medicineId', l.medicine_id::int, 'qty', l.qty::int, 'unitPrice', l.unit_price::bigint::float8) order by l.id)
             from tender_line l where l.tender_id = t.id), '[]'::json) as lines
         from tender t
         where t.agency_id = ${id} and t.order_id is null and t.step in ('won', 'contract') order by t.noa_on desc nulls last, t.id desc`,
     ),
     rows<CustomerDetail["standing"]["clidpRates"][number]>(
       db,
-      sql`select r.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, r.unit_price::int as "unitPrice",
+      sql`select r.medicine_id::int as "medicineId", medicine_label(m.name, m.strength) as medicine, r.unit_price::bigint::float8 as "unitPrice",
           r.moq, ${day("r.agreed_on")} as "agreedOn"
         from clidp_rate r join medicine m on m.id = r.medicine_id
         where r.customer_id = ${id} and r.replaced_at is null order by m.name`,
@@ -1308,7 +1372,7 @@ export async function toCollect(db: Database, me: Me): Promise<ToCollect> {
   const found = await rows<ToCollect["rows"][number]>(
     db,
     sql`${team(me)} select i.id::int as "invoiceId", i.code as "invoiceCode", o.id::int as "orderId", o.code as "orderCode",
-        c.id::int as "customerId", c.name as customer, (i.total - i.paid)::int as balance, ${day("i.due_on")} as "dueOn",
+        c.id::int as "customerId", c.name as customer, (i.total - i.paid)::bigint::float8 as balance, ${day("i.due_on")} as "dueOn",
         coalesce(${today}::date - i.due_on, 0)::int as "daysLate"
       from invoice i join sales_order o on o.id = i.order_id join customer c on c.id = i.customer_id
       where i.status = 'open' and i.total > i.paid and not (i.terms = 'cod' and o.status <> 'completed') and ${whose}

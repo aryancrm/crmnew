@@ -44,8 +44,8 @@ export async function activeOffers(
   const found = await rows<ActiveOffer>(
     db,
     sql`select distinct on (o.medicine_id) o.id::int as id, o.medicine_id::int as "medicineId",
-        o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::int as price, o.name,
-        to_char(o.ends_on, 'YYYY-MM-DD') as "endsOn", o.kind, o.percent_bp::int as "percentBp", o.amount_off::int as "amountOff"
+        o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::bigint::float8 as price, o.name,
+        to_char(o.ends_on, 'YYYY-MM-DD') as "endsOn", o.kind, o.percent_bp::int as "percentBp", o.amount_off::bigint::float8 as "amountOff"
       from offer o
       where o.medicine_id in (${sql.join(
         medicineIds.map((id) => sql`${id}`),

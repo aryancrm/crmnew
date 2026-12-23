@@ -241,12 +241,12 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
     ),
     rows<{ medicine: number; buyer: BuyerType; amount: number; pack: number | null }>(
       db,
-      sql`select medicine_id::int as medicine, buyer_type as buyer, amount::int as amount, pack_amount::int as pack
+      sql`select medicine_id::int as medicine, buyer_type as buyer, amount::bigint::float8 as amount, pack_amount::int as pack
           from medicine_price`,
     ),
     rows<{ medicine: number; name: string; amount: number; endsOn: string }>(
       db,
-      sql`select distinct on (medicine_id) medicine_id::int as medicine, name, amount::int as amount, ${day("ends_on")} as "endsOn"
+      sql`select distinct on (medicine_id) medicine_id::int as medicine, name, amount::bigint::float8 as amount, ${day("ends_on")} as "endsOn"
           from promo where starts_on <= ${today}::date and ends_on >= ${today}::date
           order by medicine_id, amount`,
     ),
@@ -311,6 +311,23 @@ export async function catalogue(db: Database, me: Me): Promise<Catalogue> {
 
 // ---------------------------------------------------------------- one medicine
 
+/** The medicine's FDA registration as Regulatory keeps it: the latest not withdrawn, with the same
+ *  flags as the Registrations page (expired; under 90 days urgent; under 180 soon). */
+async function registrationOf(db: Database, medicineId: number, today: string): Promise<MedicineDetail["registration"]> {
+  const [found] = await rows<NonNullable<MedicineDetail["registration"]>>(
+    db,
+    sql`select r.id::int as id, r.number, r.status, to_char(r.valid_until, 'YYYY-MM-DD') as "validUntil",
+        case when r.valid_until is null or r.status in ('preparing', 'filed') then null else (r.valid_until - ${today}::date)::int end as "daysLeft",
+        case when r.status in ('approved', 'expired', 'renewal_filed') and r.valid_until is not null then
+          case when r.valid_until < ${today}::date then 'expired'
+               when r.status = 'approved' and r.valid_until < ${today}::date + 90 then 'urgent'
+               when r.status = 'approved' and r.valid_until < ${today}::date + 180 then 'soon' end end as flag
+      from product_registration r where r.medicine_id = ${medicineId} and r.status <> 'withdrawn'
+      order by r.valid_until desc nulls last, r.id desc limit 1`,
+  );
+  return found ?? null;
+}
+
 export async function medicineDetail(db: Database, me: Me, id: number): Promise<MedicineDetail> {
   const today = todayManila();
   const can = inventoryCan(me);
@@ -335,7 +352,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     }>(
       db,
       sql`select b.id::int as "batchId", b.batch_no as "batchNo", ${day("b.expires_on")} as "expiresOn",
-            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::int as "unitCost",
+            s.warehouse_id::int as "warehouseId", s.qty::int as qty, b.unit_cost::bigint::float8 as "unitCost",
             r.on as "receivedOn", r.by as "receivedBy"
           from batch b join stock s on s.batch_id = b.id
             left join lateral (select to_char(sm.at at time zone 'Asia/Manila', 'YYYY-MM-DD') as on, p.name as by
@@ -346,12 +363,12 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     ),
     rows<{ buyer: BuyerType; amount: number; pack: number | null }>(
       db,
-      sql`select buyer_type as buyer, amount::int as amount, pack_amount::int as pack
+      sql`select buyer_type as buyer, amount::bigint::float8 as amount, pack_amount::int as pack
           from medicine_price where medicine_id = ${id}`,
     ),
     rows<{ id: number; name: string; amount: number; startsOn: string; endsOn: string }>(
       db,
-      sql`select id::int as id, name, amount::int as amount, ${day("starts_on")} as "startsOn", ${day("ends_on")} as "endsOn"
+      sql`select id::int as id, name, amount::bigint::float8 as amount, ${day("starts_on")} as "startsOn", ${day("ends_on")} as "endsOn"
           from promo where medicine_id = ${id} and ends_on >= ${addDays(today, -30)}::date
           order by starts_on desc`,
     ),
@@ -394,7 +411,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     can.price
       ? rows<MedicineDetail["priceChanges"][number]>(
           db,
-          sql`select c.id::int as id, ${iso("c.at")} as at, c.what, c.old_amount::int as old, c.new_amount::int as new, p.name as by
+          sql`select c.id::int as id, ${iso("c.at")} as at, c.what, c.old_amount::bigint::float8 as old, c.new_amount::bigint::float8 as new, p.name as by
               from price_change c join person p on p.id = c.by_person
               where c.medicine_id = ${id}
               order by c.at desc, c.id desc
@@ -468,6 +485,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     promisedTo: seesOrders ? holding : [],
     consigned,
     atPharmacies: [...atPharmacies.values()].sort((a, b) => b.qty - a.qty),
+    registration: await registrationOf(db, id, today),
     // On quotations customers still hold or have accepted, no sales order yet (docs/PLAN.md 38):
     // not held, but what may be asked of the shelf soon.
     quoted: await quotedOf(db, id, seesOrders),
@@ -496,7 +514,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
 export const canvassOf = (db: Runner, medicineId: number) =>
   rows<CanvassPrice>(
     db,
-    sql`select slot::int as slot, vendor, amount::int as amount from medicine_canvass
+    sql`select slot::int as slot, vendor, amount::bigint::float8 as amount from medicine_canvass
       where medicine_id = ${medicineId} order by slot`,
   );
 
@@ -662,7 +680,7 @@ export async function setPrices(
       (
         await rows<{ buyer: BuyerType; amount: number; pack: number | null }>(
           tx,
-          sql`select buyer_type as buyer, amount::int as amount, pack_amount::int as pack
+          sql`select buyer_type as buyer, amount::bigint::float8 as amount, pack_amount::int as pack
               from medicine_price where medicine_id = ${medicineId} for update`,
         )
       ).map((row) => [row.buyer, row]),
@@ -730,7 +748,7 @@ export async function endPromo(db: Database, me: Me, promoId: number): Promise<v
   await db.transaction(async (tx) => {
     const [promo] = await rows<{ medicine: number; name: string; amount: number; endsOn: string }>(
       tx,
-      sql`select medicine_id::int as medicine, name, amount::int as amount, ${day("ends_on")} as "endsOn"
+      sql`select medicine_id::int as medicine, name, amount::bigint::float8 as amount, ${day("ends_on")} as "endsOn"
           from promo where id = ${promoId} for update`,
     );
     if (!promo) throw new Refusal(404, "not_found", "No such promo.");

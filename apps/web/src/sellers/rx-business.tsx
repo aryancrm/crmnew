@@ -31,6 +31,7 @@ import { History, TopDoctors } from "../team/headquarters";
 import { withUnit } from "../team/switch";
 import { CARD, PageHead, PageState, peso, useOpenOnPress } from "../ui";
 import { EmptyState } from "../no-results";
+import { prcLabel } from "../words";
 
 const day = (value: string | null) =>
   value ? new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC" }) : "—";
@@ -229,12 +230,12 @@ function DoctorsThisMonth({ data, own }: { data: RxBusiness; own?: boolean }) {
               onClick={() =>
                 own && one.customerId ? navigate(`/customers/${one.customerId}`, { state: { from: MY_PRESCRIPTIONS } }) : setDoctor({ key: one.key, name: one.name })
               }
-              title={`${one.prc ? `PRC ${one.prc} · ` : ""}${count(one.orders, "order")} · ${exactPeso(one.value)}`}
+              title={`${one.prc ? `${prcLabel(one.prc)} · ` : ""}${count(one.orders, "order")} · ${exactPeso(one.value)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-left text-[12.5px] font-medium text-slate-800 hover:bg-slate-50"
             >
               {one.name}
               {list.filter((other) => other.name === one.name).length > 1 && one.prc && (
-                <span className="text-[11px] font-normal text-slate-500">PRC {one.prc}</span>
+                <span className="text-[11px] font-normal text-slate-500">{prcLabel(one.prc)}</span>
               )}
               {one.isNew && (
                 <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">New</span>

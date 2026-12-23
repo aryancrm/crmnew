@@ -396,7 +396,7 @@ describe("the order's invoice in place (29 Nov: \"its invoice right there, every
       credited: 0, refundOwed: 0, vatable: 0, vat: 0, exempt: 316890, zeroRated: 0, paymentDays: null, medrep: "Test Seller",
       customerAddress: "12 Test Street, Taguig", customerTin: null, customerPo: null, deliveryAddress: "12 Test Street, Taguig",
       by: "Test Manager", at: "2026-11-29T01:59:00Z", cancelledReason: null, deliveryFee: 0, customerPhone: "0917 000 9001",
-      receiver: "Test Patient One", doctor: null, salesperson: "MD Telesales | Test Seller", source: null, paymentTerm: null, relief: null,
+      receiver: "Test Patient One", doctor: null, salesperson: "Test Seller", source: null, paymentTerm: null, relief: null,
     },
     company: {
       name: "2MG Inc.", address: "Manila", phone: "0917 000 0000", email: "billing@example.test", tin: "000-000-000", vat: true,

@@ -58,13 +58,34 @@ export type PointsList = {
   program: PointsProgram;
   accounts: PointsAccountRow[];
   totals: { accounts: number; balance: number; earned: number };
-  can: { adjust: boolean; program: boolean };
+  /** Adds by hand above the day's limit, waiting for the CEO's yes. */
+  waiting: PointsRequestRow[];
+  /** What one person adds by hand in a day without the CEO. */
+  handLimit: number;
+  can: { adjust: boolean; program: boolean; decide: boolean };
+};
+
+/** Points someone asked to add by hand, above the limit: waiting for the CEO, approved or refused. */
+export type PointsRequestRow = {
+  id: number;
+  accountId: number;
+  name: string;
+  phone: string;
+  points: number;
+  reason: string;
+  status: "waiting" | "approved" | "refused";
+  askedBy: string;
+  askedAt: string;
+  decidedBy: string | null;
+  decidedNote: string | null;
 };
 
 export type PointsAccountDetail = {
   account: PointsAccountRow;
   entries: PointsEntryRow[];
-  can: { adjust: boolean };
+  /** This customer's adds that waited for the CEO (waiting, approved, refused). */
+  requests: PointsRequestRow[];
+  can: { adjust: boolean; decide: boolean };
 };
 
 /** The customer's points on a case. */
@@ -313,12 +334,18 @@ export type CustomerPage = CustomerDetail & {
   /** Both sellers see the customer (docs/PLAN.md 29): the field seller of their area, and the
    *  office seller who took their latest order. */
   sellers: { field: string | null; office: string | null };
+  /** Who has dealt with them, every team (15 Dec): for those who see all of it; null for a seller,
+   *  who sees only their own team's dealings. */
+  dealtWith: { name: string; lead: string | null; orders: number; lastAt: string }[] | null;
   totals: {
     orders: number;
     bought: number;
     /** With what Zoho's invoices and opening balance still have them owing. */
     owed: number;
     overdue: number;
+    /** Of overdue, what is on the seller's own team's orders; null for those who see every team.
+     *  The rest is other teams' (or Zoho's): a warning, never named (15 Dec). */
+    teamOverdue: number | null;
     /** Of owed and overdue, what is in Zoho (its unpaid invoices, its opening balance). */
     zohoOwed: number;
     zohoOverdue: number;

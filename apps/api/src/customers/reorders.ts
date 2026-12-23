@@ -24,6 +24,7 @@ import type { Runner } from "../inventory/service";
 import { rxTelesales } from "../org/boxes";
 import { creditedTo, inForce, ledUnits } from "../org/service";
 import { countBothOrders } from "../rx/doctors";
+import { hqOf } from "../team/hq-name";
 import type { CustomerKind, Me, NextRefills, Refill, Reorders, ReorderState } from "../types";
 import { CUSTOMER_ADD_ROLES, CUSTOMER_KINDS, seen, team } from "./service";
 
@@ -290,8 +291,10 @@ async function scopeOf(db: Database, me: Me, today: string, online: boolean, kin
     );
     const first = seats[0];
     return first
-      ? { label: first.area ?? first.title, detail: `My customers · ${first.unit}` }
-      : { label: me.area?.name ?? "My customers", detail: "Customers I added or in my area" };
+      ? // The HQ in a word, as the Home names it (20 Dec, the practical walk: Marwin's Refills said
+        // "RX | TAFT", the Zoho-era name, where his Home says Mandaluyong).
+        { label: first.area ? hqOf(first.area, me.name) : first.title, detail: `My customers · ${first.unit}` }
+      : { label: me.area ? hqOf(me.area.name, me.name) : "My customers", detail: "Customers I added or in my area" };
   }
   if (me.role === "team_lead" || me.role === "manager") {
     const led = await ledUnits(db, me);

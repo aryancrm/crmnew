@@ -20,6 +20,7 @@ import {
 } from "../ui";
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
+import { DeliveryOptions } from "./delivery-options";
 
 const PRESETS: { key: string; label: string; imapHost: string; smtpHost: string }[] = [
   {
@@ -94,6 +95,9 @@ export function ChannelsPage() {
           </Notice>
         ))}
       </div>
+
+      {/* What the websites' checkout offers (19 Dec 2026): only with a website connected. */}
+      {active.some((channel) => channel.kind === "website") && <DeliveryOptions />}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <ConnectPage webhook={data.webhook} />

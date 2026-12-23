@@ -136,7 +136,7 @@ export async function importMedicines(
           (
             await rows<{ buyer: BuyerType; amount: number; pack: number | null }>(
               db,
-              sql`select buyer_type as buyer, amount::int as amount, pack_amount::int as pack from medicine_price where medicine_id = ${id}`,
+              sql`select buyer_type as buyer, amount::bigint::float8 as amount, pack_amount::int as pack from medicine_price where medicine_id = ${id}`,
             )
           ).map((row) => [row.buyer, row]),
         )

@@ -43,6 +43,7 @@ import { MyPrescriptions } from "./rx-business";
 // /api/rx/day's one cache (the Home's PAP line) and the visits a month's words are My day's shared
 // file's (one route for My day and the Home, 29 Nov).
 import { perMonthWords, useRxDay } from "./rx-route";
+import { prcLabel } from "../words";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-PH")} ${n === 1 ? one : many}`;
 
@@ -541,7 +542,7 @@ function DoctorsPart({ switcher }: { switcher: ReactNode }) {
   const place = (doctor: RxDoctorBar) => (
     <>
       {!data.keepsList && hqLine(doctor)}
-      {[doctor.prc ? `PRC ${doctor.prc}` : null, doctor.hospital, doctor.city].filter(Boolean).join(" · ")}
+      {[prcLabel(doctor.prc), doctor.hospital, doctor.city].filter(Boolean).join(" · ")}
       {doctor.customerId !== null && !doctor.hospital && (
         <>
           {doctor.prc || doctor.city ? " · " : ""}
@@ -933,7 +934,7 @@ function QuickActions({ doctor, keepsList, onClose }: { doctor: RxDoctorBar; kee
     });
   const BUTTON = "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold";
   return (
-    <Dialog title={doctor.name} sub={[doctor.prc ? `PRC ${doctor.prc}` : null, doctor.city].filter(Boolean).join(" · ")} onClose={onClose} busy={action.busy}>
+    <Dialog title={doctor.name} sub={[prcLabel(doctor.prc), doctor.city].filter(Boolean).join(" · ")} onClose={onClose} busy={action.busy}>
       <div className="grid grid-cols-2 gap-2">
         <Link to={`/field?call=${doctor.customerId}`} className={`${BUTTON} bg-brand text-white hover:bg-brand-dark`}>
           Visit

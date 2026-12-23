@@ -4,6 +4,7 @@
 // another company's stock, and nothing else of it; a paused company's people can't work; and the
 // control panel lets in only its own logins (their ID and password; no phone code since 26 Nov).
 
+import { orderPrefix } from "../orders/placing";
 import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,7 @@ import { companyRouter } from "./router";
 
 const PASSWORD = "test-password-1";
 const PANEL_PASSWORD = "a-long-panel-password-1";
+let controlDb: Database;
 let main: Database;
 let list: CompanyList;
 let router: ReturnType<typeof companyRouter>;
@@ -60,6 +62,7 @@ beforeAll(async () => {
   await seedDemoInventory(main);
   const places = memoryPlaces(main);
   const control = await places.control();
+  controlDb = control;
   list = await openCompanies({
     control,
     places,
@@ -133,6 +136,9 @@ describe("several companies on one server", () => {
 
   it("names the new company's tree and login IDs after it", async () => {
     expect(asCompany(gm.ref, () => loginDomain())).toBe("getmeds.test");
+    // Its order numbers start with its own code; ours stay "2MG-" (the audit of 22 Dec 2026).
+    expect(asCompany(gm.ref, () => orderPrefix())).toBe("GM-");
+    expect(orderPrefix()).toBe("2MG-");
     expect(loginDomain()).toBe("2mginc.com");
     const [root] = await rows<{ name: string }>(gm.db, sql`select name from org_unit where kind = 'company'`);
     expect(root?.name).toBe("GetMeds Philippines Inc.");
@@ -395,6 +401,32 @@ describe("the control panel", () => {
     expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["feature_on", "feature_off"]));
   });
 
+  it("switches an app off and on per company: nobody signs in to it, its tile goes, it can't be given (PLAN 51)", async () => {
+    const home = list.home().ref.orgId;
+    expect(list.home().ref.appsOff ?? []).toEqual([]);
+    const hrLogin = () => send("/api/auth/login", { body: { email: "helen@2mg.test", password: PASSWORD, workspace: "hr" } });
+    expect((await hrLogin()).status).toBe(200);
+
+    const off = await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "hr", on: false } });
+    expect(off.status, await off.clone().text()).toBe(200);
+    expect(list.home().ref.appsOff).toEqual(["hr"]);
+    // HR's own people can't sign in to HR; nothing of theirs is gone.
+    expect(await codeOf(await hrLogin())).toBe("wrong_department");
+    // Another app of the company still opens; it is told which apps it hasn't.
+    const helen = jar("", await login("helen@2mg.test", PASSWORD));
+    expect(((await (await send("/api/me", { cookie: helen })).json()) as { me: { appsOff: string[] } }).me.appsOff).toEqual(["hr"]);
+    // The always-on apps can't be switched off.
+    expect(await codeOf(await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "admin", on: false } }))).toBe("invalid");
+
+    expect((await send(`/api/control/companies/${home}/apps`, { cookie: panelCookie, body: { key: "hr", on: true } })).status).toBe(200);
+    expect(list.home().ref.appsOff).toEqual([]);
+    expect((await hrLogin()).status).toBe(200);
+    const listed = (await (await send("/api/control/companies", { cookie: panelCookie })).json()) as { companies: { code: string; appsOff: string[] }[] };
+    expect(listed.companies.find((one) => one.code === "2MG")?.appsOff).toEqual([]);
+    const events = (await (await send("/api/control/events", { cookie: panelCookie })).json()) as { events: { what: string }[] };
+    expect(events.events.map((one) => one.what)).toEqual(expect.arrayContaining(["app_off", "app_on"]));
+  });
+
   it("changes a company's login ID: the first company's becomes info@, and signs in with it", async () => {
     const home = list.home().ref.orgId;
     const taken = await send(`/api/control/companies/${home}`, { method: "PATCH", cookie: panelCookie, body: { loginId: "helen@2mg.test" } });
@@ -489,6 +521,18 @@ describe("the control panel", () => {
     const locked = await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } });
     expect(locked.status).toBe(429);
     vi.useRealTimers();
+  });
+
+  it("opens again with the right password once the lock has run out", async () => {
+    // The lock of the test above, moved into the past: the 15 minutes are over.
+    await controlDb.execute(sql`update control_person set locked_until = now() - interval '1 minute' where login_id = '1001'`);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(200);
+    // And five new wrong tries lock it again, for 15 minutes only.
+    for (let i = 0; i < 5; i += 1)
+      expect((await send("/api/control/login", { body: { loginId: "1001", password: `wrong-again-${i}` } })).status).toBe(401);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(429);
+    await controlDb.execute(sql`update control_person set locked_until = now() - interval '1 minute' where login_id = '1001'`);
+    expect((await send("/api/control/login", { body: { loginId: "1001", password: PANEL_PASSWORD } })).status).toBe(200);
   });
 });
 

@@ -166,7 +166,7 @@ export async function deskPerson(
     ),
     rows<DeskPerson["open"][number]>(
       db,
-      sql`select o.id::int as id, o.code, c.name as customer, o.total::int as total, o.status,
+      sql`select o.id::int as id, o.code, c.name as customer, o.total::bigint::float8 as total, o.status,
           to_char(coalesce(o.${OWNER_AT[desk]}, o.status_since) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as since
         from sales_order o join customer c on c.id = o.customer_id
         where ${AT_DESK[desk]} and o.${OWNER[desk]} = ${personId} order by o.status_since nulls last`,
@@ -182,7 +182,7 @@ export async function deskPerson(
               order by st2.entered_at, st2.id limit 1) as went
           from order_step st where st.status in (${inDesk}) and st.left_at is not null and ${day(sql`st.left_at`)}
         )
-        select o.id::int as id, o.code, c.name as customer, o.total::int as total,
+        select o.id::int as id, o.code, c.name as customer, o.total::bigint::float8 as total,
           -- Dispatch's moves by their step: packed, or shipped (29 Nov).
           case when m.went = 'packing' then 'packed' when m.went = 'shipped' then 'shipped'
             when m.went in ('finance_check', 'ready_for_invoice', 'ready_for_dispatch') then 'done'

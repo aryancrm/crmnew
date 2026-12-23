@@ -658,7 +658,9 @@ export async function quotationDoc(db: Database, me: Me, id: number, n?: number)
       ],
       terms: version.paymentTerm,
       theirRef: head.theirRef,
-      salesperson: `${head.channel ?? "—"} | ${head.seller}`,
+      // The seller by name on the customer's paper, never the Zoho-era "RX | Marwin Dy" (20 Dec, the
+      // practical walk).
+      salesperson: head.seller,
       notes: version.note ? [version.note] : [],
       total: version.total,
       listTotal: version.listTotal,

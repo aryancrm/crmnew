@@ -87,6 +87,7 @@ import {
   useAction,
   manilaDay,
 } from "../ui";
+import { prcLabel } from "../words";
 
 const KIND_TONE: Record<string, BadgeTone> = {
   hospital: "teal",
@@ -169,13 +170,15 @@ export function Customer() {
     select: (page) =>
       page.customer.active
         ? page
-        : { ...page, can: Object.fromEntries(Object.entries(page.can).map(([key, value]) => [key, typeof value === "boolean" ? false : value])) as typeof page.can },
+        : { ...page, can: Object.fromEntries(Object.entries(page.can).map(([key, value]) => [key, typeof value === "boolean" && key !== "money" ? false : value])) as typeof page.can },
   });
   // Their orders before this CRM (Zoho), shared with "Prices given" below: an old customer's
   // tiles say what they bought there too, not "none yet".
   const before = useQuery({
     queryKey: ["customers", "prices", id],
     queryFn: () => api<CustomerPrices>(`/api/customers/${id}/prices`),
+    // Not asked for a seat the page says is not shown the customer's money (Dispatch).
+    enabled: query.data?.can.money !== false,
   }).data?.past;
 
   // What this seller does with them, on this page (medrep branch, 25 Nov): the buttons, What's
@@ -282,7 +285,7 @@ export function Customer() {
     data.calls && (data.calls.count > 0 || work.can.call) ? [["calls", <PhoneCalls key="calls" data={data} onLog={work.can.call ? () => work.run("call") : undefined} />]] : [];
   // A patient's next refill and orders come near the top, on a phone too (29 Nov, the flow pass).
   const patientRefill: [string, ReactNode][] = patient && refillCard ? [["refill", refillCard]] : [];
-  const leftParts: [string, ReactNode][] =
+  const everyPart: [string, ReactNode][] =
     patient
       ? [...papPart, ...patientRefill, ...buying, ...callsPart, ...moneyPart, ...casesPart]
       : work.seller === "pap"
@@ -290,6 +293,8 @@ export function Customer() {
         : work.seller === "phone"
           ? [...(refillFirst ? ([["refill", refillCard]] as [string, ReactNode][]) : []), ...callsPart, ...buying, ...moneyPart, ...casesPart, ...fieldPart]
           : [...fieldPart, ...callsPart, ...buying, ...moneyPart, ...casesPart];
+  // A seat not shown the customer's money (Dispatch) has no prices, quotations or payments here.
+  const leftParts = can.money ? everyPart : everyPart.filter(([key]) => !["prices", "quotations", "money"].includes(key));
 
   return (
     <div className="mx-auto max-w-screen-2xl space-y-4">
@@ -470,15 +475,21 @@ export function Customer() {
                 : [
                     // The words wrap in the box, not cut (29 Nov, the walk: "In advan…" on a phone).
                     { label: "Pays", value: <span className="block leading-tight whitespace-normal">{pays}</span> },
-                    {
-                      label: "Credit limit",
-                      value: customer.creditLimit ? peso(customer.creditLimit) : "None",
-                    },
-                    {
-                      label: "Credit left",
-                      value: creditLeft === null ? "—" : peso(creditLeft),
-                      tone: creditLeft !== null && creditLeft <= 0 ? "bad" : undefined,
-                    },
+                    // The credit limit and what is left of it only for seats shown the customer's
+                    // money (not Dispatch, 22 Dec 2026).
+                    ...(can.money
+                      ? [
+                          {
+                            label: "Credit limit",
+                            value: customer.creditLimit ? peso(customer.creditLimit) : "None",
+                          },
+                          {
+                            label: "Credit left",
+                            value: creditLeft === null ? "—" : peso(creditLeft),
+                            tone: creditLeft !== null && creditLeft <= 0 ? ("bad" as const) : undefined,
+                          },
+                        ]
+                      : []),
                   ]
             }
             note={
@@ -512,8 +523,8 @@ export function Customer() {
           work.seller !== "desk" && <NextCard flat steps={work.steps} run={work.run} bar={work.actions} />
         )}
         <Glance
-          title={patient ? "Their medicines and money" : "Their buying"}
-          tiles={[
+          title={patient ? (can.money ? "Their medicines and money" : "Their medicines") : "Their buying"}
+          tiles={([
             // The old system's orders count in the big number (26 Nov: "Orders 0 · ₱0" read as a new
             // customer though they had bought three times); the small line says how many were there.
             {
@@ -566,10 +577,24 @@ export function Customer() {
                   ? "old orders: see Prices given"
                   : undefined,
             },
-          ]}
+          ] as GlanceTile[]).filter((tile) => can.money || !MONEY_TILES.has(tile.label))}
         />
       </RecordHead>
       <Problem message={action.problem?.message} />
+      {/* Past due with us, in all (15 Dec, the developer): a warning, never a stop (Finance has the
+          final say). A seller sees which orders only when they are their team's; another team's
+          stay unnamed. */}
+      {totals.overdue > 0 && (
+        <Notice title={`${peso(totals.overdue)} past due with us`}>
+          {totals.teamOverdue == null
+            ? "Finance has the final say on new orders for them."
+            : totals.teamOverdue >= totals.overdue
+              ? "All of it on your team's orders, listed below. A warning only: Finance has the final say."
+              : totals.teamOverdue > 0
+                ? `${peso(totals.teamOverdue)} on your team's orders (listed below); the rest is on another team's orders. A warning only: Finance has the final say.`
+                : "On another team's orders. A warning only: Finance has the final say."}
+        </Notice>
+      )}
 
       {/* Everything on one page, as the medicine page: their buying on the left, money, details
           and what happened on the right; the parts in the order this seller works them (25 Nov). */}
@@ -581,6 +606,26 @@ export function Customer() {
         </div>
         <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
           {doctorsFirst && <Doctors data={data} canAdd={can.add && !lookingOnly(me)} />}
+          {/* Every team that has dealt with them, for those who see them all (15 Dec). */}
+          {data.dealtWith && data.dealtWith.length > 0 && (
+            <SideCard title="Who has dealt with them">
+              <ul className="flex flex-col divide-y divide-slate-100 text-[13px]">
+                {data.dealtWith.map((one) => (
+                  <li key={`${one.name}-${one.lastAt}`} className="flex items-baseline justify-between gap-3 py-1.5">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-slate-900">{one.name}</span>
+                      <span className="block truncate text-[11px] text-slate-500">
+                        {[one.lead ? `team of ${one.lead}` : null, one.orders ? `${count(one.orders)} ${one.orders === 1 ? "order" : "orders"}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-slate-500">{day(one.lastAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </SideCard>
+          )}
           {/* Statement of account sits once, under ⋯ More at the top (29 Nov, the walk: it was there
               and here); this card stays for a patient's credit left and Finance's terms. */}
           {((patient && customer.creditLimit) || can.credit) && (
@@ -646,6 +691,10 @@ export function Customer() {
 }
 
 const PILL = "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold";
+
+type GlanceTile = Parameters<typeof Glance>[0]["tiles"][number];
+/** Their buying's tiles that are money: left out for a seat not shown it (Dispatch). */
+const MONEY_TILES: ReadonlySet<string> = new Set(["Bought", "Paid", "Owed now", "Overdue"]);
 const statusTone = (status: string) =>
   status === "completed"
     ? "bg-emerald-50 text-emerald-700"
@@ -759,7 +808,7 @@ export function Medicines({ data }: { data: CustomerPage }) {
                     {medicine.lastPrice !== null ? ` · ${peso(medicine.lastPrice)} a piece` : ""}
                   </span>
                 </span>
-                <b className="shrink-0 tabular-nums">{peso(medicine.amount)}</b>
+                {data.can.money && <b className="shrink-0 tabular-nums">{peso(medicine.amount)}</b>}
               </Link>
             </li>
           ))}
@@ -771,8 +820,8 @@ export function Medicines({ data }: { data: CustomerPage }) {
                 <th className="px-4 py-2.5 sm:px-5">Medicine</th>
                 <th className="px-3 py-2.5 text-right">Orders</th>
                 <th className="px-3 py-2.5 text-right">Pieces</th>
-                <th className="px-3 py-2.5 text-right">Last price</th>
-                <th className="px-3 py-2.5 text-right">Amount</th>
+                {data.can.money && <th className="px-3 py-2.5 text-right">Last price</th>}
+                {data.can.money && <th className="px-3 py-2.5 text-right">Amount</th>}
                 <th className="px-4 py-2.5 sm:px-5">Last bought</th>
               </tr>
             </thead>
@@ -797,12 +846,16 @@ export function Medicines({ data }: { data: CustomerPage }) {
                       </span>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">
-                    {medicine.lastPrice !== null ? peso(medicine.lastPrice) : "—"}
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                    {peso(medicine.amount)}
-                  </td>
+                  {data.can.money && (
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {medicine.lastPrice !== null ? peso(medicine.lastPrice) : "—"}
+                    </td>
+                  )}
+                  {data.can.money && (
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                      {peso(medicine.amount)}
+                    </td>
+                  )}
                   <td className="px-4 py-2.5 text-slate-500 sm:px-5">{day(medicine.lastAt)}</td>
                 </tr>
               ))}
@@ -1208,7 +1261,7 @@ function AddDoctorHere({ hospital, onClose }: { hospital: CustomerPage["customer
                 <span className="min-w-0">
                   <span className="block font-semibold text-slate-900">{row.name}</span>
                   <span className="text-[11.5px] text-slate-500">
-                    {[row.prc ? `PRC ${row.prc}` : null, row.specialty, row.worksAt ? `works at ${row.worksAt}` : null].filter(Boolean).join(" · ")}
+                    {[prcLabel(row.prc), row.specialty, row.worksAt ? `works at ${row.worksAt}` : null].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs font-semibold text-emerald-800">{row.worksAt === hospital.name ? "Here" : "Add"}</span>

@@ -3,8 +3,8 @@
 // rep's own stock, when to come back, then photos (taken right here or uploaded) and a note.
 // Finish visit closes the call through the same /close as the full report; what the short report
 // doesn't ask is worked out from what it has (met; promotional or both; business when an order was
-// placed at the visit; productive when the doctor will or already prescribes, else the lead
-// decides). The full report (stock, competitors, the business expected) stays one tap away.
+// placed at the visit; productive with an order or when the doctor already prescribes, else the
+// lead decides, "will prescribe" too, 22 Dec 2026). The full report (stock, competitors, the business expected) stays one tap away.
 // What is typed is kept on the device until the visit is finished, so a weak signal loses nothing.
 
 import type { CloseCallInput, Meeting, MrHome, Objective, Reaction, VisitPage } from "@2mg/api/mr";
@@ -145,7 +145,9 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
       const met = meeting === "met";
       const { place } = await whereAmI();
       const answered = lines.filter((one) => one.reaction);
-      const keen = answered.some((one) => one.reaction === "will_prescribe" || one.reaction === "prescribes");
+      // Productive (22 Dec 2026): yes with an order or a doctor who already prescribes; a doctor who
+      // only says they will prescribe stays pending, and the team lead decides.
+      const prescribes = answered.some((one) => one.reaction === "prescribes");
       const ordered = data.placed.length > 0;
       const body: CloseCallInput = {
         meeting,
@@ -153,7 +155,7 @@ export function VisitNow({ data, onFullReport }: { data: VisitPage; onFullReport
         products: met ? lines.map((one) => ({ medicineId: one.medicineId, promoted: true, reaction: one.reaction })) : [],
         nature: met ? (ordered ? "both" : "promotional") : null,
         outcome: ordered ? "business" : "none",
-        productive: !met ? "no" : ordered || keen ? "yes" : "pending",
+        productive: !met ? "no" : ordered || prescribes ? "yes" : "pending",
         notes: note.trim() || null,
         nextDay,
         place,

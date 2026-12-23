@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
+import { OWN_SHELF } from "../inventory/rules";
 import type { Me } from "../types";
 import { lookedFor, moleculeName } from "./finder";
 import { recordsTenders } from "./service";
@@ -39,7 +40,7 @@ async function screenedFor(db: Database, me: Me): Promise<BidProduct[]> {
     sql`select m.id::int as id, trim(m.generic) as generic,
         coalesce(nullif(trim(m.brand), ''), m.name) as brand, nullif(trim(m.strength), '') as dosage,
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-          where b.medicine_id = m.id and b.expires_on >= ${today}), 0)::int as stock
+          where b.medicine_id = m.id and b.expires_on >= ${today} and ${OWN_SHELF}), 0)::int as stock
       from medicine m
       where m.active and coalesce(trim(m.generic), '') <> ''
       order by lower(trim(m.generic)), lower(m.strength), m.id`,

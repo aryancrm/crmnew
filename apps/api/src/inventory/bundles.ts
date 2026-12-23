@@ -29,7 +29,7 @@ const mayEdit = (me: Me) => {
 export async function runningBundles(db: Runner, today: string): Promise<CatalogueBundle[]> {
   const found = await rows<Omit<CatalogueBundle, "items">>(
     db,
-    sql`select id::int as id, name, price::int as price, divisions, ${day("ends_on")} as "endsOn"
+    sql`select id::int as id, name, price::bigint::float8 as price, divisions, ${day("ends_on")} as "endsOn"
       from bundle where ended_at is null and starts_on <= ${today}::date and (ends_on is null or ends_on >= ${today}::date)
       order by lower(name), id`,
   );
@@ -52,8 +52,8 @@ export async function promoBoard(db: Runner, me: Me): Promise<PromoBoard> {
   const promos = await rows<PromoBoard["promos"][number] & { ended: boolean }>(
     db,
     sql`select o.id::int as id, o.medicine_id::int as "medicineId", m.name || coalesce(' ' || m.strength, '') as medicine,
-        o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::int as price,
-        o.kind, o.percent_bp::int as "percentBp", o.amount_off::int as "amountOff", o.divisions,
+        o.buyer_kind as "buyerKind", o.buy::int as buy, o.take::int as take, o.price::bigint::float8 as price,
+        o.kind, o.percent_bp::int as "percentBp", o.amount_off::bigint::float8 as "amountOff", o.divisions,
         o.name, o.note, ${day("o.starts_on")} as "startsOn", ${day("o.ends_on")} as "endsOn", p.name as by,
         (o.ended_at is not null or coalesce(o.ends_on >= ${today}::date, true) = false) as ended
       from offer o join medicine m on m.id = o.medicine_id join person p on p.id = o.created_by
@@ -62,7 +62,7 @@ export async function promoBoard(db: Runner, me: Me): Promise<PromoBoard> {
   );
   const bundles = await rows<Omit<PromoBoard["bundles"][number], "state" | "items"> & { ended: boolean }>(
     db,
-    sql`select b.id::int as id, b.name, b.price::int as price, b.divisions, b.note, ${day("b.starts_on")} as "startsOn",
+    sql`select b.id::int as id, b.name, b.price::bigint::float8 as price, b.divisions, b.note, ${day("b.starts_on")} as "startsOn",
         ${day("b.ends_on")} as "endsOn", p.name as by,
         (b.ended_at is not null or coalesce(b.ends_on >= ${today}::date, true) = false) as ended
       from bundle b join person p on p.id = b.created_by

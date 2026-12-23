@@ -29,6 +29,7 @@ import { readBody, Refusal } from "../http";
 import { freshPassword } from "../org/service";
 import type { CompanyList } from "./registry";
 import { FEATURE_KEYS, FEATURES, type FeatureKey } from "./context";
+import { SWITCHABLE_APPS, type WorkspaceKey, workspaceByKey } from "../auth/workspaces";
 
 export const CONTROL_COOKIE = "bo_control";
 const SESSION_HOURS = 12;
@@ -210,10 +211,14 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     if (person.locked)
       throw new Refusal(429, "locked", `Too many wrong tries. Try again after ${LOCK_MINUTES} minutes.`);
     // The try is counted before it is checked: tries sent together can't beat the lock.
+    // A lock that has run out starts the count again: without that the sixth try, even with the
+    // right password, was refused for good (the audit of 22 Dec 2026, C3).
     const [counted] = await rows<{ tries: number }>(
       control,
-      sql`update control_person set failed_tries = failed_tries + 1,
-          locked_until = case when failed_tries + 1 >= ${TRIES} then now() + make_interval(mins => ${LOCK_MINUTES}) else locked_until end
+      sql`update control_person set
+          failed_tries = case when locked_until is not null and locked_until <= now() then 1 else failed_tries + 1 end,
+          locked_until = case when locked_until is not null and locked_until <= now() then null
+            when failed_tries + 1 >= ${TRIES} then now() + make_interval(mins => ${LOCK_MINUTES}) else locked_until end
         where id = ${person.id} returning failed_tries as tries`,
     );
     if ((counted?.tries ?? 0) > TRIES) throw new Refusal(429, "locked", `Too many wrong tries. Try again after ${LOCK_MINUTES} minutes.`);
@@ -256,6 +261,7 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
         running: !!one,
         problem: list.brokenWhy(row.orgId),
         features: row.features ?? [],
+        appsOff: row.appsOff ?? [],
         people,
         loginId,
       });
@@ -316,6 +322,16 @@ export function controlRoutes(control: Database, list: CompanyList, options: { s
     const input = await readBody(c, z.object({ key: z.enum(FEATURE_KEYS as [FeatureKey, ...FeatureKey[]]), on: z.boolean() }));
     const one = await list.setFeature(c.req.param("orgId") ?? "", input.key, input.on, c.get("controlId"));
     return c.json({ orgId: one.ref.orgId, features: one.ref.features ?? [] });
+  });
+
+  // An app switched on or off for a company (PLAN 51): a company has only the apps it pays for.
+  app.get("/api/control/apps", signedIn, (c) =>
+    c.json({ apps: SWITCHABLE_APPS.map((key) => ({ key, label: workspaceByKey(key)?.label ?? key })) }),
+  );
+  app.post("/api/control/companies/:orgId/apps", signedIn, superAdmin, async (c) => {
+    const input = await readBody(c, z.object({ key: z.enum(SWITCHABLE_APPS as [WorkspaceKey, ...WorkspaceKey[]]), on: z.boolean() }));
+    const one = await list.setApp(c.req.param("orgId") ?? "", input.key, input.on, c.get("controlId"));
+    return c.json({ orgId: one.ref.orgId, appsOff: one.ref.appsOff ?? [] });
   });
 
   app.post("/api/control/companies/:orgId/admin-password", signedIn, async (c) => {

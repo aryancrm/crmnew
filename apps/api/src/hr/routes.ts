@@ -114,7 +114,8 @@ const place = z.object({ place: z.string().trim().max(200).nullish() });
 const clock = z.string().regex(/^\d{2}:\d{2}$/, "Type the time as 08:30.");
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the day.");
 const words = (max: number) => z.string().max(max).nullish();
-const pesos = z.number().int("Type whole centavos.").min(0).nullish();
+// Pay is kept as a small whole number: above ₱20,000,000 it would not fit (the audit of 22 Dec 2026, C1).
+const pesos = z.number().int("Type whole centavos.").min(0).max(2_000_000_000, "That is over ₱20,000,000. Check the amount.").nullish();
 // Employed by the company itself (Aryan, 26 Nov night: "no 'employer 2MG or GPI'; everything separate").
 const company = z.unknown().optional().transform((): CompanyCode => OWN);
 const classification = z.enum(["probationary", "regular", "part_time", "intern"], {
@@ -394,7 +395,9 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   const docxBody = (c: Context<Env>, file: { name: string; bytes: Buffer }) =>
     c.body(new Uint8Array(file.bytes), 200, {
       "content-type": DOCX_MIME,
-      "content-disposition": `inline; filename="${file.name.replace(/[^\w .,()-]/g, "")}"`,
+      // A file the server writes itself, read by the preview and saved by Download: an attachment,
+      // so the file guard (files/safe-reply.ts) leaves its Word type as it is.
+      "content-disposition": `attachment; filename="${file.name.replace(/[^\w .,()-]/g, "")}"`,
       "x-content-type-options": "nosniff",
     });
   app.post("/api/hr/forms/preview", async (c) => {

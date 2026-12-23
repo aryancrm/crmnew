@@ -15,7 +15,7 @@ import { AddVisitsDialog } from "../mr/plan";
 import { LogCall } from "../sellers/calls";
 import { manilaToday } from "../team/range";
 import { CARD, Dialog } from "../ui";
-import { placesOrders, lookingOnly } from "../auth";
+import { placesOrders, lookingOnly, useMe } from "../auth";
 import { ACTION_WORDS, type ActionKey, actionsFor, type NextStep, nextSteps, sellerKind } from "./work";
 
 /** The customer kinds the field visits (doctors, hospitals, firms). */
@@ -98,6 +98,7 @@ export function ActionBar({
   name: string;
 }) {
   const [params, setParams] = useSearchParams();
+  const viewer = useMe().data;
   const fieldDetails = () => {
     const next = new URLSearchParams(params);
     next.set("profile", "1");
@@ -140,9 +141,12 @@ export function ActionBar({
               <SlidersHorizontal className="size-4 text-slate-400" /> Field details (best day, class)
             </button>
           )}
-          <Link to={`/customers/${customerId}/statement`} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50">
-            <ClipboardPlus className="size-4 text-slate-400" /> Statement of account
-          </Link>
+          {/* Dispatch keeps the customer, not their money (the audit of 22 Dec 2026). */}
+          {viewer?.role !== "dispatch" && (
+            <Link to={`/customers/${customerId}/statement`} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50">
+              <ClipboardPlus className="size-4 text-slate-400" /> Statement of account
+            </Link>
+          )}
           <Link to={`/complaints?report=1&customer=${customerId}`} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50">
             <MessageSquareWarning className="size-4 text-slate-400" /> Report a complaint or side-effect
           </Link>

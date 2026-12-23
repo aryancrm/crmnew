@@ -10,6 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, TrendingUp } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { counted } from "../ceo";
 import { EmptyState } from "../no-results";
 import { TeamSwitch, useTeamUnit, useTeamUnitName, withUnit } from "../team/switch";
@@ -167,12 +168,16 @@ export function SalesPerformancePage() {
   const { pathname, search } = useLocation();
   const here = `${pathname}${search}`;
   const opensRows = Boolean(r && r.scope !== "self");
+  const me = useMe().data;
   const pressed = (to: string, state?: { from: string; walk: number[] }) => (event: React.MouseEvent) => {
     if ((event.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
     if (window.getSelection()?.toString()) return;
     navigate(to, state ? { state } : undefined);
   };
-  const seatOf = (key: string) => (opensRows ? r?.seatOf[key] : undefined);
+  // A person's page (/my-team/seat) is the CEO's, the Admin's, HR's and their own lead's or head's;
+  // Management reads everyone's row here but not that page (20 Dec walk: its 67 names opened blank).
+  const opensSeat = opensRows && !!me && ["ceo", "admin", "hr", "team_lead", "manager"].includes(me.role);
+  const seatOf = (key: string) => (opensSeat ? r?.seatOf[key] : undefined);
   /** A table's person rows: the name a link to their page, and each row's press. */
   const personRows = (list: { key: string; name: string; channel: string }[]) => {
     const walk = [...new Set(list.flatMap((x) => (seatOf(x.key) ? [seatOf(x.key) as number] : [])))];

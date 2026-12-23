@@ -1,6 +1,7 @@
 // The Inbox's and the channels' addresses, and Meta's webhook (public: Meta signs every call).
 
 import { setCatalogUrl } from "./catalog";
+import { DELIVERY_AREAS, deliveryOptionsPage, saveDeliveryOptions } from "./delivery-options";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Hono, MiddlewareHandler } from "hono";
@@ -122,6 +123,7 @@ export function channelRoutes(
     "/api/web-orders/*",
     // "Open in the CRM": only for someone signed in (each page then checks who may see it).
     "/api/website-order",
+    "/api/delivery-options",
     "/api/dev/*",
   ])
     app.use(path, signedIn);
@@ -249,6 +251,31 @@ export function channelRoutes(
       }),
     );
     return c.json(await connectWebsite(db, c.get("me"), input));
+  });
+  // The delivery options the websites' checkout offers (19 Dec 2026): the Admin's list, sent to
+  // every website with a stock link. Money in centavos.
+  app.get("/api/delivery-options", async (c) => c.json(await deliveryOptionsPage(db, c.get("me"))));
+  app.post("/api/delivery-options", async (c) => {
+    const input = await readBody(
+      c,
+      z.object({
+        options: z
+          .array(
+            z.object({
+              id: z.number().int().positive().nullish(),
+              name: z.string().trim().min(1).max(120),
+              description: z.string().trim().max(300).nullish(),
+              fee: z.number().int().min(0).max(10_000_000),
+              freeAbove: z.number().int().positive().max(1_000_000_000).nullish(),
+              areas: z.array(z.enum(DELIVERY_AREAS as unknown as [string, ...string[]])).max(2),
+              active: z.boolean(),
+            }),
+          )
+          .max(50),
+      }),
+    );
+    await saveDeliveryOptions(db, c.get("me"), input.options as Parameters<typeof saveDeliveryOptions>[2]);
+    return c.json(await deliveryOptionsPage(db, c.get("me")));
   });
   // A website's stock link: its catalogue address (empty turns it off).
   app.post("/api/channels/:id/catalog", async (c) => {
