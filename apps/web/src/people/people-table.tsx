@@ -88,8 +88,8 @@ export function PeopleTable({
     });
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
           <p className="text-muted-foreground">{description}</p>
@@ -100,7 +100,7 @@ export function PeopleTable({
       <div className="flex flex-col gap-4">
         {/* The toolbar: a text filter, dashed filter buttons with counts, reset. */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
             <Input
               type="search"
               value={q}
@@ -110,7 +110,7 @@ export function PeopleTable({
               }}
               placeholder={`Filter ${noun}...`}
               aria-label={`Filter ${noun}`}
-              className="h-9 w-[180px] lg:w-[280px]"
+              className="h-8 w-[150px] lg:w-[250px]"
             />
             {facets.map((facet) => (
               <FacetedFilter
@@ -128,7 +128,7 @@ export function PeopleTable({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-9 px-3"
+                className="h-8 px-2 lg:px-3"
                 onClick={() => {
                   setPicked(startWith);
                   setQ("");
@@ -144,7 +144,7 @@ export function PeopleTable({
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="overflow-hidden rounded-md border border-border">
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -247,7 +247,7 @@ export function PeopleTable({
                   setPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="h-9 w-20"
+                className="h-8 w-[70px]"
               >
                 {PER_PAGE.map((one) => (
                   <option key={one} value={one}>
@@ -260,16 +260,16 @@ export function PeopleTable({
               Page {current} of {pages}
             </span>
             <div className="flex gap-1.5">
-              <Button variant="outline" size="icon" aria-label="First page" disabled={current <= 1} onClick={() => setPage(1)}>
+              <Button variant="outline" size="icon-sm" aria-label="First page" disabled={current <= 1} onClick={() => setPage(1)}>
                 <ChevronsLeft />
               </Button>
-              <Button variant="outline" size="icon" aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+              <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}>
                 <ChevronLeft />
               </Button>
-              <Button variant="outline" size="icon" aria-label="Next page" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+              <Button variant="outline" size="icon-sm" aria-label="Next page" disabled={current >= pages} onClick={() => setPage(current + 1)}>
                 <ChevronRight />
               </Button>
-              <Button variant="outline" size="icon" aria-label="Last page" disabled={current >= pages} onClick={() => setPage(pages)}>
+              <Button variant="outline" size="icon-sm" aria-label="Last page" disabled={current >= pages} onClick={() => setPage(pages)}>
                 <ChevronsRight />
               </Button>
             </div>

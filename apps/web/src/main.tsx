@@ -3,6 +3,7 @@ import { CleanUpPage } from "./crm/clean-up";
 import { CrmTodayPage } from "./crm/today";
 import { DealsPage } from "./crm/deals";
 import { hasPap, readsMarketing } from "./menus";
+import "@fontsource-variable/inter";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";

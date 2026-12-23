@@ -54,6 +54,8 @@ for them. Badges carry the app's colourful status tones (`good`, `info`, `warn`,
 | Toast | Bottom right, white card: a bold first line, a grey second line. |
 | Empty state | "No results." in the table; a page without content yet says what goes there. |
 
+**Look (decided 23 Dec 2026, later):** the free shadcn-admin (github.com/satnaing/shadcn-admin, MIT) is the reference for how things sit and move. Inter, shadcn-admin's corners, slate greys with a neutral highlight on the current menu item; the brand blue for primary buttons, links and focus; the colourful status badges kept. The earlier Poppins decision below is replaced.
+
 **Look (decided 23 Dec 2026).** The patterns above in **Bishnoi One's own colour and font**: Poppins,
 the brand blue (#1d9fda) for the primary button and the current menu item, slate greys, white
 ground, 1px light borders, 6-16px radius. One look across the app while pages move over; the mock

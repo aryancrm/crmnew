@@ -348,7 +348,7 @@ export function Shell() {
         </aside>
         {/* The top bar sits over the page only; the sidebar runs the full height beside it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-border md:px-4">
+        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-16 print:hidden shrink-0 items-center gap-3 bg-white px-4 md:gap-4 md:border-b md:border-border">
           {wide ? (
             <>
               {/* On a computer: the sidebar's toggle (folds it to its rail of icons, or opens it). */}
@@ -404,7 +404,9 @@ export function Shell() {
         </header>
         {me.data && <EmailReminder me={me.data} />}
         {me.data && <TwoStepReminder me={me.data} />}
-        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-4 pb-24 md:px-10 md:pt-8 md:pb-12 print:p-0">
+        <main className="app-content min-w-0 flex-1 bg-white px-4 pt-6 pb-24 md:px-6 md:pb-10 print:p-0">
+          {/* shadcn-admin's main: 24px down, 16-24px across, the content no wider than 80rem and centred. */}
+          <div className="mx-auto w-full max-w-7xl">
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}
@@ -423,6 +425,7 @@ export function Shell() {
           ) : null}
           <UndoConfirmBar />
           <Toasts />
+          </div>
         </main>
         </div>
       </div>
@@ -836,7 +839,7 @@ function MenuList({
           onClick={onPick}
           className={({ isActive }) =>
             `relative mx-auto flex size-9 items-center justify-center rounded-md transition-colors ${
-              lit(isActive) ? "bg-sidebar-accent text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              lit(isActive) ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             }`
           }
         >
@@ -882,7 +885,7 @@ function MenuList({
             <item.icon
               size={16}
               className={
-                lit(isActive) ? "shrink-0 text-[#1784b5]" : "shrink-0 text-slate-500 group-hover:text-slate-700"
+                lit(isActive) ? "shrink-0 text-sidebar-accent-foreground" : "shrink-0 text-slate-500 group-hover:text-slate-700"
               }
               aria-hidden="true"
             />
@@ -917,7 +920,7 @@ function MenuList({
             onExpand?.();
           }}
           className={`mx-auto flex size-9 items-center justify-center rounded-md transition-colors ${
-            here ? "bg-sidebar-accent text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            here ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <item.icon size={18} aria-hidden="true" />
@@ -951,7 +954,7 @@ function MenuList({
         >
           <item.icon
             size={16}
-            className={here ? "shrink-0 text-[#1784b5]" : "shrink-0 text-slate-500 group-hover:text-slate-700"}
+            className={here ? "shrink-0 text-sidebar-accent-foreground" : "shrink-0 text-slate-500 group-hover:text-slate-700"}
             aria-hidden="true"
           />
           <span className="flex-1 truncate">{item.label}</span>
