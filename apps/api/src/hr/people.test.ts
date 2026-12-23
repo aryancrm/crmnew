@@ -69,7 +69,7 @@ const account = async (email: string) => {
 let miaPassword = "";
 
 describe("HR's people", () => {
-  it("lists everyone with a record; only HR and the CEO see the list", async () => {
+  it("lists everyone with a record; only HR, the CEO and the Administrator see the list", async () => {
     const list = await read<HrPeople>("helen", "/api/hr/people");
     expect(list.rows.map((one) => one.name)).toContain("Ryan");
     expect(list.rows.find((one) => one.name === "Ryan")).toMatchObject({
@@ -79,7 +79,10 @@ describe("HR's people", () => {
     });
     expect(list.rows.some((one) => one.name === "Admin")).toBe(false);
     expect((await get("naresh", "/api/hr/people")).status).toBe(200);
-    expect((await get("admin", "/api/hr/people")).status).toBe(403);
+    // The Administrator reads every record too (PLAN 52), and adds no one: that stays HR's.
+    const asAdmin = await get("admin", "/api/hr/people");
+    expect(asAdmin.status).toBe(200);
+    expect(((await asAdmin.json()) as HrPeople).can.add).toBe(false);
     expect((await get("daniel", "/api/hr/people")).status).toBe(403);
     expect((await get("ryan", "/api/hr/people")).status).toBe(403);
   });

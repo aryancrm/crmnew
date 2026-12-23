@@ -66,6 +66,9 @@ const hasCompanyWide = (me: Me) => [...extraRolesOf(me.id)].some((role) => holde
 /** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 34). The Admin, the system's
  *  keeper, reads them only by acting through HR's account, logged. */
 export const HR_ROLES: Role[] = ["hr", "ceo"];
+/** Who reads every employee record: HR, the CEO, and the Administrator (PLAN 52, 23 Dec 2026: "full
+ *  data sa side ni admin at syempre ni hr"; what each may change stays as before). */
+export const RECORD_READERS: Role[] = [...HR_ROLES, "admin"];
 /** Who does HR's work (joiners, records, moves, leaving, pay): HR alone; the Admin by acting
  *  through HR's account. The CEO reads. */
 export const HR_WRITE_ROLES: Role[] = ["hr"];
@@ -125,7 +128,7 @@ export async function hrPeople(
   filter: { q?: string | null; stage?: string | null } = {},
 ): Promise<HrPeople> {
   // A role given over part of the company (phase C) sees the people of that part.
-  allow(me, HR_ROLES, "see people's records", { scoped: true });
+  allow(me, RECORD_READERS, "see people's records", { scoped: true });
   const limit = scopeOf(me, RECORDS);
   await ensureRecords(db);
   const today = todayManila();

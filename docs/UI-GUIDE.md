@@ -79,6 +79,7 @@ corporate words on Employees, the employee record, Add employee, Separate employ
 the Employee ID required on Add employee (server too), the name in its parts, the record's left
 sub-menu, and Users' Type filter (Employees / Non-employee accounts).
 Employees' rows have the ••• menu (View profile, Reassign designation, Separate employee).
+**23 Dec, later:** the employee record is the mock's (plain head, left sub-menu switching the part, boxed fields, each part's own buttons), for HR and the Administrator alike; the Administrator reads every record and the list.
 Still to come: the dashed filter buttons with counts (today a Status dropdown), and Add employee as
 a full page with the live summary (today a wide dialog with the same sections).
 

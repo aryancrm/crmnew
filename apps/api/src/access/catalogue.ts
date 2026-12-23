@@ -245,7 +245,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "see-hr-s-positions", code: "hr.hr_positions.view", label: "See HR's positions", module: "HR – people", kind: "view", roles: ["ceo", "hr"] },
   { key: "see-hr-s-reports", code: "hr.hr_reports.view", label: "See HR's reports", module: "HR – people", kind: "view", roles: ["ceo", "hr"] },
   { key: "see-hr-s-sheets", code: "hr.hr_sheets.view", label: "See HR's sheets", module: "HR – people", kind: "view", roles: ["ceo", "hr"] },
-  { key: "see-people-s-records", code: "hr.people_records.view", label: "See people's records", module: "HR – people", kind: "view", roles: ["ceo", "hr"] },
+  { key: "see-people-s-records", code: "hr.people_records.view", label: "See people's records", module: "HR – people", kind: "view", roles: ["ceo", "hr", "admin"] },
   { key: "see-the-people-overview", code: "hr.people_overview.view", label: "See the people overview", module: "HR – people", kind: "view", roles: ["ceo", "hr"] },
   { key: "add-employees", code: "hr.employees.create", label: "Add employees", module: "HR – people", kind: "create", roles: ["hr"] },
   { key: "add-papers-to-people-s-records", code: "hr.papers_people_records.create", label: "Add papers to people's records", module: "HR – people", kind: "create", roles: ["hr"] },

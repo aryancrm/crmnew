@@ -28,6 +28,7 @@ import {
   ShieldOff,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
 import { lookAs } from "../shell";
@@ -180,10 +181,10 @@ export function AdminAccountsPage() {
             <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
                 <th scope="col" className="min-w-[16rem] px-4 py-3">
-                  Role and position
+                  User
                 </th>
                 <th scope="col" className="px-4 py-3">
-                  Employee ID
+                  Type
                 </th>
                 <th scope="col" className="px-4 py-3">
                   Work email
@@ -226,7 +227,11 @@ export function AdminAccountsPage() {
                         <span className="text-slate-400">Waiting for HR</span>
                       ) : (
                         <>
-                          <div className="font-semibold text-slate-900">{one.roleLabel}</div>
+                          {/* The name opens the whole record, the same page HR works on (PLAN 52). */}
+                          <Link to={`/hr/people/${one.id}`} className="font-semibold text-slate-900 hover:text-brand-dark hover:underline">
+                            {one.name}
+                          </Link>
+                          <div className="text-xs text-slate-500">{one.roleLabel}</div>
                           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                             <WorkTag works={one.works} />
                             <span className="min-w-0">{one.seat || "Not on the org chart yet"}</span>
@@ -237,7 +242,7 @@ export function AdminAccountsPage() {
                     <td className="px-4 py-3 whitespace-nowrap">
                       <WhoTip name={one.open ? "Unassigned account" : one.name} sub={one.open ? "Not given to an employee yet" : one.roleLabel}>
                         {one.employeeCode ? (
-                          <span className="font-medium text-slate-900 tabular-nums">{one.employeeCode}</span>
+                          <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[11.5px] font-semibold text-slate-700 tabular-nums">Employee · {one.employeeCode}</span>
                         ) : (
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">Non-employee account</span>
                         )}

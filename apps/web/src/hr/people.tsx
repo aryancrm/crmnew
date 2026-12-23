@@ -26,6 +26,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOwnCompanyName } from "../companies";
 import {
   ArrowRightLeft,
+  Briefcase,
+  CalendarDays,
+  ChevronRight,
+  History,
+  LayoutGrid,
+  Phone,
+  Wallet,
   Repeat,
   Check,
   ChevronLeft,
@@ -753,8 +760,6 @@ function HandOver({
 
 // ------------------------------------------------------------------ One person
 
-/** A record section's anchor: "Employment details" → "employment-details". */
-const sectionId = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 export function HrPersonPage() {
   const ownName = useOwnCompanyName();
@@ -769,391 +774,321 @@ export function HrPersonPage() {
   const [open, setOpen] = useState<"edit" | "login" | "left" | "schedule" | "move" | "reassign" | null>(
     asked.get("do") === "reassign" ? "reassign" : asked.get("do") === "separate" ? "left" : null,
   );
+  // The part of the record shown, picked in its left sub-menu (PLAN 52).
+  const [tab, setTab] = useState("overview");
   const data = query.data;
   if (!data) return <PageState query={query} what="the record" />;
   const mine = me?.id === data.personId;
   const r = data.record;
-  const facts = (rows: [string, ReactNode][]) => (
-    <dl className="grid content-start gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex min-w-0 flex-col gap-0.5">
-          <dt className="text-slate-500">{label}</dt>
-          <dd
-            className={`break-words ${value ? "font-medium text-slate-900" : "text-slate-400"}`}
-          >
-            {value || "—"}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-  const box = (title: string, body: ReactNode, action?: ReactNode) => (
-    <section id={sectionId(title)} className={`${CARD} scroll-mt-20 overflow-hidden`}>
-      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
-        <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-        {action}
-      </div>
-      {body}
-    </section>
-  );
   const shown = (value: string | null) => value ?? null;
-  const section = (
-    title: string,
-    about: string,
-    body: ReactNode,
-    action?: ReactNode,
-  ) => (
-    <section id={sectionId(title)} className="grid scroll-mt-20 gap-x-10 gap-y-4 py-7 md:grid-cols-[15rem_1fr]">
-      <div className="flex flex-col items-start gap-1">
-        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-        <p className="text-sm text-pretty text-slate-500">{about}</p>
-        {action && <div className="mt-2">{action}</div>}
+  // The record as the UI guide draws it (PLAN 52, 23 Dec 2026, the mock the developer picked): a
+  // plain head, a left sub-menu that switches the part shown, and each part's fields in boxes, two
+  // to a row, with its own buttons. Everything the record showed before is still here.
+  const field = (label: string, value: ReactNode, wide = false, note?: string) => (
+    <div key={label} className={`grid content-start gap-1.5 ${wide ? "sm:col-span-2" : ""}`}>
+      <dt className="text-[13px] font-medium leading-5 text-slate-900">{label}</dt>
+      <dd
+        className={`flex min-h-9 items-center rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-sm break-words ${value ? "text-slate-900" : "text-slate-400"}`}
+      >
+        {value || "—"}
+      </dd>
+      {note && <p className="text-[12.5px] leading-5 text-slate-500">{note}</p>}
+    </div>
+  );
+  const fields = (rows: [string, ReactNode, boolean?, string?][]) => (
+    <dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2">{rows.map(([label, value, wide, note]) => field(label, value, wide, note))}</dl>
+  );
+  const part = (title: string, about: string, body: ReactNode, actions?: ReactNode) => (
+    <section className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">{title}</h2>
+          <p className="text-sm text-slate-500">{about}</p>
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {body}
     </section>
+  );
+  const trail = Boolean(me && TRAIL_ROLES.includes(me.role));
+  const hasHistory = data.history.length > 0 || data.career.length > 0 || trail;
+  const parts: { key: string; label: string; icon: typeof FileText }[] = [
+    { key: "overview", label: "Overview", icon: LayoutGrid },
+    { key: "employment", label: "Employment details", icon: Briefcase },
+    { key: "contact", label: "Contact", icon: Phone },
+    { key: "personal", label: "Personal", icon: UserRound },
+    ...(data.can.edit || mine ? [{ key: "pay", label: "Compensation and IDs", icon: Wallet }] : []),
+    { key: "account", label: "User account", icon: KeyRound },
+    ...(mine || trail ? [{ key: "documents", label: "Documents", icon: FileText }] : []),
+    ...(trail && data.role !== "admin" ? [{ key: "leave", label: "Leave", icon: CalendarDays }] : []),
+    ...(hasHistory ? [{ key: "history", label: "History", icon: History }] : []),
+  ];
+  const current = parts.some((one) => one.key === tab) ? tab : "overview";
+  const editButton = data.can.edit && (
+    <Button small onClick={() => setOpen("edit")}>
+      <Pencil size={14} /> Edit
+    </Button>
+  );
+  const employment: [string, ReactNode, boolean?, string?][] = [
+    ["Employee ID", r.employeeCode, false, r.employeeCode ? "Permanent and never reused." : "Required: add it with Edit."],
+    ["Designation", data.seat ? data.seat.title : data.stage === "left" ? "None (separated)" : "Not assigned"],
+    ["Department", data.seat?.team ?? null],
+    ["Territory", data.seat?.area ?? null, false, data.seat ? "Comes with the designation." : undefined],
+    ["Channel", data.seat?.channel ?? null],
+    ["Reports to", data.seat?.boss ?? null],
+    ["Date hired", dayWords(r.hireDate)],
+    ["Employment type", CLASS[r.classification]],
+    ["Works", r.workArrangement ? ARRANGEMENT[r.workArrangement] : null],
+    [
+      "Work town",
+      r.workTown
+        ? `${r.workTown}, ${r.workProvince}`
+        : r.holidayPlace
+          ? `Not set: local holidays follow ${r.holidayPlace.town ?? r.holidayPlace.province} (the designation's area)`
+          : null,
+    ],
+    [
+      "Schedule",
+      `${data.schedule.name}${data.schedule.id === null ? " (company default)" : ""} · ${data.schedule.start}–${data.schedule.end}, ${weekdaysWords(data.schedule.days)}`,
+      true,
+    ],
+    ["Company phone", r.companyPhone],
+    ["Equipment", r.issuedEquipment],
+    ["Regular since", r.regularizedOn ? dayWords(r.regularizedOn) : null],
+    ["Job description", r.jobDescription, true],
+    ...(data.stage === "left"
+      ? ([
+          ["Separated", dayWords(r.leftOn)],
+          ["Reason", r.leftReason],
+        ] as [string, ReactNode][])
+      : []),
+  ];
+  const account: [string, ReactNode, boolean?, string?][] = [
+    ["Work email", data.loginId, false, data.can.login ? undefined : "Changed by the Administrator or HR."],
+    ["Last sign-in", data.login === "off" ? "Switched off" : when(data.lastSignIn)],
+  ];
+  const employmentActions = (
+    <>
+      {data.can.leave && data.seat && (
+        <Button variant="primary" small onClick={() => setOpen("reassign")}>
+          <Repeat size={14} /> Reassign designation
+        </Button>
+      )}
+      {data.can.leave && (
+        <Button small onClick={() => setOpen("move")}>
+          <ArrowRightLeft size={14} /> Move
+        </Button>
+      )}
+      {data.can.schedule && (
+        <Button small onClick={() => setOpen("schedule")}>
+          <CalendarDays size={14} /> Schedule
+        </Button>
+      )}
+      {editButton}
+    </>
+  );
+  const accountActions = data.can.login && (
+    <Button small onClick={() => setOpen("login")}>
+      <KeyRound size={14} /> Change or transfer
+    </Button>
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <nav
-        aria-label="Where you are"
-        className="flex items-center gap-1.5 text-xs text-slate-500"
-      >
-        <button
-          type="button"
-          onClick={() =>
-            window.history.length > 1 ? navigate(-1) : navigate("/hr/people")
-          }
-          aria-label="Back"
-          className="mr-1 grid size-6 place-items-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm hover:border-emerald-300 hover:text-emerald-700"
-        >
-          <ChevronLeft className="size-3.5" />
-        </button>
+    <div className="flex flex-col gap-5">
+      <nav aria-label="Where you are" className="flex items-center gap-1.5 text-[13px] text-slate-500">
         {!mine && (
           <>
-            <Link to="/hr/people" className="hover:text-slate-800">
-              People
+            <Link to="/hr/people" className="hover:text-slate-900">
+              Employees
             </Link>
-            <span aria-hidden="true" className="text-slate-300">
-              ›
-            </span>
+            <ChevronRight size={14} aria-hidden="true" className="text-slate-400" />
           </>
         )}
-        <span className="font-medium text-slate-700">
-          {mine ? "My record" : data.name}
-        </span>
+        <span className="text-slate-900">{mine ? "My record" : data.name}</span>
       </nav>
-      <article className={`${CARD} overflow-hidden`}>
-        <div
-          aria-hidden="true"
-          className="m-2 h-24 rounded-xl bg-gradient-to-br from-emerald-100 via-teal-50 to-sky-100 sm:h-32"
-        />
-        <div className="px-5 pb-6 sm:px-8">
-          <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-16">
-            <span className="rounded-full bg-white p-1 shadow-[0_2px_8px_rgb(15_23_42/0.08)]">
-              <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
-            </span>
-            {(data.can.edit || data.can.leave || data.can.back || data.can.login) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {data.can.edit && (
-                  <Button onClick={() => setOpen("edit")}>
-                    <Pencil size={15} /> Edit record
-                  </Button>
-                )}
-                {/* The login, here with the rest (7 Dec: it was only at the page's foot). */}
-                {data.can.login && (
-                  <Button onClick={() => setOpen("login")}>
-                    <KeyRound size={15} /> Login
-                  </Button>
-                )}
-                {data.can.edit && (
-                  <Link
-                    to={`/hr/documents?person=${data.personId}`}
-                    className="inline-flex h-10 items-center gap-2 rounded-[10px] px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    <FileText size={15} /> Documents
-                  </Link>
-                )}
-                {/* The designation to a successor in one step (PLAN 52): separated, successor seated,
-                    the work email to the Administrator. */}
-                {data.can.leave && data.seat && (
-                  <Button variant="primary" onClick={() => setOpen("reassign")}>
-                    <Repeat size={15} /> Reassign designation
-                  </Button>
-                )}
-                {data.can.leave && (
-                  <Button onClick={() => setOpen("move")}>
-                    <ArrowRightLeft size={15} /> Move
-                  </Button>
-                )}
-                {data.can.leave && (
-                  <Button variant="danger" onClick={() => setOpen("left")}>
-                    Separate employee
-                  </Button>
-                )}
-                {data.can.back && <BackAtWork personId={data.personId} />}
-              </div>
+
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-slate-900 sm:text-[24px]">{data.name}</h1>
+              <StagePill stage={data.stage} hireDate={r.hireDate} />
+            </div>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {[r.position ?? data.roleLabel, data.seat?.team, r.employeeCode ?? ownName].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+        </div>
+        {(data.can.leave || data.can.back) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {data.can.leave && (
+              <Button onClick={() => setOpen("left")} className="border border-slate-200">
+                Separate employee
+              </Button>
             )}
+            {data.can.back && <BackAtWork personId={data.personId} />}
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-balance text-slate-900">
-              {data.name}
-            </h1>
-            <StagePill stage={data.stage} hireDate={r.hireDate} />
-          </div>
-          <p className="mt-1 text-sm text-slate-500">
-            {[r.position ?? data.roleLabel, data.seat?.team, ownName]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <dl className="mt-6 grid grid-cols-2 gap-y-5 border-b border-slate-100 pb-6 sm:grid-cols-4">
-            {(
-              [
-                ["Employee ID", r.employeeCode],
-                ["Login ID", data.loginId],
-                ["Reports to", data.seat?.boss ?? null],
-                ["Started", dayWords(r.hireDate)],
-              ] as [string, string | null][]
-            ).map(([label, value], index) => (
-              <div
-                key={label}
-                className={`flex min-w-0 flex-col gap-1 ${index % 2 ? "border-l border-slate-100 pl-5" : "pr-5"} ${index === 2 ? "sm:border-l sm:pl-5" : ""} ${index === 1 ? "sm:pr-5" : ""}`}
+        )}
+      </header>
+
+      {data.missing.length > 0 && data.stage !== "left" && (
+        <Notice icon={FileText} title="Missing on the record">
+          {data.missing.join(", ")}.
+        </Notice>
+      )}
+
+      <div className="flex flex-col gap-8 lg:flex-row">
+        <aside className="lg:w-56 lg:shrink-0">
+          <nav aria-label="Parts of the record" className="flex gap-1 overflow-x-auto lg:sticky lg:top-20 lg:flex-col">
+            {parts.map((one) => (
+              <button
+                key={one.key}
+                type="button"
+                aria-current={current === one.key ? "page" : undefined}
+                onClick={() => setTab(one.key)}
+                className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-left text-sm font-medium whitespace-nowrap transition-colors ${
+                  current === one.key ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
               >
-                <dt className="text-sm text-slate-500">{label}</dt>
-                <dd
-                  className={`truncate text-lg tabular-nums ${value ? "font-semibold text-slate-900" : "text-amber-700"}`}
-                  title={value ?? undefined}
-                >
-                  {value ?? "Not set"}
-                </dd>
-                {label === "Login ID" && data.can.login && (
-                  <button
-                    type="button"
-                    onClick={() => setOpen("login")}
-                    className="self-start text-[13px] font-semibold text-[#c2410c] hover:underline"
-                  >
-                    Change or give to someone
-                  </button>
-                )}
-              </div>
+                <one.icon size={16} aria-hidden="true" className={current === one.key ? "text-brand-dark" : "text-slate-400"} />
+                {one.label}
+              </button>
             ))}
-          </dl>
-          {data.missing.length > 0 && data.stage !== "left" && (
-            <Notice className="mt-5" icon={FileText} title="Missing on the record">
-              {data.missing.join(", ")}.
-            </Notice>
-          )}
-          {/* The record's parts in a left sub-menu (PLAN 52, UI guide): each opens its section. */}
-          <div className="mt-2 grid gap-x-8 lg:grid-cols-[12rem_1fr]">
-          <nav aria-label="Parts of the record" className="hidden lg:block">
-            <ul className="sticky top-20 flex flex-col gap-0.5 pt-7">
-              {["Employment details", "Contact", "Personal", ...(data.can.edit || mine ? ["Compensation and IDs"] : []), "User account", ...(data.history.length > 0 || data.career.length > 0 ? ["Job history"] : [])].map((title) => (
-                <li key={title}>
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById(sectionId(title))?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                    className="flex h-9 w-full items-center rounded-lg px-3 text-left text-[13px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  >
-                    {title}
-                  </button>
-                </li>
-              ))}
-            </ul>
           </nav>
-          <div className="min-w-0 divide-y divide-slate-100">
-            {section(
-              "Employment details",
-              "Their designation, schedule and where they work.",
-              facts([
-                [
-                  "Designation",
-                  data.seat ? `${data.seat.title} · ${data.seat.team}` : "No seat",
-                ],
-                ["Channel", data.seat?.channel ?? null],
-                ["Area", data.seat?.area ?? null],
-                [
-                  "Schedule",
-                  `${data.schedule.name}${data.schedule.id === null ? " (company default)" : ""} · ${data.schedule.start}–${data.schedule.end}, ${weekdaysWords(data.schedule.days)}`,
-                ],
-                ["Employed as", CLASS[r.classification]],
-                ["Works", r.workArrangement ? ARRANGEMENT[r.workArrangement] : null],
-                [
-                  "Work town",
-                  r.workTown
-                    ? `${r.workTown}, ${r.workProvince}`
-                    : r.holidayPlace
-                      ? `Not set: local holidays follow ${r.holidayPlace.town ?? r.holidayPlace.province} (the seat's area)`
-                      : null,
-                ],
-                ["Company phone", r.companyPhone],
-                ["Equipment", r.issuedEquipment],
-                ["Job description", r.jobDescription],
-                [
-                  "Regular since",
-                  r.regularizedOn ? dayWords(r.regularizedOn) : null,
-                ],
-                ...(data.stage === "left"
-                  ? ([
-                      ["Left", dayWords(r.leftOn)],
-                      ["Why", r.leftReason],
-                    ] as [string, ReactNode][])
-                  : []),
-              ]),
-              data.can.schedule && (
-                <Button small onClick={() => setOpen("schedule")}>
-                  <Pencil size={14} /> Change schedule
-                </Button>
-              ),
-            )}
-            {section(
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-10 lg:max-w-4xl">
+          {current === "overview" && (
+            <>
+              {part("Employment details", "Managed by HR. The Administrator can view.", fields(employment.slice(0, 8)), employmentActions)}
+              {part("User account", "Sign-in and security. Managed by the Administrator; HR can view.", fields(account), accountActions)}
+            </>
+          )}
+          {current === "employment" && part("Employment details", "Managed by HR. The Administrator can view.", fields(employment), employmentActions)}
+          {current === "contact" &&
+            part(
               "Contact",
               "How to reach them, and who to call in an emergency.",
-              facts([
+              fields([
                 ["Mobile", r.mobile],
                 ["Personal email", r.personalEmail],
                 ["Birthday", r.birthDate ? dayWords(r.birthDate) : null],
-                ["Address", r.address],
+                ["Address", r.address, true],
                 [
-                  "Emergency",
+                  "Emergency contact",
                   r.emergencyName
                     ? `${r.emergencyName}${r.emergencyRelation ? ` (${r.emergencyRelation})` : ""}${r.emergencyPhone ? ` · ${r.emergencyPhone}` : ""}`
                     : null,
+                  true,
                 ],
               ]),
+              editButton,
             )}
-            {section(
+          {current === "personal" &&
+            part(
               "Personal",
               "Family and schooling, as on their papers.",
-              facts([
+              fields([
                 ["Gender", r.gender ? GENDER[r.gender] : null],
                 ["Civil status", r.civilStatus ? CIVIL[r.civilStatus] : null],
                 ["Citizenship", r.citizenship],
                 ["Spouse", r.spouseName],
-                ["Parents", [r.fatherName, r.motherName].filter(Boolean).join(" · ") || null],
-                [
-                  "Education",
-                  [r.education, r.course, r.school].filter(Boolean).join(" · ") || null,
-                ],
+                ["Parents", [r.fatherName, r.motherName].filter(Boolean).join(" · ") || null, true],
+                ["Education", [r.education, r.course, r.school].filter(Boolean).join(" · ") || null, true],
               ]),
+              editButton,
             )}
-            {(data.can.edit || mine) &&
-              section(
-                "Compensation and IDs",
-                mine ? "Only you and HR see this." : "Only HR and they see this.",
-                facts([
-                  [
-                    "Salary",
-                    r.salary !== null ? `${peso(r.salary)} a month` : null,
-                  ],
-                  [
-                    "Allowance",
-                    r.allowance !== null ? `${peso(r.allowance)} a month` : null,
-                  ],
-                  [
-                    "Bank",
-                    [r.bankName, r.bankAccount].filter(Boolean).join(" · ") || null,
-                  ],
-                  ["SSS", shown(r.sss)],
-                  ["PhilHealth", shown(r.philhealth)],
-                  ["Pag-IBIG", shown(r.pagibig)],
-                  ["TIN", shown(r.tin)],
-                  [
-                    "Not covered",
-                    r.payExempt
-                      ? (
-                          [
-                            ["sss", "SSS"],
-                            ["philhealth", "PhilHealth"],
-                            ["pagibig", "Pag-IBIG"],
-                            ["tax", "Tax"],
-                          ] as const
-                        )
-                          .filter(([key]) => r.payExempt?.[key])
-                          .map(([, label]) => label)
-                          .join(", ") || null
-                      : null,
-                  ],
-                ]),
-              )}
-            {section(
-              "User account",
-              "How they sign in to Bishnoi One.",
-              facts([
-                ["Login ID", data.loginId],
+          {current === "pay" &&
+            part(
+              "Compensation and IDs",
+              mine ? "Only you and HR see this." : "Visible to HR, the Administrator and the CEO.",
+              fields([
+                ["Basic salary", r.salary !== null ? `${peso(r.salary)} a month` : null],
+                ["Allowance", r.allowance !== null ? `${peso(r.allowance)} a month` : null],
+                ["Bank", [r.bankName, r.bankAccount].filter(Boolean).join(" · ") || null, true],
+                ["SSS", shown(r.sss)],
+                ["PhilHealth", shown(r.philhealth)],
+                ["Pag-IBIG", shown(r.pagibig)],
+                ["TIN", shown(r.tin)],
                 [
-                  "Last signed in",
-                  data.login === "off" ? "Switched off" : when(data.lastSignIn),
+                  "Not covered",
+                  r.payExempt
+                    ? (
+                        [
+                          ["sss", "SSS"],
+                          ["philhealth", "PhilHealth"],
+                          ["pagibig", "Pag-IBIG"],
+                          ["tax", "Tax"],
+                        ] as const
+                      )
+                        .filter(([key]) => r.payExempt?.[key])
+                        .map(([, label]) => label)
+                        .join(", ") || null
+                    : null,
+                  true,
                 ],
               ]),
-              data.can.login && (
-                <Button small onClick={() => setOpen("login")}>
-                  <KeyRound size={14} /> Change login
-                </Button>
+              editButton,
+            )}
+          {current === "account" && part("User account", "Sign-in and security. Managed by the Administrator; HR can view.", fields(account), accountActions)}
+          {current === "documents" &&
+            part(
+              "Documents",
+              "Their papers on file and the documents made for them.",
+              <HrPaperList personId={data.personId} name={data.name} />,
+              data.can.edit && (
+                <Link to={`/hr/documents?person=${data.personId}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+                  <FileText size={14} /> Make a document
+                </Link>
               ),
             )}
-          </div>
-          </div>
+          {current === "leave" && part("Leave", "Their leave credits this year.", <LeaveCreditsBox personId={data.personId} />)}
+          {current === "history" &&
+            part(
+              "History",
+              "Every designation they held, and every change to the record.",
+              <div className="flex flex-col gap-6">
+                {(data.history.length > 0 || data.career.length > 0) && (
+                  <div className={`${CARD} overflow-hidden`}>
+                    {data.career.length > 0 && (
+                      <ol className="divide-y divide-slate-100 border-b border-slate-100 text-sm">
+                        {data.career.map((one, index) => (
+                          <li key={`${one.at}-${index}`} className="flex flex-wrap justify-between gap-2 px-4 py-2.5">
+                            <span className="text-slate-900">{one.what}</span>
+                            <span className="text-xs text-slate-500 tabular-nums">{whenFull(one.at)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    {data.history.length > 0 && <h3 className="px-4 pt-2.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">Designations held</h3>}
+                    <ul className="divide-y divide-slate-100 text-sm">
+                      {data.history.map((one) => (
+                        <li key={`${one.title}-${one.from}`} className="flex flex-wrap justify-between gap-2 px-4 py-2.5">
+                          <span className="text-slate-900">
+                            {one.title} <span className="text-slate-500">· {one.team}</span>
+                          </span>
+                          <span className="text-xs text-slate-500 tabular-nums">
+                            {dayWords(one.from)} – {one.to ? dayWords(one.to) : "now"}
+                            {one.why && one.to ? ` · ${one.why}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {trail && <HrTrail personId={data.personId} />}
+              </div>,
+            )}
         </div>
-      </article>
-      {(data.history.length > 0 || data.career.length > 0) &&
-        box(
-          "Job history",
-          <>
-          {data.career.length > 0 && (
-            <ol className="divide-y divide-slate-100 border-b border-slate-100 text-sm">
-              {data.career.map((one, index) => (
-                <li key={`${one.at}-${index}`} className="flex flex-wrap justify-between gap-2 px-4 py-2.5">
-                  <span className="text-slate-900">{one.what}</span>
-                  <span className="text-xs text-slate-500 tabular-nums">{whenFull(one.at)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {data.history.length > 0 && (
-          <h3 className="px-4 pt-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Seats held</h3>
-          )}
-          <ul className="divide-y divide-slate-100 text-sm">
-            {data.history.map((one) => (
-              <li
-                key={`${one.title}-${one.from}`}
-                className="flex flex-wrap justify-between gap-2 px-4 py-2.5"
-              >
-                <span className="text-slate-900">
-                  {one.title}{" "}
-                  <span className="text-slate-500">· {one.team}</span>
-                </span>
-                <span className="text-xs text-slate-500 tabular-nums">
-                  {dayWords(one.from)} – {one.to ? dayWords(one.to) : "now"}
-                  {one.why && one.to ? ` · ${one.why}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-          </>,
-        )}
-      {(mine || (me && TRAIL_ROLES.includes(me.role))) && (
-        <HrPaperList personId={data.personId} name={data.name} />
-      )}
-      {me && TRAIL_ROLES.includes(me.role) && data.role !== "admin" && (
-        <LeaveCreditsBox personId={data.personId} />
-      )}
-      {me && TRAIL_ROLES.includes(me.role) && (
-        <HrTrail personId={data.personId} />
-      )}
-      {open === "edit" && (
-        <RecordDialog person={data} onClose={() => setOpen(null)} />
-      )}
-      {open === "login" && (
-        <LoginDialog person={data} onClose={() => setOpen(null)} />
-      )}
+      </div>
+
+      {open === "edit" && <RecordDialog person={data} onClose={() => setOpen(null)} />}
+      {open === "login" && <LoginDialog person={data} onClose={() => setOpen(null)} />}
       {open === "move" && <MoveDialog person={data} onClose={() => setOpen(null)} />}
       {open === "reassign" && <ReassignDialog person={data} onClose={() => setOpen(null)} />}
-      {open === "left" && (
-        <LeftDialog person={data} onClose={() => setOpen(null)} />
-      )}
-      {open === "schedule" && (
-        <ScheduleDialog person={data} onClose={() => setOpen(null)} />
-      )}
+      {open === "left" && <LeftDialog person={data} onClose={() => setOpen(null)} />}
+      {open === "schedule" && <ScheduleDialog person={data} onClose={() => setOpen(null)} />}
     </div>
   );
 }
