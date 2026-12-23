@@ -17,7 +17,6 @@ import type {
   Me,
   OrderDashboard,
   OrgMenuUnit,
-  SearchResult,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -30,24 +29,22 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsUpDown,
   CirclePlus,
   KeyRound,
   Palette,
   LogOut,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelLeft,
   Plus,
-  Search,
   ShieldCheck,
   UserPlus,
   UserRound,
   X,
 } from "lucide-react";
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { PageProblem } from "./page-problem";
-import { medicineLabel } from "./inventory/names";
 import { api } from "./api";
 import { useCompany } from "./companies";
 import { LeavesArrow, useLeavesTo } from "./app-switch";
@@ -65,9 +62,10 @@ import { allItems, APP_HOME, type Badge, folderOpen, hasPortal, inPortal, withGi
 import { SectionTabs } from "./section-tabs";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
-import { EmptyState, NoResults, NoResultsArt } from "./no-results";
 import { DepartmentsMenu } from "./account/departments-menu";
-import { Dialog } from "./ui";
+import { CommandMenu } from "./command-menu";
+import { Button } from "./components/ui/button";
+import { Separator } from "./components/ui/separator";
 import { THEMES, useAppliedTheme, useTheme } from "./theme";
 import { Toasts } from "./toast";
 
@@ -224,124 +222,112 @@ export function Shell() {
   const headLabel = space.key === "portal" ? "Employee portal" : home.label;
   // The portal is no one app's: Bishnoi One's own mark; an app shows its own logo.
   const headLogo = space.key === "portal" ? "/brand/bishnoi-one-mark.png" : heroLogo(home.key);
+  const role = roleWords(me.data);
+  // Midnight's dark sidebar sets shadcn's sidebar colours for itself (see MIDNIGHT_SIDEBAR).
+  const sidebarLook = theme === "midnight" ? MIDNIGHT_SIDEBAR : undefined;
   const menu = (onPick?: () => void, rail = false) => (
-    <>
-      {/* The menu button, Bishnoi One's mark and name sit in the sidebar (Aryan, 24 Nov); the top bar
-          shows them only while the sidebar is folded away. */}
-      <div className={`flex items-center gap-1.5 ${rail ? "h-14 justify-center px-0" : "px-3 pt-6 pb-1"}`}>
-        {rail && (
-        <button
-          type="button"
-          aria-label={wide ? (rail ? "Open the menu" : "Fold the menu") : "Close the menu"}
-          title={wide ? (rail ? "Open the menu" : "Fold the menu") : undefined}
-          aria-expanded={wide ? !rail : undefined}
-          onClick={() => (wide ? fold(!rail) : setDrawer(false))}
-          className="flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-head"
-        >
-          <PanelLeftOpen size={20} aria-hidden="true" />
-        </button>
-        )}
-        {!rail && (
+    <div className="flex min-h-full flex-col">
+      {rail ? (
+        // The rail: the mark (home), the desk's first action as a button, then the links' icons.
+        <NavLink to={homeTo} end aria-label={`Bishnoi One ${headLabel}, home`} title={`Bishnoi One ${headLabel}`} className="mx-auto mt-3 mb-2 flex size-10 items-center justify-center rounded-lg hover:bg-slate-100">
+          <img src={headLogo} alt="" className="size-7 object-contain" />
+        </NavLink>
+      ) : (
+        // On top, as a company switcher (UI guide 3): the mark, Bishnoi One and the company's code,
+        // the app under it. It goes home; the apps themselves are in the top bar's launcher.
+        <div className="flex items-center gap-1 p-2">
           <NavLink
             to={homeTo}
             end
             onClick={onPick}
             aria-label="Bishnoi One home"
-            className="sidebar-fade flex min-w-0 items-center gap-2 rounded-lg px-1 py-1"
+            title={company?.name ?? "2MG Inc."}
+            className="sidebar-fade flex min-w-0 flex-1 items-center gap-2 rounded-md p-2 text-left hover:bg-slate-100"
           >
-            <img src={headLogo} alt="" className="size-8 shrink-0 object-contain" />
-            {/* Two lines: "Bishnoi One", then the workspace, "MedReps" (Aryan, 24 Nov). */}
-            <span className="flex min-w-0 flex-col text-[17px] leading-[1.15] font-semibold tracking-tight whitespace-nowrap text-slate-700">
-              <span className="flex items-center gap-1.5">
-                Bishnoi One
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white ring-1 ring-slate-200">
+              <img src={headLogo} alt="" className="size-6 object-contain" />
+            </span>
+            <span className="grid min-w-0 flex-1 leading-tight">
+              <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900">
+                <span className="truncate">Bishnoi One</span>
                 {company && (
-                  <span title={company.name} className="rounded-md bg-brand-tint px-1.5 py-0.5 text-[11px] leading-none font-semibold text-brand">
+                  <span title={company.name} className="rounded-md bg-brand-tint px-1.5 py-0.5 text-[10.5px] leading-none font-semibold text-brand">
                     {company.code}
                   </span>
                 )}
               </span>
-              <span className="truncate">{headLabel}</span>
+              <span className="truncate text-xs text-muted-foreground">{space.label}</span>
             </span>
+            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </NavLink>
-        )}
-      </div>
+          {/* On a phone the drawer closes here too (a press beside it closes it as well). */}
+          {!wide && (
+            <Button variant="ghost" size="icon-sm" aria-label="Close the menu" onClick={() => setDrawer(false)} className="text-slate-600 hover:bg-slate-100">
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      )}
       {rail ? (
         <>
-          {/* The rail: the mark, the desk's first action as a button, then the links' icons. */}
-          <NavLink to={homeTo} end aria-label={`Bishnoi One ${headLabel}, home`} title={`Bishnoi One ${headLabel}`} className="mx-auto mb-2 flex size-10 items-center justify-center">
-            <img src={headLogo} alt="" className="size-8 object-contain" />
-          </NavLink>
           {space.cta && (
             <NavLink
               to={space.cta.to}
               title={space.cta.label}
               aria-label={space.cta.label}
-              className="mx-auto mb-2 flex size-10 items-center justify-center rounded-xl bg-[#1d9fda] text-white hover:bg-[#1784b5]"
+              className="mx-auto mb-2 flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-brand-dark"
             >
-              <CirclePlus size={19} aria-hidden="true" />
+              <CirclePlus size={18} aria-hidden="true" />
             </NavLink>
           )}
           <MenuList groups={space.groups} badges={menuBadges} rail onExpand={() => fold(false)} />
         </>
       ) : (
-      <div className="sidebar-fade">
-      <div className="flex items-center gap-2.5 pt-2 pr-2 pb-3 pl-4">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-slate-900">{space.label}</div>
-          <div className="truncate text-[11px] text-slate-500">{company?.name ?? "2MG Inc."}</div>
-        </div>
-        {/* Folds the sidebar to its rail (on a phone, closes the menu), beside the desk's name. */}
-        <button
-          type="button"
-          aria-label={wide ? "Fold the menu" : "Close the menu"}
-          title={wide ? "Fold the menu" : undefined}
-          aria-expanded={wide ? true : undefined}
-          onClick={() => (wide ? fold(true) : setDrawer(false))}
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-head"
-        >
-          <PanelLeftClose size={19} aria-hidden="true" />
-        </button>
-      </div>
-      {space.cta && (
-        <NavLink
-          to={space.cta.to}
-          onClick={onPick}
-          // Blue, the size of the menu's own links, no shadow (Aryan, 24 Nov).
-          // Its words centred in the button (Aryan, 1 Dec).
-          className="mx-3 mb-3 flex h-9 items-center justify-center gap-2.5 rounded-lg bg-[#1d9fda] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1784b5]"
-        >
-          <CirclePlus size={17} aria-hidden="true" /> {space.cta.label}
-        </NavLink>
-      )}
-      {space.cta2 && (
-        <NavLink
-          to={space.cta2.to}
-          onClick={onPick}
-          className="mx-3 -mt-1 mb-3 flex h-9 items-center gap-2 rounded-[10px] border border-slate-200 bg-white px-3.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <CirclePlus size={15} aria-hidden="true" className="text-slate-400" /> {space.cta2.label}
-        </NavLink>
-      )}
-      {/* The phone's menu: Start / End my day under Create New Order (Aryan, 1 Dec); a computer has
-          it in the top bar. */}
-      {onPick && (
-        <div className="mx-3 mb-3">
-          <MyDayButton inMenu />
+        <div className="sidebar-fade">
+          {space.cta && (
+            <NavLink
+              to={space.cta.to}
+              onClick={onPick}
+              // The desk's main action, blue, its words centred (Aryan, 24 Nov and 1 Dec).
+              className="mx-3 mt-1 mb-2 flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground shadow-xs hover:bg-brand-dark"
+            >
+              <CirclePlus size={16} aria-hidden="true" /> {space.cta.label}
+            </NavLink>
+          )}
+          {space.cta2 && (
+            <NavLink
+              to={space.cta2.to}
+              onClick={onPick}
+              className="mx-3 mb-2 flex h-9 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-100"
+            >
+              <CirclePlus size={15} aria-hidden="true" className="text-slate-400" /> {space.cta2.label}
+            </NavLink>
+          )}
+          {/* The phone's menu: Start / End my day under Create New Order (Aryan, 1 Dec); a computer has
+              it in the top bar. */}
+          {onPick && (
+            <div className="mx-3 mb-2">
+              <MyDayButton inMenu />
+            </div>
+          )}
+          {space.back && (
+            <NavLink
+              to={space.back.to}
+              onClick={onPick}
+              className="mx-3 mb-1 flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium text-brand-dark hover:bg-slate-100"
+            >
+              <ArrowLeft size={15} aria-hidden="true" /> {space.back.label}
+            </NavLink>
+          )}
+          <MenuList groups={space.groups} onPick={onPick} badges={menuBadges} />
         </div>
       )}
-      {space.back && (
-        <NavLink
-          to={space.back.to}
-          onClick={onPick}
-          className="mx-3 mb-1 flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-brand-dark hover:bg-white"
-        >
-          <ArrowLeft size={15} aria-hidden="true" /> {space.back.label}
-        </NavLink>
-      )}
-      <MenuList groups={space.groups} onPick={onPick} badges={menuBadges} />
+      {/* At the foot, the person signed in (UI guide 3): it opens the same account menu as the
+          top bar's circle; it stays in sight while the links scroll. */}
+      <div className={`sticky bottom-0 mt-auto bg-sidebar ${rail ? "py-2" : "p-2"}`}>
+        <Account me={me.data} role={role} place="side" rail={rail} onPick={onPick} />
       </div>
-      )}
-    </>
+    </div>
   );
   const viewer = me.data?.viewedBy;
   return (
@@ -355,25 +341,36 @@ export function Shell() {
         <aside
           aria-label={`${space.label} menu`}
           // Folded, it narrows to a rail of icons; the width slides between the two (Aryan, 24 Nov).
-          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-slate-200/80 bg-white transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-[260px]"}`}
+          style={sidebarLook}
+          className={`app-sidebar sticky top-[var(--looking-bar,0px)] hidden print:!hidden h-[calc(100dvh-var(--looking-bar,0px))] shrink-0 sidebar-scroll overflow-x-hidden overflow-y-auto overscroll-contain border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none md:block ${folded ? "w-[72px]" : "w-64"}`}
         >
           {menu(undefined, wide && folded)}
         </aside>
         {/* The top bar sits over the page only; the sidebar runs the full height beside it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-slate-200/80 md:px-4">
-          {/* On a phone the menu button and the mark sit here; on a computer they are in the sidebar. */}
-          {!wide && (
+        <header className="sticky top-[var(--looking-bar,0px)] z-30 flex h-14 print:hidden shrink-0 items-center gap-2 bg-white px-3 md:gap-3 md:border-b md:border-border md:px-4">
+          {wide ? (
             <>
-              <button
-                type="button"
-                aria-label="Menu"
-                aria-expanded={drawer}
-                onClick={() => setDrawer(true)}
-                className="flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-head"
+              {/* On a computer: the sidebar's toggle (folds it to its rail of icons, or opens it). */}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={folded ? "Open the menu" : "Fold the menu"}
+                title={folded ? "Open the menu" : "Fold the menu"}
+                aria-expanded={!folded}
+                onClick={() => fold(!folded)}
+                className="-ml-1 text-slate-600"
               >
-                <Menu size={20} aria-hidden="true" />
-              </button>
+                <PanelLeft aria-hidden="true" />
+              </Button>
+              <Separator orientation="vertical" className="data-[orientation=vertical]:h-4" />
+            </>
+          ) : (
+            // On a phone the menu button and the name sit here.
+            <>
+              <Button variant="ghost" size="icon" aria-label="Menu" aria-expanded={drawer} onClick={() => setDrawer(true)} className="size-10 text-slate-600">
+                <Menu className="size-5" aria-hidden="true" />
+              </Button>
               <NavLink to={APP_HOME} aria-label="Bishnoi One home" className="flex shrink-0 items-center gap-2">
                 {/* No mark on a phone (Aryan, 1 Dec); the name shows from sm up. */}
                 <span className="hidden text-[15px] font-semibold tracking-tight text-slate-900 sm:inline">Bishnoi One</span>
@@ -385,28 +382,21 @@ export function Shell() {
               </NavLink>
             </>
           )}
-          <div className="ml-auto flex w-full min-w-0 max-w-xl justify-end">
-            <SearchBox />
+          {/* Search: one command menu for the app's pages and for people and records (⌘K / Ctrl+K). */}
+          <CommandMenu groups={space.groups} />
+          <div className="flex shrink-0 items-center gap-2 sm:ml-auto md:gap-3">
+            {LEDGER_ROLES.includes(me.data.role) && !location.pathname.startsWith("/books") && <QuickCreate />}
+            {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
+                outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
+            {wide && me.data.role !== "ceo" && <MyDayButton />}
+            <LiveLocationSender />
+            {/* Every system, as on the sign-in page, left of the profile (Aryan, 1 Dec): another one
+                signs this person out and opens its sign-in, as the old MedReps switch did. */}
+            <SystemsMenu current={workspaceOf(me.data).key} />
+            {/* Always the person signed in: a desk shares its queue, never a login. Under a seller's or
+                a lead's name, their own job (roleWords), not the role's word. */}
+            <Account me={me.data} role={role} />
           </div>
-          {LEDGER_ROLES.includes(me.data.role) && !location.pathname.startsWith("/books") && <QuickCreate />}
-          {/* The person's working day: when it started, Start / End my day. Not the CEO's: the boss is
-              outside HR's day (1 Dec). On a phone it is in the side menu instead (Aryan, 1 Dec). */}
-          {wide && me.data.role !== "ceo" && <MyDayButton />}
-          <LiveLocationSender />
-          {/* Every system, as on the sign-in page, left of the profile (Aryan, 1 Dec): another one
-              signs this person out and opens its sign-in, as the old MedReps switch did. */}
-          <SystemsMenu current={workspaceOf(me.data).key} />
-          {/* Always the person signed in: a desk shares its queue, never a login. */}
-          <Account
-            me={me.data}
-            // Under a seller's or a lead's name, their own job (PH Country Mentor, District Sales Coach,
-            // Hospital CHC), not the role's word: a head and a team lead share one role.
-            role={
-              ["team_lead", "manager", "medrep"].includes(me.data.role) && me.data.title
-                ? me.data.title
-                : me.data.roleLabel
-            }
-          />
         </header>
         {me.data && <EmailReminder me={me.data} />}
         {me.data && <TwoStepReminder me={me.data} />}
@@ -443,7 +433,8 @@ export function Shell() {
           />
           <aside
             aria-label={`${space.label} menu`}
-            className="app-sidebar absolute inset-y-0 left-0 sidebar-scroll w-[264px] max-w-[85vw] overflow-y-auto overscroll-contain bg-white shadow-pop"
+            style={sidebarLook}
+            className="app-sidebar absolute inset-y-0 left-0 sidebar-scroll w-[264px] max-w-[85vw] overflow-y-auto overscroll-contain bg-sidebar text-sidebar-foreground shadow-pop"
           >
             {menu(() => setDrawer(false))}
           </aside>
@@ -809,7 +800,7 @@ function MenuList({
             onClick={onPick}
             className={`relative flex h-7 items-center gap-2 rounded-md pr-2 text-[12px] transition-colors ${
               deep ? "pl-7" : "pl-4"
-            } ${on ? "bg-[#e8f6fc] font-semibold text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}
+            } ${on ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}
           >
             <span
               aria-hidden="true"
@@ -840,14 +831,14 @@ function MenuList({
           end={item.to === APP_HOME || item.to.includes("?")}
           onClick={onPick}
           className={({ isActive }) =>
-            `relative mx-auto flex size-10 items-center justify-center rounded-xl transition-colors ${
-              lit(isActive) ? "bg-[#e8f6fc] text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            `relative mx-auto flex size-9 items-center justify-center rounded-md transition-colors ${
+              lit(isActive) ? "bg-sidebar-accent text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             }`
           }
         >
-          <item.icon size={19} aria-hidden="true" />
+          <item.icon size={18} aria-hidden="true" />
           {item.badge && counts && counts[item.badge] > 0 && (
-            <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#1d9fda] ring-2 ring-white" />
+            <span aria-hidden="true" className="absolute top-1 right-1 size-2 rounded-full bg-[#1d9fda] ring-2 ring-sidebar" />
           )}
         </NavLink>
       );
@@ -871,21 +862,23 @@ function MenuList({
         }
         onClick={onPick}
         className={({ isActive }) =>
-          `group relative flex items-center gap-2.5 rounded-lg px-2.5 transition-colors ${
-            inner ? "h-8 text-[12.5px]" : "h-9 text-[13px]"
+          // shadcn's sidebar item (UI guide 3): icon and label, 32px high, the current one on the
+          // sidebar's accent fill in a medium weight.
+          `group relative flex h-8 items-center gap-2 rounded-md px-2 transition-colors ${
+            inner ? "text-[13px]" : "text-sm"
           } ${
             lit(isActive)
-              ? "bg-[#e8f6fc] font-medium text-slate-900"
-              : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+              : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
           }`
         }
       >
         {({ isActive }) => (
           <>
             <item.icon
-              size={inner ? 15 : 17}
+              size={16}
               className={
-                lit(isActive) ? "text-[#1784b5]" : "text-slate-400 group-hover:text-slate-600"
+                lit(isActive) ? "shrink-0 text-[#1784b5]" : "shrink-0 text-slate-500 group-hover:text-slate-700"
               }
               aria-hidden="true"
             />
@@ -919,11 +912,11 @@ function MenuList({
             setFolded((now) => ({ ...now, [item.label]: true }));
             onExpand?.();
           }}
-          className={`mx-auto flex size-10 items-center justify-center rounded-xl transition-colors ${
-            here ? "bg-[#e8f6fc] text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          className={`mx-auto flex size-9 items-center justify-center rounded-md transition-colors ${
+            here ? "bg-sidebar-accent text-[#1784b5]" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
-          <item.icon size={19} aria-hidden="true" />
+          <item.icon size={18} aria-hidden="true" />
         </button>
       );
     const id = `${listId}-${item.label.replace(/\W+/g, "-")}`;
@@ -946,15 +939,15 @@ function MenuList({
             // Opened near the foot of the menu, its list would be out of sight.
             if (!open) requestAnimationFrame(() => box?.scrollIntoView({ block: "nearest" }));
           }}
-          className={`group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors ${
+          className={`group flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
             here
-              ? "font-semibold text-slate-900"
-              : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              ? "font-medium text-slate-900 hover:bg-slate-100"
+              : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
           <item.icon
-            size={17}
-            className={here ? "text-[#1784b5]" : "text-slate-400 group-hover:text-slate-600"}
+            size={16}
+            className={here ? "shrink-0 text-[#1784b5]" : "shrink-0 text-slate-500 group-hover:text-slate-700"}
             aria-hidden="true"
           />
           <span className="flex-1 truncate">{item.label}</span>
@@ -968,7 +961,7 @@ function MenuList({
           />
         </button>
         {open && (
-          <div id={id} className="menu-list mt-0.5 mb-1 ml-[18px] flex flex-col gap-0.5 border-l border-slate-200 pl-2">
+          <div id={id} className="menu-list mt-0.5 mb-1 ml-[15px] flex flex-col gap-0.5 border-l border-slate-200 pl-2">
             {(item.children ?? []).flatMap((child) =>
               // A folder inside a folder (the CEO's Finance › Accounting & BIR) is a folder there
               // too: its pages stay reachable (7 Dec).
@@ -981,231 +974,22 @@ function MenuList({
   };
 
   return (
-    <div className={`flex flex-col gap-0.5 pb-4 ${rail ? "px-2" : "px-3"}`}>
+    <div className="flex flex-col gap-0.5 px-2 pb-4">
       {groups.map((group, index) => (
         <div key={group.title ?? index} className={`flex flex-col ${rail ? "gap-1" : "gap-0.5"}`}>
           {/* In the rail a group's name is a short line between its icons. */}
           {rail && (group.title || group.divider) && <div className="mx-3 my-2 h-px bg-slate-200" aria-hidden="true" />}
+          {/* A group's title: small grey words over its links (UI guide 3). */}
           {!rail && group.title && (
-            <div className="px-2.5 pt-4 pb-1 text-[11px] font-semibold text-slate-700">
+            <div className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">
               {group.title}
             </div>
           )}
-          {!rail && group.divider && <div className="mx-2.5 mt-3 mb-1.5 h-px bg-slate-200" aria-hidden="true" />}
+          {!rail && group.divider && <div className="mx-2 mt-3 mb-1.5 h-px bg-slate-200" aria-hidden="true" />}
           {group.items.map((item) => (item.children ? folder(item) : link(item)))}
         </div>
       ))}
     </div>
-  );
-}
-
-/** The top bar's search: medicines and the customers this person may see. */
-/** What the top search finds for the words typed (two letters or more), as lines to open. */
-function useSearchResults(text: string) {
-  // HR searches people only, by what HR knows them by (26 Nov).
-  const hr = useMe().data?.role === "hr";
-  const hint = hr ? "Search people by name, login ID, email or employee ID" : "Search medicines, customers, orders, invoices, people";
-  const [asked, setAsked] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setAsked(text.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [text]);
-  const found = useQuery({
-    queryKey: ["search", asked],
-    queryFn: () => api<SearchResult>(`/api/search?q=${encodeURIComponent(asked)}`),
-    enabled: asked.length >= 2,
-    placeholderData: (previous) => previous,
-  });
-  const results: { to: string; label: string; sub: string }[] = [
-    // An order code or PO typed: the order first.
-    ...(found.data?.orders ?? []).map((row) => ({
-      to: `/orders/${row.id}`,
-      label: `${row.code} · ${row.customer}`,
-      sub: `Order · ${row.status}`,
-    })),
-    // An invoice number: its order (29 Nov, the walk: "2MG-SI-000017" found nothing).
-    ...(found.data?.invoices ?? []).map((row) => ({
-      to: `/orders/${row.orderId}`,
-      label: `${row.code} · ${row.customer}`,
-      sub: `Invoice of order ${row.orderCode} · ${row.status}`,
-    })),
-    ...(found.data?.people ?? []).map((row) =>
-      hr
-        ? {
-            to: `/hr/people/${row.id}`,
-            label: row.name,
-            sub: [row.left ? "Left" : "Person", row.title, row.team, row.login, row.employeeCode].filter(Boolean).join(" · "),
-          }
-        : row.opens === "page" && row.seatId
-          ? {
-              to: `/my-team/seat/${row.seatId}`,
-              label: row.name,
-              sub: ["Person", row.title, row.team, row.login].filter(Boolean).join(" · "),
-            }
-          : {
-              // Anyone else: a chat with them (29 Nov: the search promised people and found none),
-              // the one already open, else a new one to them.
-              to: row.threadId ? `/messages/${row.threadId}` : `/messages?to=${row.id}`,
-              label: row.name,
-              sub: ["Message", row.title, row.team].filter(Boolean).join(" · "),
-            },
-    ),
-    ...(found.data?.medicines ?? []).map((row) => ({
-      to: `/medicines/${row.id}`,
-      label: medicineLabel(row.name, row.strength),
-      sub: row.sku ? `Medicine · ${row.sku}` : "Medicine",
-    })),
-    ...(found.data?.customers ?? []).map((row) => ({
-      to: `/customers/${row.id}`,
-      label: row.name,
-      // A doctor's PRC number with him (29 Nov: he is found by it too).
-      sub: [row.kind[0]?.toUpperCase() + row.kind.slice(1), row.prc ? `PRC ${row.prc}` : null, row.city].filter(Boolean).join(" · "),
-    })),
-  ];
-  return { hint, asked, found, results };
-}
-
-/** The found lines, or searching, an error, or the "nothing found" picture. */
-function SearchAnswers({ search, go }: { search: ReturnType<typeof useSearchResults>; go: (to: string) => void }) {
-  const { asked, found, results } = search;
-  if (found.isPending) return <div className="px-3 py-2.5 text-ink-2">Searching…</div>;
-  if (found.isError) return <div className="px-3 py-2.5 text-bad">Search didn't work. Try again.</div>;
-  if (results.length === 0)
-    return (
-      <NoResults title={<>No results for &ldquo;{asked}&rdquo;</>} size={104}>
-        Check the spelling, or search by a medicine, a customer, a doctor's PRC number, an order or invoice number, or a person's name.
-      </NoResults>
-    );
-  return (
-    <>
-      {results.map((row) => (
-        <button key={row.to} type="button" onClick={() => go(row.to)} className="flex w-full flex-col px-3 py-1.5 text-left hover:bg-hover">
-          <span className="text-[13px] font-semibold">{row.label}</span>
-          <span className="text-xs text-ink-2">{row.sub}</span>
-        </button>
-      ))}
-    </>
-  );
-}
-
-/** The top bar's search: on a computer the box with its list under it; on a phone only the
- *  magnifier, which opens the search in a window (Aryan, 28 Nov). */
-function SearchBox() {
-  return (
-    <>
-      <div className="hidden w-full sm:block">
-        <SearchInline />
-      </div>
-      <SearchOnPhone />
-    </>
-  );
-}
-
-function SearchInline() {
-  const [text, setText] = useState("");
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-  const search = useSearchResults(text);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-  const where = useLocation();
-  const go = (to: string) => {
-    setOpen(false);
-    setText("");
-    // A customer's page opened from here goes back to the page the search was typed on (29 Nov).
-    navigate(to, { state: { from: `${where.pathname}${where.search}` } });
-  };
-  return (
-    <div ref={box} className="relative w-full">
-      <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-      <input
-        type="search"
-        aria-label={search.hint}
-        title={search.hint}
-        placeholder={search.hint}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") setOpen(false);
-          if (event.key === "Enter" && search.results[0]) go(search.results[0].to);
-        }}
-        className="h-10 w-full rounded-[10px] border border-transparent bg-slate-100 pr-1.5 pl-8 text-[13px] placeholder:text-[14px] placeholder:text-slate-500 sm:placeholder:text-[13px] hover:bg-slate-200/70 focus:border-brand focus:bg-white focus:outline-none sm:pr-3 sm:pl-9"
-      />
-      {open && search.asked.length >= 2 && (
-        <div className="absolute inset-x-0 top-full mt-1 overflow-hidden rounded-xl bg-white py-1 shadow-pop">
-          <SearchAnswers search={search} go={go} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** On a phone: the magnifier; pressed, a window with the search box at its top, what it finds
- *  under it, and before anything is typed a picture saying what can be searched. */
-function SearchOnPhone() {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const navigate = useNavigate();
-  const search = useSearchResults(text);
-  const close = () => {
-    setOpen(false);
-    setText("");
-  };
-  const go = (to: string) => {
-    close();
-    navigate(to);
-  };
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={search.hint}
-        onClick={() => setOpen(true)}
-        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 sm:hidden"
-      >
-        <Search size={18} aria-hidden="true" />
-      </button>
-      {open && (
-        <Dialog round title="Search" onClose={close}>
-          <div className="flex flex-col gap-2">
-            <div className="relative">
-              <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={search.hint}
-                placeholder={search.hint}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && search.results[0]) go(search.results[0].to);
-                }}
-                className="h-11 w-full rounded-[10px] border border-slate-200 bg-slate-50 pr-3 pl-9 text-[14px] placeholder:text-slate-500 focus:border-brand focus:bg-white focus:outline-none"
-              />
-            </div>
-            <div className="-mx-1 max-h-[60dvh] overflow-y-auto">
-              {search.asked.length >= 2 ? (
-                <SearchAnswers search={search} go={go} />
-              ) : (
-                <EmptyState art={<NoResultsArt size={120} />} title="What are you looking for?">
-                  {search.hint}. Type at least two letters.
-                </EmptyState>
-              )}
-            </div>
-          </div>
-        </Dialog>
-      )}
-    </>
   );
 }
 
@@ -1655,11 +1439,41 @@ export function AccountPage() {
   );
 }
 
-function Account({ me, role }: { me: Me; role: string }) {
+/** Midnight (theme.ts): the sidebar near-black. styles.css darkens its greys inside .app-sidebar, but
+ *  shadcn's sidebar names (bg-sidebar, bg-sidebar-accent, text-muted-foreground) are worked out once
+ *  on <html>, so the sidebar sets its own: the current item a soft blue glow, its grey words light. */
+const MIDNIGHT_SIDEBAR = {
+  "--color-sidebar": "#0b1120",
+  "--color-sidebar-foreground": "#d6dce7",
+  "--color-sidebar-accent": "rgb(29 159 218 / 0.18)",
+  "--color-sidebar-accent-foreground": "#f5f7fb",
+  "--color-sidebar-border": "#1a2236",
+  "--color-muted-foreground": "#9aa5ba",
+} as CSSProperties;
+
+/** The account menu's two doors: the circle in the top bar, and the person at the sidebar's foot
+ *  (UI guide 3). Both open the same menu; on a phone both open the Account page instead. */
+function Account({
+  me,
+  role,
+  place = "top",
+  rail = false,
+  onPick,
+}: {
+  me: Me;
+  role: string;
+  place?: "top" | "side";
+  /** The sidebar folded to its rail: the circle only. */
+  rail?: boolean;
+  /** Closes the phone's drawer on the way to the Account page. */
+  onPick?: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  // From the sidebar's foot the menu opens beside the sidebar, its foot level with the button's,
+  // drawn over the page (the sidebar's own box would clip it).
+  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const queries = useQueryClient();
   const wide = useWide();
 
   useEffect(() => {
@@ -1672,40 +1486,92 @@ function Account({ me, role }: { me: Me; role: string }) {
       )
         setOpen(false);
     };
+    // A menu placed by the button's position closes when the window changes size.
+    const away = () => setOpen(false);
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
+    if (place === "side") window.addEventListener("resize", away);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", close);
+      window.removeEventListener("resize", away);
     };
-  }, [open]);
+  }, [open, place]);
+
+  const press = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // On a phone the Account page opens instead of the menu.
+    if (!wide) {
+      onPick?.();
+      navigate("/account");
+      return;
+    }
+    if (place === "side") {
+      const spot = event.currentTarget.getBoundingClientRect();
+      setAt({ left: spot.right + 8, bottom: Math.max(8, window.innerHeight - spot.bottom) });
+    }
+    setOpen((value) => !value);
+  };
+
+  // Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34).
+  const circle = (
+    <span className="relative">
+      <Avatar person={me} />
+      {me.twoStep === false && !me.viewedBy && (
+        <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
+      )}
+    </span>
+  );
 
   return (
     <div ref={box} className="relative">
-      <button
-        type="button"
-        aria-haspopup={wide ? "menu" : undefined}
-        aria-expanded={wide ? open : undefined}
-        // On a phone the Account page opens instead of the menu.
-        onClick={() => (wide ? setOpen((value) => !value) : navigate("/account"))}
-        className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-1 hover:bg-head"
-        aria-label={`${me.name}, ${role}`}
-      >
-        <span className="relative">
-          <Avatar person={me} />
-          {/* Two-step sign-in still off: a dot that stays until it is on (docs/PLAN.md 34). */}
-          {me.twoStep === false && !me.viewedBy && (
-            <span aria-label="Two-step sign-in is off" className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
+      {place === "side" ? (
+        <button
+          type="button"
+          aria-haspopup={wide ? "menu" : undefined}
+          aria-expanded={wide ? open : undefined}
+          onClick={press}
+          title={rail ? `${me.name}, ${role}` : undefined}
+          aria-label={`${me.name}, ${role}`}
+          className={`flex items-center gap-2 rounded-md text-left transition-colors hover:bg-slate-100 ${open ? "bg-slate-100" : ""} ${
+            rail ? "mx-auto size-10 justify-center" : "w-full p-2"
+          }`}
+        >
+          {circle}
+          {!rail && (
+            <>
+              <span className="grid min-w-0 flex-1 leading-tight">
+                <span className="truncate text-sm font-semibold text-slate-900">{me.name}</span>
+                <span className="truncate text-xs text-muted-foreground">{me.email ?? role}</span>
+              </span>
+              <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </>
           )}
-        </span>
-        <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
-      </button>
+        </button>
+      ) : (
+        <Button
+          variant="ghost"
+          aria-haspopup={wide ? "menu" : undefined}
+          aria-expanded={wide ? open : undefined}
+          onClick={press}
+          className={`h-10 gap-1.5 rounded-full px-1 sm:rounded-lg ${open ? "bg-accent" : ""}`}
+          aria-label={`${me.name}, ${role}`}
+        >
+          {circle}
+          <ChevronDown size={15} className="hidden text-slate-400 sm:block" aria-hidden="true" />
+        </Button>
+      )}
       {open && wide && (
         // Laid out as Google's account switcher (27 Nov): the account in use on top with its own Sign
         // out in the same row, the other accounts on this browser below (press to switch, x to
         // remove), Add another account, and Sign out of all accounts at the foot.
         // Never taller than the window: it scrolls inside (10 Dec 2026, several accounts ran off the foot).
-        <div role="menu" className="absolute right-0 mt-2 max-h-[calc(100dvh-5rem)] w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-[13px] shadow-pop">
+        <div
+          role="menu"
+          style={place === "side" && at ? { left: at.left, bottom: at.bottom } : undefined}
+          className={`w-[21rem] overflow-y-auto overscroll-contain rounded-3xl bg-slate-100 p-2 text-left text-[13px] font-normal text-ink shadow-pop ${
+            place === "side" ? "fixed z-50 max-h-[calc(100dvh-1rem)]" : "absolute right-0 mt-2 max-h-[calc(100dvh-5rem)]"
+          }`}
+        >
           <AccountPanel me={me} role={role} onDone={() => setOpen(false)} />
         </div>
       )}

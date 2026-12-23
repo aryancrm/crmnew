@@ -26,17 +26,24 @@ import {
   Search,
   ShieldCheck,
   ShieldOff,
+  Ellipsis,
+  UserRound,
+  X,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
 import { lookAs } from "../shell";
-import { Button, Dialog, Field, PageHead, PageState, Problem, Status, Tabs, timeLabel, useAction } from "../ui";
+import { Badge } from "../components/ui/badge";
+import { Button as UiButton } from "../components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { FacetedFilter } from "../components/ui/faceted-filter";
+import { Input, NativeSelect } from "../components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { Button, Dialog, Field, PageState, Problem, Status, timeLabel, useAction } from "../ui";
 
 const ACCOUNTS = ["admin", "accounts"] as const;
-type View = "all" | "open" | "no_two_step" | "closed";
-type Where = "any" | "field" | "office";
 const PER_PAGE = [10, 25, 50, 100] as const;
 
 export function AdminAccountsPage() {
@@ -47,10 +54,10 @@ export function AdminAccountsPage() {
     // Typing in the search keeps the table on screen while the next answer comes.
     placeholderData: (previous) => previous,
   });
-  const [view, setView] = useState<View>("all");
-  const [where, setWhere] = useState<Where>("any");
-  // Employee (with an Employee ID) or non-employee account (PLAN 52: the Employee ID is the switch).
-  const [kind, setKind] = useState<"any" | "employee" | "nonemployee">("any");
+  // Filters (PLAN 52, shadcn/ui's dashed buttons): status, employee or not, field or office.
+  const [statuses, setStatuses] = useState<string[]>(["active"]);
+  const [kinds, setKinds] = useState<string[]>([]);
+  const [wheres, setWheres] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<number>(25);
   const [making, setMaking] = useState(false);
@@ -62,19 +69,21 @@ export function AdminAccountsPage() {
   const data = query.data;
   if (!data) return <PageState query={query} what="the accounts" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
+  const statusOf: Record<string, (one: AdminAccount) => boolean> = {
+    active: (one) => one.active,
+    open: (one) => one.open,
+    no_two_step: (one) => one.active && !one.twoStep,
+    closed: (one) => !one.active,
+  };
   const shown = data.accounts.filter(
     (one) =>
-      (view === "open" ? one.open : view === "no_two_step" ? one.active && !one.twoStep : view === "closed" ? !one.active : one.active) &&
-      (where === "any" || one.works === where) &&
-      (kind === "any" || (kind === "employee") === Boolean(one.employeeCode)),
+      (!statuses.length || statuses.some((key) => statusOf[key]?.(one))) &&
+      (!wheres.length || wheres.includes(one.works ?? "")) &&
+      (!kinds.length || kinds.includes(one.employeeCode ? "employee" : "nonemployee")),
   );
   const pages = Math.max(1, Math.ceil(shown.length / perPage));
   const current = Math.min(page, pages);
   const rowsHere = shown.slice((current - 1) * perPage, current * perPage);
-  const pick = (next: View) => {
-    setView(next);
-    setPage(1);
-  };
 
   const newPassword = (one: AdminAccount) =>
     action.run(async () => {
@@ -89,226 +98,257 @@ export function AdminAccountsPage() {
     });
 
   return (
-    <div>
-      <PageHead
-        title="Users"
-        sub="Every user account and its sign-in security. Employees get their user account when HR adds them; non-employee accounts have no Employee ID."
-        actions={
-          <Button onClick={() => setMaking(true)}>
-            <Plus size={16} aria-hidden="true" /> New HR or CEO login
-          </Button>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs
-            value={view}
-            onChange={pick}
-            tabs={[
-              { key: "all", label: "Active", count: data.counts.all },
-              ...(data.counts.open || view === "open" ? [{ key: "open" as const, label: "Unassigned", count: data.counts.open }] : []),
-              { key: "no_two_step", label: "Two-step off", count: data.counts.noTwoStep },
-              { key: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-          <div role="radiogroup" aria-label="Where they work" className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[13px]">
-            {(
-              [
-                { key: "any", label: "Everyone", icon: null, count: null },
-                { key: "field", label: "Field", icon: MapPin, count: data.counts.field },
-                { key: "office", label: "Office", icon: Building2, count: data.counts.office },
-              ] as const
-            ).map((one) => {
-              const on = where === one.key;
-              const Icon = one.icon;
-              return (
-                <button
-                  key={one.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => {
-                    setWhere(one.key);
-                    setPage(1);
-                  }}
-                  className={`inline-flex h-full items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                    on ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {Icon && <Icon size={14} aria-hidden="true" />}
-                  {one.label}
-                  {one.count !== null && <span className={`tabular-nums ${on ? "text-white/70" : "text-slate-400"}`}>{one.count}</span>}
-                </button>
-              );
-            })}
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-500">
-            Type
-            <select
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value as typeof kind);
-                setPage(1);
-              }}
-              className="field h-9 w-auto pr-8"
-            >
-              <option value="any">All</option>
-              <option value="employee">Employees</option>
-              <option value="nonemployee">Non-employee accounts</option>
-            </select>
-          </label>
-          <label className="relative">
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-            <input
-              aria-label="Search accounts"
-              type="search"
-              value={q}
-              onChange={(event) => {
-                setQ(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Filter users..."
-              className="field h-9 w-72 pl-9"
-            />
-          </label>
-          </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
+          <p className="text-muted-foreground">Every user account and its sign-in security. Employees get theirs when HR adds them; non-employee accounts have no Employee ID.</p>
         </div>
-      </PageHead>
-      <Problem message={action.problem?.message} />
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1120px] text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              <tr>
-                <th scope="col" className="min-w-[16rem] px-4 py-3">
-                  User
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Type
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Work email
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Status
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Two-step sign-in
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Last sign-in
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Created
-                </th>
-                <th scope="col" className="w-14 px-4 py-3">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rowsHere.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                    {q.trim()
-                      ? `No account matches "${q.trim()}".`
-                      : view === "open"
-                        ? "Every account is assigned to an employee."
-                        : "No accounts in this view."}
-                  </td>
-                </tr>
-              )}
-              {rowsHere.map((one) => {
-                const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
-                return (
-                  <tr key={one.id} className="border-t border-slate-100 hover:bg-slate-50/60">
-                    <td className="px-4 py-3">
-                      {one.open ? (
-                        <span className="text-slate-400">Waiting for HR</span>
-                      ) : (
-                        <>
-                          {/* The name opens the whole record, the same page HR works on (PLAN 52). */}
-                          <Link to={`/hr/people/${one.id}`} className="font-semibold text-slate-900 hover:text-brand-dark hover:underline">
-                            {one.name}
-                          </Link>
-                          <div className="text-xs text-slate-500">{one.roleLabel}</div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                            <WorkTag works={one.works} />
-                            <span className="min-w-0">{one.seat || "Not on the org chart yet"}</span>
-                          </div>
-                        </>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <WhoTip name={one.open ? "Unassigned account" : one.name} sub={one.open ? "Not given to an employee yet" : one.roleLabel}>
-                        {one.employeeCode ? (
-                          <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[11.5px] font-semibold text-slate-700 tabular-nums">Employee · {one.employeeCode}</span>
-                        ) : (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600">Non-employee account</span>
-                        )}
-                      </WhoTip>
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">{one.email ?? <span className="text-slate-400">No user account</span>}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-col items-start gap-1">
-                        {!one.active ? (
-                          <Status>Deactivated</Status>
-                        ) : locked ? (
-                          <Status tone="bad">Locked</Status>
-                        ) : one.open ? (
-                          <Status tone="warn">Unassigned</Status>
-                        ) : (
-                          <Status tone="good">Active</Status>
-                        )}
-                        {one.active && one.mustChangePassword && <span className="text-xs text-slate-500">Temporary password</span>}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">{one.twoStep ? <Status tone="good">On</Status> : <Status>Off</Status>}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">
-                      {one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-slate-400">Never</span>}
-                      {one.sessions > 0 && (
-                        <div className="text-xs text-slate-500">
-                          {one.sessions} active {one.sessions === 1 ? "session" : "sessions"}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">{timeLabel(one.madeAt)}</td>
-                    <td className="px-4 py-3 text-right">
-                      {one.active && (
-                        <RowMenu
-                          label={`Actions for ${one.email ?? one.name}`}
-                          items={[
-                            !one.open && one.role !== "admin"
-                              ? { icon: Eye, label: "View as user", hint: "Look only; act after your own password", onSelect: () => void lookAs(one.id) }
-                              : null,
-                            { icon: Mail, label: "Change work email", onSelect: () => setEmailOf(one) },
-                            { icon: KeyRound, label: "Reset password", disabled: action.busy, onSelect: () => void newPassword(one) },
-                            one.sessions > 0
-                              ? { icon: LogOut, label: "Sign out of all devices", disabled: action.busy, onSelect: () => void signOut(one) }
-                              : null,
-                            one.twoStep ? { icon: ShieldOff, label: "Reset two-step verification", danger: true, onSelect: () => setTwoStepOf(one) } : null,
-                          ]}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <Pager
-          page={current}
-          perPage={perPage}
-          total={shown.length}
-          onPage={setPage}
-          onPer={(per) => {
-            setPerPage(per);
+        <UiButton onClick={() => setMaking(true)}>
+          <Plus /> New HR or CEO login
+        </UiButton>
+      </div>
+
+      {/* The data table's toolbar (shadcn/ui, PLAN 52): a text filter and dashed filter buttons with counts. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label="Filter users"
+          value={q}
+          onChange={(event) => {
+            setQ(event.target.value);
             setPage(1);
           }}
+          placeholder="Filter users..."
+          className="h-8 w-[150px] lg:w-[250px]"
         />
+        <FacetedFilter
+          title="Status"
+          selected={statuses}
+          onChange={(next) => {
+            setStatuses(next);
+            setPage(1);
+          }}
+          options={[
+            { value: "active", label: "Active", count: data.counts.all },
+            ...(data.counts.open ? [{ value: "open", label: "Unassigned", count: data.counts.open }] : []),
+            { value: "no_two_step", label: "Two-step off", count: data.counts.noTwoStep },
+            { value: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
+          ]}
+        />
+        <FacetedFilter
+          title="Type"
+          selected={kinds}
+          onChange={(next) => {
+            setKinds(next);
+            setPage(1);
+          }}
+          options={[
+            { value: "employee", label: "Employee", count: data.accounts.filter((one) => one.employeeCode).length },
+            { value: "nonemployee", label: "Non-employee", count: data.accounts.filter((one) => !one.employeeCode).length },
+          ]}
+        />
+        <FacetedFilter
+          title="Works"
+          selected={wheres}
+          onChange={(next) => {
+            setWheres(next);
+            setPage(1);
+          }}
+          options={[
+            { value: "field", label: "Field", count: data.counts.field },
+            { value: "office", label: "Office", count: data.counts.office },
+          ]}
+        />
+        {(statuses.length !== 1 || statuses[0] !== "active" || kinds.length > 0 || wheres.length > 0 || q) && (
+          <UiButton
+            variant="ghost"
+            size="sm"
+            className="h-8 px-2 lg:px-3"
+            onClick={() => {
+              setStatuses(["active"]);
+              setKinds([]);
+              setWheres([]);
+              setQ("");
+              setPage(1);
+            }}
+          >
+            Reset <X />
+          </UiButton>
+        )}
       </div>
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
+      <Problem message={action.problem?.message} />
+
+      <div className="overflow-hidden rounded-md border border-border bg-card">
+        <Table className="min-w-[1000px]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-4">User</TableHead>
+              <TableHead>Work email</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Two-step</TableHead>
+              <TableHead>Last sign-in</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="w-12">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rowsHere.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                  No results.
+                </TableCell>
+              </TableRow>
+            )}
+            {rowsHere.map((one) => {
+              const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
+              return (
+                <TableRow key={one.id}>
+                  <TableCell className="pl-4">
+                    {one.open ? (
+                      <span className="text-muted-foreground">Unassigned · waiting for HR</span>
+                    ) : (
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-tint text-xs font-semibold text-brand-dark">
+                          {one.name
+                            .split(" ")
+                            .map((word) => word[0])
+                            .slice(0, 2)
+                            .join("")}
+                        </span>
+                        <div className="min-w-0">
+                          {/* The name opens the whole record, the page HR works on (PLAN 52). */}
+                          <Link to={`/hr/people/${one.id}`} className="block font-medium hover:underline">
+                            {one.name}
+                          </Link>
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <WorkTag works={one.works} />
+                            {one.roleLabel}
+                            {one.seat ? ` · ${one.seat}` : ""}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell>{one.email ?? <span className="text-muted-foreground">No user account</span>}</TableCell>
+                  <TableCell>{one.employeeCode ? <Badge variant="outline">Employee · {one.employeeCode}</Badge> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
+                  <TableCell>{one.twoStep ? <Badge variant="good">On</Badge> : <Badge variant="outline">Off</Badge>}</TableCell>
+                  <TableCell>
+                    {one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-muted-foreground">Never</span>}
+                    {one.sessions > 0 && (
+                      <span className="block text-xs text-muted-foreground">
+                        {one.sessions} active {one.sessions === 1 ? "session" : "sessions"}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col items-start gap-1">
+                      {!one.active ? (
+                        <Badge variant="bad">Deactivated</Badge>
+                      ) : locked ? (
+                        <Badge variant="bad">Locked</Badge>
+                      ) : one.open ? (
+                        <Badge variant="warn">Unassigned</Badge>
+                      ) : one.mustChangePassword ? (
+                        <Badge variant="info">Temporary password</Badge>
+                      ) : (
+                        <Badge variant="good">Active</Badge>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {one.active && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <UiButton variant="ghost" size="icon-sm" aria-label={`Actions for ${one.email ?? one.name}`}>
+                            <Ellipsis />
+                          </UiButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-60">
+                          {!one.open && (
+                            <DropdownMenuItem asChild>
+                              <Link to={`/hr/people/${one.id}`}>
+                                <UserRound /> View employee record
+                              </Link>
+                            </DropdownMenuItem>
+                          )}
+                          {!one.open && one.role !== "admin" && (
+                            <DropdownMenuItem onSelect={() => void lookAs(one.id)}>
+                              <Eye /> View as user
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onSelect={() => setEmailOf(one)}>
+                            <Mail /> Change work email
+                          </DropdownMenuItem>
+                          <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
+                            <KeyRound /> Reset password
+                          </DropdownMenuItem>
+                          {one.sessions > 0 && (
+                            <DropdownMenuItem disabled={action.busy} onSelect={() => void signOut(one)}>
+                              <LogOut /> Sign out of all devices
+                            </DropdownMenuItem>
+                          )}
+                          {one.twoStep && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem variant="destructive" onSelect={() => setTwoStepOf(one)}>
+                                <ShieldOff /> Reset two-step verification
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      {/* The table's footer (shadcn/ui): how many, rows per page, the pages. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm">
+        <span className="text-muted-foreground">{shown.length} users</span>
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2">
+            Rows per page
+            <NativeSelect
+              value={perPage}
+              onChange={(event) => {
+                setPerPage(Number(event.target.value));
+                setPage(1);
+              }}
+              className="h-8 w-20"
+            >
+              {PER_PAGE.map((one) => (
+                <option key={one} value={one}>
+                  {one}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <span className="font-medium">
+            Page {current} of {pages}
+          </span>
+          <div className="flex gap-1">
+            <UiButton variant="outline" size="icon-sm" aria-label="First page" disabled={current <= 1} onClick={() => setPage(1)}>
+              <ChevronsLeft />
+            </UiButton>
+            <UiButton variant="outline" size="icon-sm" aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+              <ChevronLeft />
+            </UiButton>
+            <UiButton variant="outline" size="icon-sm" aria-label="Next page" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+              <ChevronRight />
+            </UiButton>
+            <UiButton variant="outline" size="icon-sm" aria-label="Last page" disabled={current >= pages} onClick={() => setPage(pages)}>
+              <ChevronsRight />
+            </UiButton>
+          </div>
+        </div>
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck size={14} aria-hidden="true" /> Every change on this page is recorded in the Audit under your name.
       </p>
 

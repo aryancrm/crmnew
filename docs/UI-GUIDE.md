@@ -28,7 +28,17 @@ moves over when it is next worked on, not all at once.
 6. **Self-service lives in the account menu** (top right avatar: My payslips, My leave, Request a
    form, My documents), not in a department's sidebar.
 
-## 3. Patterns (shadcn/ui, neutral)
+## 3. Patterns (shadcn/ui)
+
+**The library (23 Dec 2026, the developer: "yung library ready made na onting patch change na lang
+at proper ux pa").** The app uses shadcn/ui itself: its components are in
+`apps/web/src/components/ui/` (button, badge, input and NativeSelect, label, separator, checkbox,
+card, table, dropdown-menu, dialog, popover, command, tabs, and the data table's FacetedFilter),
+built on Radix UI and cmdk. Their colour names (`primary`, `accent`, `muted`, `border`, `sidebar`…)
+are set in `src/styles.css` to ours: the brand blue is primary, its tint the accent, slate the
+greys, and the dark theme follows. New screens use these; a page moving over swaps its own parts
+for them. Badges carry the app's colourful status tones (`good`, `info`, `warn`, `bad`, `grey`).
+
 
 | Part | How it looks and behaves |
 |---|---|

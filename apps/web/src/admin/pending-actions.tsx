@@ -9,7 +9,10 @@ import { Mail, UserRoundX } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { Button, Dialog, Panel, Problem, useAction } from "../ui";
+import { Badge } from "../components/ui/badge";
+import { Button as UiButton } from "../components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
+import { Button, Dialog, Problem, useAction } from "../ui";
 
 const when = (at: string) => new Date(at).toLocaleString("en-PH", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -21,14 +24,19 @@ export function AdminActions() {
   const done = (actions.data ?? []).filter((one) => one.doneAt).slice(0, 3);
   return (
     <div className="grid gap-4 xl:grid-cols-5">
-      <Panel className="xl:col-span-3" title="Pending actions" count={waiting.length}>
-        <div className="divide-y divide-slate-100">
-          {!actions.data && <p className="px-4 py-4 text-sm text-slate-500">Loading…</p>}
+      <Card className="gap-4 xl:col-span-3">
+        <CardHeader>
+          <CardTitle>Pending actions</CardTitle>
+          <CardDescription>Work email transfers requested by HR.</CardDescription>
+          <CardAction>{waiting.length > 0 && <Badge variant="info">{waiting.length} waiting</Badge>}</CardAction>
+        </CardHeader>
+        <CardContent className="divide-y divide-border px-0">
+          {!actions.data && <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>}
           {actions.data && waiting.length === 0 && (
-            <p className="px-4 py-4 text-sm text-slate-500">No pending actions. When HR reassigns a designation, its work email transfer appears here.</p>
+            <p className="px-6 py-4 text-sm text-muted-foreground">No pending actions. When HR reassigns a designation, its work email transfer appears here.</p>
           )}
           {[...waiting, ...done].map((one) => (
-            <div key={one.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${one.doneAt ? "opacity-60" : ""}`}>
+            <div key={one.id} className={`flex flex-wrap items-center gap-3 px-6 py-3 ${one.doneAt ? "opacity-60" : ""}`}>
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-tint text-brand-dark">
                 <Mail size={17} aria-hidden="true" />
               </span>
@@ -43,23 +51,28 @@ export function AdminActions() {
                 </p>
               </div>
               {one.doneAt ? (
-                <span className="rounded-full bg-good-tint px-2 py-0.5 text-[11.5px] font-semibold text-good">Completed</span>
+                <Badge variant="good">Completed</Badge>
               ) : (
-                <Button variant="primary" small onClick={() => setOpen(one)}>
+                <UiButton size="sm" onClick={() => setOpen(one)}>
                   Transfer
-                </Button>
+                </UiButton>
               )}
             </div>
           ))}
-        </div>
-      </Panel>
-      <Panel
-        className="xl:col-span-2"
-        title="Accounts requiring attention"
-        count={attention.data ? attention.data.noEmployeeId.length + attention.data.noAccount.length + attention.data.sameEmail.length : undefined}
-      >
-        <div className="divide-y divide-slate-100">
-          {!attention.data && <p className="px-4 py-4 text-sm text-slate-500">Loading…</p>}
+        </CardContent>
+      </Card>
+      <Card className="gap-4 xl:col-span-2">
+        <CardHeader>
+          <CardTitle>Accounts requiring attention</CardTitle>
+          <CardDescription>To put right in HR or here.</CardDescription>
+          {attention.data && (
+            <CardAction>
+              <Badge variant="bad">{attention.data.noEmployeeId.length + attention.data.noAccount.length + attention.data.sameEmail.length}</Badge>
+            </CardAction>
+          )}
+        </CardHeader>
+        <CardContent className="divide-y divide-border px-0">
+          {!attention.data && <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>}
           {attention.data && (
             <>
               <AttentionGroup title="No Employee ID" note="An employee to complete in HR, or a non-employee account." list={attention.data.noEmployeeId} />
@@ -67,8 +80,8 @@ export function AdminActions() {
               <AttentionGroup title="Same email on two accounts" note="Change one of them." list={attention.data.sameEmail} />
             </>
           )}
-        </div>
-      </Panel>
+        </CardContent>
+      </Card>
       {open && <TransferEmail action={open} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -78,10 +91,10 @@ function AttentionGroup({ title, note, list }: { title: string; note: string; li
   const [all, setAll] = useState(false);
   const shown = all ? list : list.slice(0, 5);
   return (
-    <div className="px-4 py-3">
+    <div className="px-6 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-slate-900">{title}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${list.length ? "bg-bad-tint text-bad" : "bg-good-tint text-good"}`}>{list.length}</span>
+        <Badge variant={list.length ? "bad" : "good"}>{list.length}</Badge>
       </div>
       {list.length === 0 ? (
         <p className="mt-0.5 text-[12.5px] text-slate-500">None.</p>

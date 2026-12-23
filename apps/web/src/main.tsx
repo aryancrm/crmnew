@@ -43,7 +43,7 @@ import { FieldReportPage } from "./field/report";
 import { TodayPage } from "./field/today";
 import { FieldDashboardPage } from "./field/dashboard";
 import { Home } from "./home/home";
-import { HrPeoplePage, HrPersonPage } from "./hr/people";
+import { HrNewEmployeePage, HrPeoplePage, HrPersonPage } from "./hr/people";
 import { HrPositionsPage } from "./hr/positions";
 import { VacantSeatsPage } from "./org/vacant-seats";
 import { HrSchedulesPage } from "./hr/schedules";
@@ -488,6 +488,7 @@ createRoot(root).render(
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="people-overview" element={<PeopleOverviewPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
+            <Route path="hr/people/new" element={<HrNewEmployeePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />
             <Route path="vacant-seats" element={<VacantSeatsPage />} />
