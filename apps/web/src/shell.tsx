@@ -22,6 +22,10 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  CalendarDays,
+  ClipboardList,
+  FileText,
+  ReceiptText,
   ArrowLeftRight,
   ChevronDown,
   ChevronLeft,
@@ -58,6 +62,7 @@ import { UndoConfirmBar } from "./finance/undo";
 import { MyDayButton } from "./hr/parts";
 import { DayGate } from "./me/day-start";
 import { allItems, APP_HOME, type Badge, folderOpen, hasPortal, inPortal, withGivenApps, withPermissions, type MenuGroup, type MenuItem, PORTAL, spaceFor, workspaceApps } from "./menus";
+import { SectionTabs } from "./section-tabs";
 import { LEDGER_ROLES } from "./books/kinds";
 import { QuickCreate } from "./books/shell";
 import { EmptyState, NoResults, NoResultsArt } from "./no-results";
@@ -415,6 +420,8 @@ export function Shell() {
             <PageBack trail={trailOf(space, location.pathname, location.search)} />
           )}
           {/* The page once the area names are read, so none draws an HQ by the wrong name. */}
+          {/* Pages under one sidebar link, as tabs over each of them (PLAN 52). */}
+          <SectionTabs space={space} />
           {namesRead ? (
             <PageProblem at={location.pathname + location.search}>
               <Outlet />
@@ -582,8 +589,9 @@ const CARD_PAGES = new Set(["/field/holidays", "/field/follow-ups", "/field/day-
  *  navigates inside that page"). */
 function isMainPage(space: { groups: MenuGroup[] }, pathname: string): boolean {
   if (CARD_PAGES.has(pathname)) return true;
+  // A tab's page is a menu page too (PLAN 52): its way back is the tabs, not a trail.
   return space.groups.some((group) =>
-    group.items.some((item) => [item, ...(item.children ?? [])].some((one) => one.to.split("?")[0] === pathname)),
+    group.items.some((item) => [item, ...(item.children ?? []), ...(item.tabs ?? [])].some((one) => one.to.split("?")[0] === pathname)),
   );
 }
 
@@ -1474,6 +1482,31 @@ function AccountPanel({ me, role, onDone, page = false }: { me: Me; role: string
                 <span className="flex-1">Security</span>
                 <span className={`text-xs font-semibold ${me.twoStep ? "text-good" : "text-warn"}`}>{me.twoStep ? "2FA on" : "2FA off"}</span>
               </button>
+              {/* Everyone's own HR pages (PLAN 52, 23 Dec 2026): here for every employee, so no
+                  department's sidebar carries them (HR's My Workspace moved here). */}
+              {hasPortal(me) && (
+                <div className="mt-1 border-t border-line-soft pt-1">
+                  {[
+                    { to: "/me/payslips", label: "My payslips", icon: ReceiptText },
+                    { to: "/me/leave", label: "My leave", icon: CalendarDays },
+                    { to: "/me/leave?of=forms", label: "Request a form", icon: ClipboardList },
+                    { to: "/me/documents", label: "My documents", icon: FileText },
+                  ].map((one) => (
+                    <button
+                      key={one.to}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onDone();
+                        navigate(one.to);
+                      }}
+                      className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover"
+                    >
+                      <one.icon size={16} aria-hidden="true" /> {one.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
           {/* The theme (Aryan, 26 Nov): Light, Dark, or Midnight (only the sidebar dark). */}

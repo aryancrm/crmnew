@@ -44,9 +44,10 @@ moves over when it is next worked on, not all at once.
 | Toast | Bottom right, white card: a bold first line, a grey second line. |
 | Empty state | "No results." in the table; a page without content yet says what goes there. |
 
-**Look.** Inter, neutral greys (zinc), white ground, 1px light borders, 6-12px radius, a dark
-primary button. **Open:** whether the whole app takes this neutral look, or keeps Bishnoi One's
-blue (#1d9fda) and Poppins inside these patterns. Decide before the first page is built.
+**Look (decided 23 Dec 2026).** The patterns above in **Bishnoi One's own colour and font**: Poppins,
+the brand blue (#1d9fda) for the primary button and the current menu item, slate greys, white
+ground, 1px light borders, 6-16px radius. One look across the app while pages move over; the mock
+shows the patterns in neutral greys and Inter only because it was drawn from the template.
 
 ## 4. The two apps after the change
 
@@ -62,7 +63,12 @@ Organization · Documents · Reports.
 | Organization | Org chart · **Designations** (with their territory; Vacant filter) · Job titles | Org Chart, Seat Assignments, Vacant Seats, Sales Areas, Job Titles, Sales Channels |
 | Reports | HR · Attendance · Custom | HR Reports, Attendance Report, Custom Reports |
 
-Order Approvers moves to the Admin's Settings → Sales. My Workspace moves to the account menu.
+Order Approvers stays HR's (PLAN 35: HR sets who approves which Division), as a tab of Organization.
+My Workspace moves to the account menu (My payslips, My leave, Request a form, My documents).
+
+**Built 23 Dec (step 1):** both menus, the tabs over each section's pages (`tabbed` in
+`apps/web/src/menus.ts`, drawn by `section-tabs.tsx`), and the account menu's own pages. The pages
+themselves are unchanged; they move to the new patterns one by one.
 
 **Admin Console (7):** Dashboard · Users · Access Control · Security · Audit · Settings · System
 Health.
@@ -74,7 +80,7 @@ Health.
 | Access Control | Roles · Assignments · Groups · App access · Data access · Policies · Reviews | Roles, Accessibility, Groups, App access, More rules |
 | Security | Password policy · Sessions · Two-step | Security policy |
 | Audit | Activity log · Recycle bin | Activity log, Recycle bin |
-| Settings | Company · Sales (orders, customer form, order approvers) · Integrations (online pages, mail, calls) | Company details, Orders settings, Customer form, Online pages & mail, Calls |
+| Settings | Company · Orders · Customer form · Online pages & mail · Calls | Company details, Orders settings, Customer form, Online pages & mail, Calls |
 | System Health | Data checks · Performance | Data checks, Slow screens |
 
 Organization and Company flow leave the Admin menu (HR owns the chart; the CEO reads the flow).
