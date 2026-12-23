@@ -23,8 +23,10 @@ import {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SHORT = MONTHS.map((one) => one.slice(0, 3));
 const WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+// Drawn as the app's .field (slate-300 border, the border turns blue on focus): one box, the
+// icon inside it, never a second ring around the text part.
 const BOX =
-  "flex h-10 w-full items-center rounded-lg border border-slate-200 bg-white text-sm text-slate-900 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15";
+  "flex min-h-10 w-full items-center rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900 transition focus-within:border-brand focus-within:shadow-[0_0_0_1px_var(--color-brand)]";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
@@ -142,7 +144,7 @@ function Shell({
   children: ReactNode;
 }) {
   return (
-    <div ref={boxRef} className={`${BOX} ${disabled ? "bg-slate-50 text-slate-500" : ""}`}>
+    <div ref={boxRef} className={`${BOX} ${disabled ? "bg-slate-50 text-slate-400" : ""}`}>
       {children}
       <button
         type="button"
@@ -150,7 +152,7 @@ function Shell({
         disabled={disabled}
         onClick={onIcon}
         aria-hidden
-        className="grid h-full w-9 shrink-0 place-items-center text-slate-500 hover:text-brand disabled:hover:text-slate-500"
+        className="in-bar grid w-9 shrink-0 self-stretch place-items-center text-slate-500 hover:text-brand disabled:hover:text-slate-500"
       >
         {icon}
       </button>
@@ -249,7 +251,7 @@ export function DateInput({
             setText(event.target.value);
           }}
           onBlur={() => typing && settle()}
-          className="h-full min-w-0 flex-1 rounded-l-lg bg-transparent px-3 outline-none placeholder:text-slate-400"
+          className="in-bar h-full min-w-0 flex-1 self-stretch rounded-l-lg border-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
         />
       </Shell>
       {open && (
@@ -427,7 +429,7 @@ export function TimeInput({
             setText(event.target.value);
           }}
           onBlur={() => typing && settle()}
-          className="h-full min-w-0 flex-1 rounded-l-lg bg-transparent px-3 outline-none placeholder:text-slate-400"
+          className="in-bar h-full min-w-0 flex-1 self-stretch rounded-l-lg border-0 bg-transparent px-3 shadow-none outline-none placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
         />
       </Shell>
       {open && (
