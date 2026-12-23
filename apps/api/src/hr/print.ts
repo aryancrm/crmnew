@@ -21,6 +21,7 @@ import type {
   LeaveKind,
   Me,
   MySignature,
+  ObDetails,
   OtType,
   Printout,
 } from "../types";
@@ -349,10 +350,23 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
   const fields: Printout["fields"] = [{ label: "Date", value: dayWords(row.day) }];
   let table: Printout["table"] = null;
   const times = row.from && row.to ? `${clockWords(row.from)} – ${clockWords(row.to)}` : null;
-  if (row.kind === "ob") {
+  const filed = row.details as Partial<ObDetails & { activities: EodActivity[] }> | null;
+  if (row.kind === "ob" && filed?.stops) {
+    fields.push({ label: "Whole or half day", value: filed.dayWeight === 0.5 ? "Half day" : "Whole day" });
+    table = {
+      head: ["From", "To (destination)", "Purpose", "Departure", "Return"],
+      rows: filed.stops.map((one) => [
+        one.from ?? "",
+        one.to,
+        one.purpose,
+        clockWords(one.departure),
+        one.return ? clockWords(one.return) : "",
+      ]),
+    };
+  } else if (row.kind === "ob") {
     fields.push({ label: "Time", value: times ?? "—" }, { label: "Where", value: row.place ?? "—" });
     fields.push({ label: "Purpose", value: row.reason });
-  } else if (row.kind === "wfh") {
+  } else if (row.kind === "wfh" && !filed?.activities) {
     fields.push({ label: "Purpose", value: row.reason });
   } else if (row.kind === "ot") {
     const minutes = row.otMinutes ?? 0;
@@ -367,8 +381,8 @@ export async function formPrintout(db: Database, me: Me, formId: number): Promis
       { label: "Reason", value: row.reason },
     );
     if (row.headBy) fields.push({ label: "Filed by (Head Requisition)", value: row.headBy });
-  } else if (row.kind === "eod") {
-    fields.push({ label: "Purpose or project", value: row.reason });
+  } else if (row.kind === "eod" || row.kind === "wfh") {
+    fields.push({ label: "General purpose / project", value: row.reason });
     const activities = (row.details as { activities?: EodActivity[] } | null)?.activities ?? [];
     table = {
       head: ["Time in", "Time out", "Location", "Details", "Deadline", "Remarks"],

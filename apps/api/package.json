@@ -10,6 +10,7 @@
     "./divisions": "./src/orders/divisions.ts",
     "./late": "./src/orders/late.ts",
     "./work-time": "./src/hr/work-time.ts",
+    "./leave-rules": "./src/hr/leave-rules.ts",
     "./phone": "./src/phone.ts",
     "./workspaces": "./src/auth/workspaces.ts",
     "./mr": "./src/mr/words.ts",

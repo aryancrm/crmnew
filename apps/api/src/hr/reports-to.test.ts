@@ -10,7 +10,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import { signEveryone } from "./sign-for-tests";
+import { aheadDay, oneActivity, signEveryone } from "./sign-for-tests";
 import type { FormList, HrPerson, LeaveList, Me, Profile } from "../types";
 import { DEFAULT_SCHEDULE, isWorkDay } from "./work-time";
 
@@ -161,7 +161,7 @@ describe("Reports To picked by hand", () => {
     expect((await send("irene", `/api/hr/leave/${leaveId}/decide`, { approve: true })).status).toBe(200);
     expect((await send("jane", `/api/hr/leave/${leaveId}/decide`, { approve: true })).status).toBe(409);
 
-    expect((await send("marco", "/api/hr/forms", { kind: "wfh", day: past[0], reason: "Stock count at home" })).status).toBe(200);
+    expect((await send("marco", "/api/hr/forms", { kind: "wfh", day: aheadDay(0), reason: "Stock count at home", activities: oneActivity() })).status).toBe(200);
     for (const who of ["jane", "fiona", "irene"]) expect(await told(who, "form_request"), who).toBe(1);
     const forms = await read<FormList>("irene", "/api/hr/forms/list?view=waiting");
     const formId = forms.lines.find((one) => one.person.id === ids.marco)?.id;

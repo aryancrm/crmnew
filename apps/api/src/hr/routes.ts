@@ -48,6 +48,7 @@ import {
   formList,
   myForms,
   overtimeDay,
+  coworkers,
   requestForm,
   resendForm,
   returnForm,
@@ -330,6 +331,8 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       await overtimeDay(db, c.get("me"), c.req.query("day") ?? "", Number.isInteger(forId) && forId > 0 ? forId : null),
     );
   });
+  // The Incident Report's Persons involved: everyone at work, by name only.
+  app.get("/api/hr/forms/coworkers", async (c) => c.json(await coworkers(db, c.get("me"))));
   app.get("/api/hr/forms/list", async (c) =>
     c.json(
       await formList(db, c.get("me"), { view: c.req.query("view"), month: c.req.query("month") }),
@@ -339,7 +342,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     timeIn: z.string().max(5),
     timeOut: z.string().max(5),
     location: words(200),
-    details: z.string().max(2000),
+    details: z.string().max(50000),
     deadline: words(200),
     remarks: words(500),
   });
@@ -356,7 +359,20 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       })
       .nullish(),
     forPersonId: z.number().int().positive().nullish(),
-    activities: z.array(activity).max(31).nullish(),
+    stops: z
+      .array(
+        z.object({
+          from: words(300),
+          to: z.string().max(300),
+          purpose: z.string().max(300),
+          departure: z.string().max(5),
+          return: z.string().max(5).nullish(),
+        }),
+      )
+      .max(16)
+      .nullish(),
+    dayWeight: z.number().nullish(),
+    activities: z.array(activity).max(201).nullish(),
     incident: z
       .object({
         time: z.string().max(5),

@@ -11,7 +11,7 @@ import Docxtemplater from "docxtemplater";
 import PizZip from "pizzip";
 import sharp from "sharp";
 import { type Database, rows } from "../db/index";
-import type { EodActivity, FormInput, FormKind, IncidentDetails, Me } from "../types";
+import type { EodActivity, FormDetails, FormInput, FormKind, IncidentDetails, Me } from "../types";
 import { readForm } from "./forms";
 import { OT_TYPES } from "./leave-rules";
 import { formPaper, signatureAt } from "./print";
@@ -319,7 +319,7 @@ type Paper = {
   to: string | null;
   place: string | null;
   reason: string;
-  details: { activities?: EodActivity[] } | IncidentDetails | null;
+  details: FormDetails | null;
   otType: keyof typeof OT_TYPES | null;
   otMinutes: number | null;
   otNight: number | null;
@@ -337,7 +337,17 @@ function writePaper(paper: Paper): Buffer {
       supervisor: paper.supervisorSign,
       hr: paper.hrSign,
     });
-    const stop = { from: "", to: paper.place ?? "", purpose: paper.reason, departure: clock(paper.from), return: clock(paper.to) };
+    // The itinerary as filed; an older form kept one place and its times.
+    const filed = paper.details && "stops" in paper.details ? paper.details : null;
+    const stops = filed
+      ? filed.stops.map((one) => ({
+          from: one.from ?? "",
+          to: one.to,
+          purpose: one.purpose,
+          departure: clock(one.departure),
+          return: clock(one.return),
+        }))
+      : [{ from: "", to: paper.place ?? "", purpose: paper.reason, departure: clock(paper.from), return: clock(paper.to) }];
     return renderDocx(
       "ob",
       {
@@ -345,8 +355,8 @@ function writePaper(paper: Paper): Buffer {
         department: e.department ?? "",
         company: COMPANY_NAME,
         position: e.position ?? "",
-        date_of_ob: day,
-        stops: padRows([stop], 15, { from: "", to: "", purpose: "", departure: "", return: "" }),
+        date_of_ob: filed?.dayWeight === 0.5 ? `${day} (half day)` : day,
+        stops: padRows(stops, 15, { from: "", to: "", purpose: "", departure: "", return: "" }),
         ...fields,
       },
       images,

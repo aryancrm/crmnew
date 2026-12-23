@@ -11,7 +11,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import { signEveryone } from "./sign-for-tests";
+import { aheadDay, oneActivity, signEveryone } from "./sign-for-tests";
 import type { FormList, LeaveList, Me } from "../types";
 import { DEFAULT_SCHEDULE, isWorkDay } from "./work-time";
 
@@ -86,7 +86,7 @@ describe("a supervisor by Reports to, whatever their role", () => {
     expect(waiting.lines.map((one) => one.id)).toEqual([leaveId]);
     expect(waiting.lines[0]).toMatchObject({ approver: "Fiona", canDecide: true });
 
-    expect((await send("marco", "/api/hr/forms", { kind: "wfh", day: past[0], reason: "Stock count at home" })).status).toBe(200);
+    expect((await send("marco", "/api/hr/forms", { kind: "wfh", day: aheadDay(0), reason: "Stock count at home", activities: oneActivity() })).status).toBe(200);
     const forms = await read<FormList>("fiona", "/api/hr/forms/list?view=waiting");
     expect(forms.lines).toHaveLength(1);
     expect(forms.lines[0]).toMatchObject({ approver: "Fiona", canDecide: true });
@@ -112,8 +112,8 @@ describe("the second approver on forms", () => {
     expect((await send("helen", `/api/hr/people/${ids.ryan}/second-approver`, { personId: ids.irene })).status).toBe(200);
     expect((await meOf("irene")).supervises).toBe(true);
 
-    expect((await send("ryan", "/api/hr/forms", { kind: "wfh", day: past[1], reason: "Reports" })).status).toBe(200);
-    expect((await send("ryan", "/api/hr/forms", { kind: "wfh", day: past[2], reason: "Reports" })).status).toBe(200);
+    expect((await send("ryan", "/api/hr/forms", { kind: "wfh", day: aheadDay(1), reason: "Reports", activities: oneActivity() })).status).toBe(200);
+    expect((await send("ryan", "/api/hr/forms", { kind: "wfh", day: aheadDay(2), reason: "Reports", activities: oneActivity() })).status).toBe(200);
     const irene = await read<FormList>("irene", "/api/hr/forms/list?view=waiting");
     expect(irene.lines).toHaveLength(2);
     expect(irene.lines[0]).toMatchObject({ approver: "Daniel", canDecide: true });

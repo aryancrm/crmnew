@@ -39,6 +39,7 @@ import { FixDialog, FixLineRow } from "./corrections";
 import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
 import { DateInput, TimeInput } from "../pickers";
+import { type DayKind, overtimeOf } from "@2mg/api/leave-rules";
 import { SignatureDialog } from "./signature";
 import { EmptyState } from "../no-results";
 
@@ -879,13 +880,13 @@ const FORMS_VIEWS: { key: FormsView; label: string }[] = [
   { key: "incident", label: "Incident reports" },
 ];
 export const OT_WORDS: Record<OtType, string> = {
-  regular: "Regular day",
-  rest: "Rest day",
-  legal: "Regular holiday",
-  special: "Special non-working day",
-  rest_legal: "Rest day on a regular holiday",
-  rest_special: "Rest day on a special day",
-  broken: "Broken time",
+  regular: "Regular Day",
+  rest: "Rest Day",
+  legal: "Legal Holiday",
+  special: "Special Non-Working Holiday",
+  rest_legal: "Rest Day Falling on Legal Holiday",
+  rest_special: "Rest Day Falling on Special Holiday",
+  broken: "Broken Time",
 };
 const INCIDENT_TYPES: IncidentType[] = ["Safety / Accident", "Misconduct", "Property Damage", "Security", "Other"];
 const hoursWords = (minutes: number) =>
@@ -963,6 +964,19 @@ export function FormLineRow({
               <li key={index}>
                 {one.timeIn}–{one.timeOut} · {one.details}
                 {one.location ? ` · ${one.location}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
+        {line.details && "stops" in line.details && (
+          <ul className="mt-1 text-xs text-slate-600">
+            {line.details.dayWeight === 0.5 && <li>Half day</li>}
+            {line.details.stops.map((one, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the stops are fixed as filed.
+              <li key={index}>
+                Stop {index + 1}: {one.from ? `${one.from} → ` : ""}
+                {one.to} · {one.purpose} · leaves {one.departure}
+                {one.return ? `, back ${one.return}` : ""}
               </li>
             ))}
           </ul>
@@ -1068,25 +1082,205 @@ export function FormLineRow({
 }
 
 const blankActivity = (): EodActivity => ({
-  timeIn: "08:00",
-  timeOut: "10:00",
+  timeIn: "",
+  timeOut: "",
   location: null,
   details: "",
   deadline: null,
   remarks: null,
 });
+type StopRow = { from: string; to: string; purpose: string; departure: string; return: string };
+const blankStop = (): StopRow => ({ from: "", to: "", purpose: "", departure: "", return: "" });
+const OB_STOPS_MAX = 15;
+const ACTIVITIES_MAX = 200;
+const NO_ONE = "No one else";
+const plusDays = (day: string, days: number) => {
+  const at = new Date(`${day}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  return at.toISOString().slice(0, 10);
+};
+const isSunday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
+const clockOf = (time: string) => {
+  const [h, m] = time.split(":").map(Number) as [number, number];
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+const hoursOf = (minutes: number) => {
+  const h = minutes / 60;
+  return `${Number.isInteger(h) ? h : h.toFixed(1)}h`;
+};
 
-/** Filing a form, or sending a returned one again fixed (its kind and person stay). */
+/** The HR Portal's words at the top of each form. */
+const FORM_INTRO: Record<Exclude<FormKind, "ot">, string> = {
+  ob: "One OB form covers one day: list every stop. Send it before the payroll cut-off (the 10th or the 25th) so the day is not counted as an absence. The system writes the form with your e-signature; your supervisor signs it when they approve.",
+  wfh: "List what you worked on that day. The system writes the Daily Accomplishment Report with your e-signature; your superior signs it when they approve.",
+  eod: "List what you worked on today. The system writes the Daily Accomplishment Report with your e-signature and sends it to HR; whoever reviews it signs it when they approve. It does not change your attendance.",
+  incident:
+    "Describe what happened. The system writes the Incident Report with your e-signature and sends it straight to HR. It does not affect your attendance.",
+};
+/** The Overtime Form's words, with the person's own working hours. */
+const otIntro = (workStart: string, workEnd: string) =>
+  `Fill in the details below. The system writes the Overtime Form with your e-signature; your supervisor signs it, then HR. ${clockOf(workEnd)} to 10 PM and 6 AM to ${clockOf(workStart)} count as regular overtime, 10 PM to 6 AM as night differential. The minimum is 1 hour, then 30-minute steps. 9 hours or more is less 1 hour for lunch.`;
+const HEAD_INTRO =
+  "For overtime by someone you are borrowing. Choose the employee, then fill in the details. The form carries their name; your e-signature goes on the Employee and Superior lines, and it goes straight to HR. The same overtime rules apply.";
+
+/** One step of a form, as the HR Portal: "Step N · Label *"; the step to answer next is boxed,
+ *  with what it needs. */
+function Step({
+  n,
+  label,
+  hint,
+  current,
+  children,
+}: {
+  n: number | null;
+  label: string;
+  hint: string;
+  current: number;
+  children: ReactNode;
+}) {
+  const open = n !== null && current === n;
+  return (
+    <div
+      className={`flex flex-col gap-1.5 ${open ? "rounded-xl border border-slate-200 border-l-[3px] border-l-brand bg-white p-3.5" : ""}`}
+    >
+      <span className={`text-xs font-semibold ${open ? "text-brand" : "text-slate-600"}`}>
+        {n !== null ? `Step ${n} · ` : ""}
+        {label}
+        <span className="text-rose-600"> *</span>
+      </span>
+      {open && <span className="text-xs font-semibold text-brand">Required: {hint}</span>}
+      {children}
+    </div>
+  );
+}
+const Helper = ({ children }: { children: ReactNode }) => <span className="text-xs text-slate-500">{children}</span>;
+/** A field inside a stop or an activity card: its name, a red * when required. */
+const Cell = ({ label, need = false, wide = false, children }: { label: string; need?: boolean; wide?: boolean; children: ReactNode }) => (
+  <label className={`flex min-w-0 flex-col gap-1 ${wide ? "sm:col-span-2" : ""}`}>
+    <span className="text-xs font-semibold text-slate-600">
+      {label}
+      {need && <span className="text-rose-600"> *</span>}
+    </span>
+    {children}
+  </label>
+);
+/** A card of a repeating list (Stop N, Activity N), with Remove when there is more than one. */
+function RowCard({ title, onRemove, children }: { title: string; onRemove: (() => void) | null; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold text-slate-900">{title}</span>
+        {onRemove && (
+          <Button small variant="quiet" onClick={onRemove}>
+            Remove
+          </Button>
+        )}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">{children}</div>
+    </div>
+  );
+}
+
+/** The Incident Report's Persons involved: coworkers picked by name, or No one else. */
+function PersonsPicker({
+  picked,
+  onChange,
+}: {
+  picked: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const people = useQuery({
+    queryKey: ["forms", "coworkers"],
+    queryFn: () => api<{ id: number; name: string }[]>("/api/hr/forms/coworkers"),
+  });
+  const [typed, setTyped] = useState("");
+  const [open, setOpen] = useState(false);
+  const none = picked.includes(NO_ONE);
+  const words = typed.trim().toLowerCase();
+  const choices = [
+    ...(picked.length ? [] : [NO_ONE]),
+    ...(people.data ?? []).map((one) => one.name).filter((name) => !picked.includes(name)),
+  ]
+    .filter((name) => !words || name.toLowerCase().includes(words))
+    .slice(0, 50);
+  const pick = (name: string) => {
+    onChange(name === NO_ONE ? [NO_ONE] : [...picked.filter((one) => one !== NO_ONE), name]);
+    setTyped("");
+    setOpen(false);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picked.map((name) => (
+            <span key={name} className="inline-flex items-center gap-1 rounded-full bg-brand/10 px-2.5 py-1 text-xs font-semibold text-brand">
+              {name}
+              <button
+                type="button"
+                aria-label={`Take ${name} off`}
+                onClick={() => onChange(picked.filter((one) => one !== name))}
+                className="rounded-full hover:bg-brand/15"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {!none && (
+        <div className="relative">
+          <input
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 150)}
+            className={FIELD}
+            placeholder={picked.length ? "Add another person…" : "Type a name or choose…"}
+          />
+          {open && choices.length > 0 && (
+            <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+              {choices.map((name) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => pick(name)}
+                    className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50 ${name === NO_ONE ? "font-semibold text-slate-900" : "text-slate-700"}`}
+                  >
+                    {name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <Helper>
+        {none
+          ? "No one else was involved."
+          : picked.length
+            ? `${picked.length} chosen. Add as many as needed.`
+            : "You can choose more than one person."}
+      </Helper>
+    </div>
+  );
+}
+
+/** Filing a form, or sending a returned one again fixed (its kind and person stay): the HR
+ *  Portal's steps, questions and words, form by form. */
 function FormDialog({
   approver,
   line,
   start,
-  head = false,
+  head: headCard = false,
   onClose,
 }: {
   approver: string;
   line?: FormLine;
-  /** The card it was opened from (Request a Form): that form, not a choice. */
+  /** The card it was opened from (Request a Form): that form. */
   start?: FormKind;
   /** Head Requisition: overtime for someone the lead borrows. */
   head?: boolean;
@@ -1095,33 +1289,44 @@ function FormDialog({
   const queries = useQueryClient();
   const action = useAction();
   const me = useMe().data;
-  const lead = Boolean(me && LEAD_ROLES.includes(me.role));
-  const incidentWas = line?.details && "persons" in line.details ? line.details : null;
-  const [kind, setKind] = useState<FormKind>(line?.kind ?? start ?? "ob");
-  const [day, setDay] = useState(line?.day ?? manilaToday());
-  const [from, setFrom] = useState(line?.from ?? (start === "ot" ? "16:00" : "09:00"));
-  const [to, setTo] = useState(line?.to ?? (start === "ot" ? "18:00" : "12:00"));
-  const [place, setPlace] = useState(line?.place ?? "");
-  const [reason, setReason] = useState(line?.reason ?? "");
-  // "" = the date's own type of overtime (Regular day, Rest day, a holiday…); the only other
-  // choice is Broken time, as on the HR Portal.
+  const today = manilaToday();
+  // Head Requisition: from its card, or a returned one the head sends again.
+  const head = headCard || Boolean(line?.headBy);
+  const kind: FormKind = line?.kind ?? start ?? "ob";
+  const details = line?.details ?? null;
+  const incidentWas = details && "persons" in details ? details : null;
+  const obWas = details && "stops" in details ? details : null;
+  const [day, setDay] = useState(line?.day ?? "");
+  const [from, setFrom] = useState(line?.from ?? "");
+  const [to, setTo] = useState(line?.to ?? "");
+  const [reason, setReason] = useState(kind === "ob" ? "" : (line?.reason ?? ""));
+  // "" = the date's own type of overtime (Regular Day, Rest Day, a holiday…); the only other
+  // choice is Broken Time, as on the HR Portal.
   const [otType, setOtType] = useState<"" | "broken">(line?.otType === "broken" ? "broken" : "");
-  const [forPerson, setForPerson] = useState("");
+  const [forPerson, setForPerson] = useState(head && line ? String(line.person.id) : "");
+  const [dayWeight, setDayWeight] = useState<1 | 0.5>(obWas?.dayWeight ?? 1);
+  const [stops, setStops] = useState<StopRow[]>(
+    obWas
+      ? obWas.stops.map((one) => ({ from: one.from ?? "", to: one.to, purpose: one.purpose, departure: one.departure, return: one.return ?? "" }))
+      : [blankStop()],
+  );
   const [activities, setActivities] = useState<EodActivity[]>(
-    line?.details && "activities" in line.details ? line.details.activities : [blankActivity()],
+    details && "activities" in details ? details.activities : [blankActivity()],
   );
   const [incident, setIncident] = useState({
-    time: incidentWas?.time ?? "09:00",
+    time: incidentWas?.time ?? "",
     location: incidentWas?.location ?? "",
-    type: (incidentWas?.type ?? "Safety / Accident") as IncidentType,
+    type: (incidentWas?.type ?? "") as IncidentType | "",
     otherText: incidentWas?.otherText ?? "",
-    persons: incidentWas?.persons ?? "",
     action: incidentWas?.action ?? "",
   });
+  const [persons, setPersons] = useState<string[]>(
+    incidentWas ? (incidentWas.persons === NO_ONE || incidentWas.persons === "None" ? [NO_ONE] : incidentWas.persons.split(", ").filter(Boolean)) : [],
+  );
   const team = useQuery({
     queryKey: ["attendance", "today", "team"],
     queryFn: () => api<AttendanceToday>("/api/hr/attendance"),
-    enabled: lead && !line && kind === "ot",
+    enabled: head && !line,
   });
   const otDay = useQuery({
     queryKey: ["leave", "overtime-day", day, forPerson],
@@ -1129,53 +1334,71 @@ function FormDialog({
       api<{ dayKind: OtType; label: string; workStart: string; workEnd: string }>(
         `/api/hr/forms/overtime-day?day=${day}${forPerson ? `&for=${forPerson}` : ""}`,
       ),
-    enabled: kind === "ot" && /^\d{4}-\d{2}-\d{2}$/.test(day),
+    enabled: kind === "ot" && /^\d{4}-\d{2}-\d{2}$/.test(day) && (!head || Boolean(forPerson)),
   });
-  // A regular day's overtime is either before work (morning: it ends when the schedule starts)
-  // or after it (afternoon: it starts when the schedule ends), as the HR Portal's Step 3.
-  const [half, setHalf] = useState<"am" | "pm">(
-    line?.from && line.to && line.from < line.to && line.to <= "12:00" ? "am" : "pm",
+  // A regular day's overtime is before work (morning: it ends when the schedule starts) or after
+  // it (afternoon: it starts when the schedule ends), as the HR Portal's Step 3; chosen, not assumed.
+  const [half, setHalf] = useState<"" | "am" | "pm">(
+    line?.kind === "ot" && line.otType === "regular" && line.from && line.to ? (line.from < line.to && line.to <= "12:00" ? "am" : "pm") : "",
   );
-  const halved = kind === "ot" && otType === "" && otDay.data?.dayKind === "regular";
-  const shift = (clock: string, minutes: number) => {
-    const [h, m] = clock.split(":").map(Number) as [number, number];
-    const at = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
-    return `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
-  };
+  const regular = kind === "ot" && otType === "" && otDay.data?.dayKind === "regular";
   useEffect(() => {
-    if (!halved || !otDay.data) return;
+    if (!regular || !otDay.data || !half) return;
     const { workStart, workEnd } = otDay.data;
     if (half === "pm") {
       setFrom(workEnd);
-      setTo((now) => (now > workEnd ? now : shift(workEnd, 60)));
+      setTo((now) => (now > workEnd ? now : ""));
     } else {
       setTo(workStart);
-      setFrom((now) => (now < workStart ? now : shift(workStart, -60)));
+      setFrom((now) => (now && now < workStart ? now : ""));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [halved, half, otDay.data?.workStart, otDay.data?.workEnd]);
-  // Every form carries the filer's e-signature: none saved yet, it is drawn here first (HR Portal).
+  }, [regular, half, otDay.data]);
+  // Every form carries the filer's e-signature: none saved yet, it is added here first (HR Portal).
   const signature = useQuery({
     queryKey: ["signature"],
     queryFn: () => api<{ signature: { image: string } | null }>("/api/hr/signature"),
   });
   const unsigned = Boolean(signature.data && !signature.data.signature);
   const [drawing, setDrawing] = useState<"draw" | "upload" | null>(null);
-  const timed = kind === "ob" || kind === "ot";
   // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
   const [checked, setChecked] = useState(false);
   const [previewing, setPreviewing] = useState<FormInput | null>(null);
+  const usedStops = stops.filter((one) => Object.values(one).some((value) => value.trim()));
+  const usedActivities = activities.filter(
+    (one) => one.timeIn || one.timeOut || one.details.trim() || one.location || one.deadline || one.remarks,
+  );
+  const personsText = persons.join(", ");
   const input = (): FormInput => ({
-      kind,
-      day,
-      from: timed ? from : null,
-      to: timed ? to : null,
-      place: kind === "ob" ? place : null,
-      reason,
-      otType: kind === "ot" && otType ? otType : null,
-      forPersonId: kind === "ot" && forPerson ? Number(forPerson) : null,
-      activities: kind === "eod" ? activities : null,
-      incident: kind === "incident" ? incident : null,
+    kind,
+    day,
+    from: kind === "ot" ? from : null,
+    to: kind === "ot" ? to : null,
+    reason: kind === "incident" ? reason : kind === "ob" ? "" : reason,
+    otType: kind === "ot" && otType ? otType : null,
+    forPersonId: kind === "ot" && head && forPerson ? Number(forPerson) : null,
+    stops:
+      kind === "ob"
+        ? usedStops.map((one) => ({
+            from: one.from.trim() || null,
+            to: one.to,
+            purpose: one.purpose,
+            departure: one.departure,
+            return: one.return || null,
+          }))
+        : null,
+    dayWeight: kind === "ob" ? dayWeight : null,
+    activities: kind === "eod" || kind === "wfh" ? usedActivities : null,
+    incident:
+      kind === "incident"
+        ? {
+            time: incident.time,
+            location: incident.location,
+            type: incident.type as IncidentType,
+            otherText: incident.otherText,
+            persons: personsText,
+            action: incident.action,
+          }
+        : null,
   });
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1183,87 +1406,152 @@ function FormDialog({
       setChecked(true);
       return;
     }
-    const body = input();
-    const done = await action.run(() =>
-      api(line ? `/api/hr/forms/${line.id}/resend` : "/api/hr/forms", { body }),
-    );
+    const done = await action.run(() => api(line ? `/api/hr/forms/${line.id}/resend` : "/api/hr/forms", { body: input() }));
     if (done) {
       await queries.invalidateQueries({ queryKey: ["leave"] });
       onClose();
     } else setChecked(false);
   }
-  const toHr = kind === "eod" || kind === "incident" || (kind === "ot" && forPerson);
-  const clockOf = (time: string) => {
-    const [h, m] = time.split(":").map(Number) as [number, number];
-    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-  };
+  const toHr = kind === "eod" || kind === "incident" || head;
+
+  // ── The date rules (HR Portal) ──
+  const keptDay = line?.day;
+  const minDay =
+    kind === "incident" ? plusDays(today, -30) : kind === "ot" ? plusDays(today, -7) : today;
+  const dateOk =
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    (day === keptDay ||
+      (day >= minDay && (kind !== "incident" || day <= today) && (kind === "ot" || kind === "incident" || !isSunday(day))));
+  const dateProblem =
+    !day || dateOk
+      ? null
+      : kind === "incident"
+        ? day > today
+          ? "The incident date cannot be in the future."
+          : "Incidents are reported within 30 days. Talk to HR about anything older."
+        : kind === "ot"
+          ? "Overtime is filed before it happens. An emergency can be filed within the week after it."
+          : day < today
+            ? "File it for today or a later date."
+            : "That date is a Sunday.";
+
+  // ── Overtime: its hours, worked out as the server will ──
+  const worked =
+    kind === "ot" && otDay.data && /^\d\d:\d\d$/.test(from) && /^\d\d:\d\d$/.test(to)
+      ? overtimeOf({ from, to, dayKind: otDay.data.dayKind as DayKind, workStart: otDay.data.workStart, workEnd: otDay.data.workEnd })
+      : null;
+  const timesOk = Boolean(worked && !("error" in worked));
+
+  // ── Each step answered or not, in order: the first unanswered is the one boxed ──
+  const stopReady = (one: StopRow) => Boolean(one.to.trim() && one.purpose.trim() && one.departure && (!one.return || one.return > one.departure));
+  const activityReady = (one: EodActivity) => Boolean(one.timeIn && one.timeOut && one.details.trim());
+  const steps: [string, boolean][] =
+    kind === "ob"
+      ? [
+          ["Date of OB", dateOk],
+          ["Itinerary", usedStops.length > 0 && usedStops.every(stopReady)],
+        ]
+      : kind === "wfh" || kind === "eod"
+        ? [
+            ["Date", dateOk],
+            ["General purpose / project", Boolean(reason.trim())],
+            ["Activities", usedActivities.length > 0 && usedActivities.every(activityReady)],
+          ]
+        : kind === "incident"
+          ? [
+              ["Date of incident", dateOk],
+              ["Time of incident", Boolean(incident.time)],
+              ["Location of incident", Boolean(incident.location.trim())],
+              ["Type of incident", Boolean(incident.type) && (incident.type !== "Other" || Boolean(incident.otherText.trim()))],
+              ["Description of incident", Boolean(reason.trim())],
+              ["Persons involved", persons.length > 0],
+              ["Immediate action taken", Boolean(incident.action.trim())],
+            ]
+          : [
+              ["Date of overtime", dateOk],
+              ["Type of OT", Boolean(otDay.data)],
+              ...(regular ? ([["Before or after work", Boolean(half)]] as [string, boolean][]) : []),
+              ["Time of overtime", timesOk],
+              ["Reason for overtime", Boolean(reason.trim())],
+            ];
+  const current = steps.findIndex(([, ok]) => !ok) + 1;
+  const missing = [
+    ...(unsigned ? ["Your e-signature"] : []),
+    ...(head && !forPerson ? ["Employee you are borrowing"] : []),
+    ...steps.filter(([, ok]) => !ok).map(([label]) => label),
+  ];
+
   /** What was typed, as the HR Portal's "Check your answers". */
   const answers = (): [string, string][] => {
-    const list: [string, string][] = [
-      ["Form", FORM_WORDS[kind]],
-      [kind === "incident" ? "Date of incident" : kind === "ob" ? "Date of OB" : kind === "ot" ? "Date of overtime" : "Date", day],
-    ];
-    if (kind === "ob") list.push(["Destination", place], ["Departure – return", `${clockOf(from)} – ${clockOf(to)}`]);
-    if (kind === "ot") {
-      list.push(["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
-      if (halved) list.push(["Morning or afternoon", half === "am" ? "Morning (before work)" : "Afternoon (after work)"]);
-      list.push(["Time in – time out", `${clockOf(from)} – ${clockOf(to)}`]);
-      if (forPerson)
-        list.push(["Employee (Head Requisition)", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? ""]);
+    const list: [string, string][] = [];
+    if (head) list.push(["Employee", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? line?.person.name ?? ""]);
+    if (kind === "ob") {
+      list.push(["Date of OB", `${day} (${dayWeight === 0.5 ? "half day" : "whole day"})`]);
+      usedStops.forEach((one, at) =>
+        list.push([
+          `Stop ${at + 1}`,
+          `${one.from ? `${one.from} → ` : ""}${one.to} · ${one.purpose} · leaves ${one.departure ? clockOf(one.departure) : ""}${one.return ? `, back ${clockOf(one.return)}` : ""}`,
+        ]),
+      );
+    }
+    if (kind === "wfh" || kind === "eod") {
+      list.push(["Date", day], ["Purpose / project", reason]);
+      usedActivities.forEach((one, at) =>
+        list.push([
+          `Activity ${at + 1}`,
+          [
+            `${one.timeIn ? clockOf(one.timeIn) : ""} – ${one.timeOut ? clockOf(one.timeOut) : ""}`,
+            one.details,
+            one.location,
+            one.deadline ? `deadline ${one.deadline}` : null,
+            one.remarks,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]),
+      );
     }
     if (kind === "incident")
       list.push(
-        ["Time", clockOf(incident.time)],
-        ["Location", incident.location],
+        ["Date of incident", day],
+        ["Time of incident", incident.time ? clockOf(incident.time) : ""],
+        ["Location of incident", incident.location],
         ["Type of incident", incident.type === "Other" ? `Other: ${incident.otherText}` : incident.type],
-        ["Persons involved", incident.persons],
+        ["Description of incident", reason],
+        ["Persons involved", personsText],
         ["Immediate action taken", incident.action],
       );
-    list.push([reasonLabel, reason]);
-    if (kind === "eod")
-      activities.forEach((one, at) =>
-        list.push([`Activity ${at + 1}`, `${one.timeIn ? clockOf(one.timeIn) : ""} – ${one.timeOut ? clockOf(one.timeOut) : ""}  ${one.details}`]),
-      );
+    if (kind === "ot") {
+      list.push(["Date of overtime", day], ["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
+      if (regular) list.push(["Before or after work", half === "am" ? "Morning (before work)" : "Afternoon (after work)"]);
+      list.push(["From – To", from && to ? `${clockOf(from)} – ${clockOf(to)}` : ""]);
+      if (worked && !("error" in worked)) list.push(["Total hours", hoursOf(worked.minutes)]);
+      list.push(["Reason for overtime", reason]);
+    }
     return list;
   };
-  const reasonLabel =
-    kind === "eod"
-      ? "Purpose or project"
-      : kind === "incident"
-        ? "What happened"
-        : kind === "ot"
-          ? "Reason for overtime"
-          : kind === "ob"
-            ? "Purpose of the visit"
-            : "Purpose";
-  /** The required answers still blank: Confirm waits for them, as on the HR Portal. */
-  const missing: string[] = [];
-  if (unsigned) missing.push("Your e-signature");
-  if (!day) missing.push(kind === "ot" ? "Date of overtime" : "Date");
-  if (timed && !from) missing.push(kind === "ot" ? "Time in" : "From");
-  if (timed && !to) missing.push(kind === "ot" ? "Time out" : "To");
-  if (kind === "ob" && !place.trim()) missing.push("Where");
-  if (kind === "incident") {
-    if (!incident.time) missing.push("Time");
-    if (!incident.location.trim()) missing.push("Where it happened");
-    if (incident.type === "Other" && !incident.otherText.trim()) missing.push("Kind of incident");
-  }
-  if (!reason.trim()) missing.push(reasonLabel);
-  if (kind === "incident") {
-    if (!incident.persons.trim()) missing.push("Who was involved");
-    if (!incident.action.trim()) missing.push("What was done at once");
-  }
-  if (kind === "eod" && activities.some((one) => !one.timeIn || !one.timeOut || !one.details.trim()))
-    missing.push("Every activity's time in, time out and what was done");
   const setActivity = (index: number, patch: Partial<EodActivity>) =>
     setActivities((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
+  const setStop = (index: number, patch: Partial<StopRow>) =>
+    setStops((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
+  const intro = line
+    ? `Change your answers, then send it again. The form is written again with your e-signature and goes to ${toHr ? "HR" : approver}.`
+    : head
+      ? HEAD_INTRO
+      : kind === "ot"
+        ? otIntro(otDay.data?.workStart ?? "07:00", otDay.data?.workEnd ?? "16:00")
+        : FORM_INTRO[kind];
+  const dayStart = otDay.data?.workStart ?? "07:00";
+  // The overtime time boxes: on a regular day one end is the edge of the schedule.
+  const sTime = regular ? 4 : 3;
+
   return (
     <Dialog
-      title={line ? "Fix and send again" : head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}
+      title={line ? `Edit — ${head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}` : head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}
       sub={`It goes to ${toHr ? "HR" : approver}.`}
       onClose={onClose}
       busy={action.busy}
-      wide={kind === "eod"}
+      wide={kind === "eod" || kind === "wfh" || kind === "ob"}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
         {checked && (
@@ -1303,48 +1591,17 @@ function FormDialog({
           </div>
         )}
         <div className={checked ? "hidden" : "flex flex-col gap-4"}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {!start && (<Label text="Form *" error={action.at("kind")}>
-            <select
-              value={kind}
-              disabled={Boolean(line)}
-              onChange={(event) => {
-                const next = event.target.value as FormKind;
-                setKind(next);
-                if (next === "ot") {
-                  setFrom("16:00");
-                  setTo("18:00");
-                }
-              }}
-              className={FIELD}
-            >
-              {(Object.keys(FORM_WORDS) as FormKind[]).map((key) => (
-                <option key={key} value={key}>
-                  {FORM_WORDS[key]}
-                </option>
-              ))}
-            </select>
-          </Label>)}
-          <Label text={kind === "ot" ? "Date of overtime *" : "Day *"} error={action.at("day")}>
-            <DateInput value={day} onChange={setDay} />
-          </Label>
-        </div>
-        {kind === "ot" && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Type of OT *" error={action.at("otType")}>
-              <select
-                value={otType}
-                onChange={(event) => setOtType(event.target.value as "" | "broken")}
-                className={FIELD}
-              >
-                <option value="">{otDay.data?.label ?? "Checking the date…"}</option>
-                <option value="broken">{OT_WORDS.broken}</option>
-              </select>
-            </Label>
-            {lead && !line && (head || !start) && (
-              <Label text="For (Head Requisition: straight to HR)" error={action.at("forPersonId")}>
+          <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">{intro}</p>
+
+          {head && (
+            <Step n={null} label="Employee you are borrowing" hint="" current={current}>
+              {line ? (
+                <div className={`${FIELD} bg-slate-50`}>{line.person.name}</div>
+              ) : (
                 <select value={forPerson} onChange={(event) => setForPerson(event.target.value)} className={FIELD}>
-                  <option value="">Myself</option>
+                  <option value="" disabled>
+                    {team.isLoading ? "Loading…" : "Choose the employee…"}
+                  </option>
                   {(team.data?.people ?? [])
                     .filter((one) => one.personId !== me?.id)
                     .map((one) => (
@@ -1353,247 +1610,272 @@ function FormDialog({
                       </option>
                     ))}
                 </select>
-              </Label>
+              )}
+              {action.at("forPersonId") && <span className="text-xs text-rose-700">{action.at("forPersonId")}</span>}
+            </Step>
+          )}
+
+          {/* Step 1: the date, on every form. */}
+          <Step
+            n={1}
+            label={kind === "ob" ? "Date of OB" : kind === "incident" ? "Date of incident" : kind === "ot" ? "Date of overtime" : "Date"}
+            hint={kind === "incident" ? "pick the date of the incident." : "pick the date."}
+            current={current}
+          >
+            <DateInput value={day} onChange={setDay} min={keptDay && keptDay < minDay ? keptDay : minDay} max={kind === "incident" ? today : undefined} />
+            <Helper>
+              {kind === "incident"
+                ? "Today or up to 30 days back."
+                : kind === "ot"
+                  ? "File it before the overtime. An emergency can be filed within the week after it."
+                  : "Today or a later date."}
+            </Helper>
+            {(dateProblem ?? action.at("day")) && <span className="text-xs text-rose-700">{dateProblem ?? action.at("day")}</span>}
+            {kind === "ob" && (
+              <select
+                aria-label="How long"
+                value={String(dayWeight)}
+                onChange={(event) => setDayWeight(event.target.value === "0.5" ? 0.5 : 1)}
+                className={`${FIELD} mt-1`}
+              >
+                <option value="1">Whole day</option>
+                <option value="0.5">Half day</option>
+              </select>
             )}
-          </div>
-        )}
-        {halved && otDay.data && (
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">Morning or afternoon *</span>
-            <div role="radiogroup" aria-label="Morning or afternoon" className="grid grid-cols-2 gap-3">
-              {(
-                [
-                  ["am", Sunrise, "Morning", `Before work · ends at ${clockOf(otDay.data.workStart)}`],
-                  ["pm", Sunset, "Afternoon", `After work · starts at ${clockOf(otDay.data.workEnd)}`],
-                ] as const
-              ).map(([key, Icon, title, note]) => {
-                const picked = half === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="radio"
-                    aria-checked={picked}
-                    onClick={() => setHalf(key)}
-                    className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
-                      picked
-                        ? "border-brand bg-brand/5 ring-2 ring-brand/15"
-                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                    }`}
+          </Step>
+
+          {kind === "ob" && (
+            <Step n={2} label="Itinerary" hint="add each stop: where you are going, why, and when you leave." current={current}>
+              {stops.map((one, index) => (
+                <RowCard
+                  // biome-ignore lint/suspicious/noArrayIndexKey: stops are edited in place.
+                  key={index}
+                  title={`Stop ${index + 1}`}
+                  onRemove={stops.length > 1 ? () => setStops((now) => now.filter((_, at) => at !== index)) : null}
+                >
+                  <Cell label="From">
+                    <input value={one.from} maxLength={300} onChange={(event) => setStop(index, { from: event.target.value })} className={FIELD} placeholder="e.g. Office" />
+                  </Cell>
+                  <Cell label="To (destination)" need>
+                    <input value={one.to} maxLength={300} onChange={(event) => setStop(index, { to: event.target.value })} className={FIELD} placeholder="e.g. BIR Makati" />
+                  </Cell>
+                  <Cell label="Purpose" need wide>
+                    <input value={one.purpose} maxLength={300} onChange={(event) => setStop(index, { purpose: event.target.value })} className={FIELD} placeholder="e.g. Submit the monthly report" />
+                  </Cell>
+                  <Cell label="Departure" need>
+                    <TimeInput value={one.departure} startAt={dayStart} onChange={(departure) => setStop(index, { departure })} />
+                  </Cell>
+                  <Cell label="Return">
+                    <TimeInput value={one.return} startAt={one.departure || dayStart} onChange={(back) => setStop(index, { return: back })} />
+                  </Cell>
+                </RowCard>
+              ))}
+              {stops.length < OB_STOPS_MAX && (
+                <div>
+                  <Button small onClick={() => setStops((now) => [...now, blankStop()])}>
+                    <Plus size={14} /> Add another stop
+                  </Button>
+                </div>
+              )}
+              {action.at("stops") && <span className="text-xs text-rose-700">{action.at("stops")}</span>}
+            </Step>
+          )}
+
+          {(kind === "wfh" || kind === "eod") && (
+            <>
+              <Step n={2} label="General purpose / project" hint="what the day was for." current={current}>
+                <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="e.g. HR portal improvements" />
+                {action.at("reason") && <span className="text-xs text-rose-700">{action.at("reason")}</span>}
+              </Step>
+              <Step n={3} label="Activities" hint="add what you worked on, with the time in and time out." current={current}>
+                {activities.map((one, index) => (
+                  <RowCard
+                    // biome-ignore lint/suspicious/noArrayIndexKey: activities are edited in place.
+                    key={index}
+                    title={`Activity ${index + 1}`}
+                    onRemove={activities.length > 1 ? () => setActivities((now) => now.filter((_, at) => at !== index)) : null}
                   >
-                    <span
-                      className={`grid size-8 shrink-0 place-items-center rounded-full ${
-                        picked ? "bg-brand text-white" : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      <Icon className="size-4" />
-                    </span>
-                    <span className="flex min-w-0 flex-col">
-                      <span className={`text-sm font-semibold ${picked ? "text-slate-900" : "text-slate-700"}`}>
-                        {title}
-                      </span>
-                      <span className="text-xs text-slate-500">{note}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-xs text-slate-500">
-              {half === "am"
-                ? `Type when you started; time out is set to ${clockOf(otDay.data.workStart)}, when your work begins.`
-                : `Type when you finished; time in is set to ${clockOf(otDay.data.workEnd)}, when your work ends.`}
-            </span>
-          </div>
-        )}
-        {timed && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text={kind === "ot" ? "Time in *" : "From *"} error={action.at("from")}>
-              <TimeInput
-                value={from}
-                step={kind === "ot" ? 30 : 15}
-                startAt={otDay.data?.workStart}
-                disabled={halved && half === "pm"}
-                onChange={setFrom}
-              />
-            </Label>
-            <Label text={kind === "ot" ? "Time out *" : "To *"} error={action.at("to")}>
-              <TimeInput
-                value={to}
-                step={kind === "ot" ? 30 : 15}
-                startAt={from || otDay.data?.workEnd}
-                disabled={halved && half === "am"}
-                onChange={setTo}
-              />
-            </Label>
-          </div>
-        )}
-        {kind === "ot" && (
-          <p className="-mt-2 text-xs text-slate-500">
-            Times must be on the hour or half hour; overtime may run past midnight.
-            {otDay.data?.dayKind === "regular" &&
-              ` On a regular day, only time outside your schedule (${clockOf(otDay.data.workStart)} – ${clockOf(otDay.data.workEnd)}) counts.`}{" "}
-            10:00 PM – 6:00 AM counts as night differential.
-          </p>
-        )}
-        {kind === "ob" && (
-          <Label text="Where *" error={action.at("place")}>
-            <input
-              value={place}
-              onChange={(event) => setPlace(event.target.value)}
-              className={FIELD}
-              placeholder="Pasay General Hospital"
-            />
-          </Label>
-        )}
-        {kind === "incident" && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Label text="Time *" error={action.at("time")}>
-                <TimeInput value={incident.time} onChange={(time) => setIncident({ ...incident, time })} />
-              </Label>
-              <Label text="Where *" error={action.at("location")}>
+                    <Cell label="Time in" need>
+                      <TimeInput value={one.timeIn} startAt={dayStart} onChange={(timeIn) => setActivity(index, { timeIn })} />
+                    </Cell>
+                    <Cell label="Time out" need>
+                      <TimeInput value={one.timeOut} startAt={one.timeIn || dayStart} onChange={(timeOut) => setActivity(index, { timeOut })} />
+                    </Cell>
+                    <Cell label="Details of project / activities" need wide>
+                      <textarea rows={2} value={one.details} onChange={(event) => setActivity(index, { details: event.target.value })} className={`${FIELD} h-auto py-2`} placeholder="What you worked on" />
+                    </Cell>
+                    <Cell label="Location">
+                      <input value={one.location ?? ""} onChange={(event) => setActivity(index, { location: event.target.value || null })} className={FIELD} placeholder="e.g. Home" />
+                    </Cell>
+                    <Cell label="Deadline">
+                      <input value={one.deadline ?? ""} onChange={(event) => setActivity(index, { deadline: event.target.value || null })} className={FIELD} placeholder="e.g. Oct 10" />
+                    </Cell>
+                    <Cell label="Remarks" wide>
+                      <input value={one.remarks ?? ""} onChange={(event) => setActivity(index, { remarks: event.target.value || null })} className={FIELD} placeholder="e.g. Done" />
+                    </Cell>
+                  </RowCard>
+                ))}
+                {activities.length < ACTIVITIES_MAX && (
+                  <div>
+                    <Button small onClick={() => setActivities((now) => [...now, blankActivity()])}>
+                      <Plus size={14} /> Add another activity
+                    </Button>
+                  </div>
+                )}
+                {action.at("activities") && <span className="text-xs text-rose-700">{action.at("activities")}</span>}
+              </Step>
+            </>
+          )}
+
+          {kind === "incident" && (
+            <>
+              <Step n={2} label="Time of incident" hint="enter the time it happened." current={current}>
+                <TimeInput value={incident.time} startAt="07:00" onChange={(time) => setIncident({ ...incident, time })} />
+              </Step>
+              <Step n={3} label="Location of incident" hint="where it happened." current={current}>
                 <input
                   value={incident.location}
+                  maxLength={200}
                   onChange={(event) => setIncident({ ...incident, location: event.target.value })}
                   className={FIELD}
+                  placeholder="e.g. Warehouse, 2nd floor"
                 />
-              </Label>
-              <Label text="Kind *" error={action.at("type")}>
+              </Step>
+              <Step n={4} label="Type of incident" hint="choose the type." current={current}>
                 <select
                   value={incident.type}
                   onChange={(event) => setIncident({ ...incident, type: event.target.value as IncidentType })}
                   className={FIELD}
                 >
+                  <option value="" disabled>
+                    Select here…
+                  </option>
                   {INCIDENT_TYPES.map((one) => (
                     <option key={one}>{one}</option>
                   ))}
                 </select>
-              </Label>
-            </div>
-            {incident.type === "Other" && (
-              <Label text="What kind *" error={action.at("otherText")}>
-                <input
-                  value={incident.otherText}
-                  onChange={(event) => setIncident({ ...incident, otherText: event.target.value })}
+                {incident.type === "Other" && (
+                  <input
+                    value={incident.otherText}
+                    maxLength={120}
+                    onChange={(event) => setIncident({ ...incident, otherText: event.target.value })}
+                    className={`${FIELD} mt-1`}
+                    placeholder="What kind of incident?"
+                  />
+                )}
+              </Step>
+              <Step n={5} label="Description of incident" hint="describe what happened." current={current}>
+                <textarea rows={4} value={reason} onChange={(event) => setReason(event.target.value)} className={`${FIELD} h-auto py-2`} placeholder="What happened, in order" />
+              </Step>
+              <Step n={6} label="Persons involved" hint="choose everyone involved, or No one else." current={current}>
+                <PersonsPicker picked={persons} onChange={setPersons} />
+                {action.at("persons") && <span className="text-xs text-rose-700">{action.at("persons")}</span>}
+              </Step>
+              <Step n={7} label="Immediate action taken" hint={'what was done right away (write "None" if nothing).'} current={current}>
+                <textarea rows={2} value={incident.action} onChange={(event) => setIncident({ ...incident, action: event.target.value })} className={`${FIELD} h-auto py-2`} />
+              </Step>
+            </>
+          )}
+
+          {kind === "ot" && (
+            <>
+              <Step n={2} label="Type of OT" hint="choose the type of overtime." current={current}>
+                <select
+                  value={otDay.data ? otType : "none"}
+                  disabled={!otDay.data}
+                  onChange={(event) => {
+                    setOtType(event.target.value as "" | "broken");
+                    setHalf("");
+                    setFrom("");
+                    setTo("");
+                  }}
                   className={FIELD}
-                />
-              </Label>
-            )}
-          </>
-        )}
-        <Label
-          text={`${reasonLabel} *`}
-          error={action.at("reason")}
-        >
-          <textarea
-            rows={kind === "incident" ? 3 : 1}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            className={FIELD}
-            placeholder={
-              kind === "ot"
-                ? "Stock count"
-                : kind === "wfh"
-                  ? "Monthly reports"
-                  : kind === "eod"
-                    ? "Hospital accounts in Pasay"
-                    : kind === "incident"
-                      ? "Describe the incident"
-                      : "Meeting with the pharmacy head"
-            }
-          />
-        </Label>
-        {kind === "incident" && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text='Who was involved * ("None" if no one else)' error={action.at("persons")}>
-              <textarea
-                rows={2}
-                value={incident.persons}
-                onChange={(event) => setIncident({ ...incident, persons: event.target.value })}
-                className={FIELD}
-              />
-            </Label>
-            <Label text='What was done at once * ("None" if nothing)' error={action.at("action")}>
-              <textarea
-                rows={2}
-                value={incident.action}
-                onChange={(event) => setIncident({ ...incident, action: event.target.value })}
-                className={FIELD}
-              />
-            </Label>
-          </div>
-        )}
-        {kind === "eod" && (
-          <div className="flex flex-col gap-2">
-            <div className="text-xs font-semibold text-slate-600">Activities *</div>
-            {activities.map((one, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited in place.
-              <div key={index} className="grid gap-2 sm:grid-cols-[8rem_8rem_1fr_8rem_auto]">
-                <TimeInput
-                  ariaLabel="Time in"
-                  placeholder="Time in"
-                  value={one.timeIn}
-                  onChange={(timeIn) => setActivity(index, { timeIn })}
-                />
-                <TimeInput
-                  ariaLabel="Time out"
-                  placeholder="Time out"
-                  value={one.timeOut}
-                  startAt={one.timeIn || undefined}
-                  onChange={(timeOut) => setActivity(index, { timeOut })}
-                />
-                <input
-                  aria-label="What was done"
-                  placeholder="What was done"
-                  value={one.details}
-                  onChange={(event) => setActivity(index, { details: event.target.value })}
-                  className={FIELD}
-                />
-                <input
-                  aria-label="Where"
-                  placeholder="Where"
-                  value={one.location ?? ""}
-                  onChange={(event) => setActivity(index, { location: event.target.value || null })}
-                  className={FIELD}
-                />
-                <Button
-                  small
-                  variant="quiet"
-                  aria-label="Take this activity off"
-                  disabled={activities.length === 1}
-                  onClick={() => setActivities((now) => now.filter((_, at) => at !== index))}
                 >
-                  <X size={14} />
-                </Button>
-              </div>
-            ))}
-            <div>
-              <Button small onClick={() => setActivities((now) => [...now, blankActivity()])}>
-                <Plus size={14} /> Another activity
-              </Button>
-            </div>
-            {action.at("activities") && <span className="text-xs text-rose-700">{action.at("activities")}</span>}
-          </div>
-        )}
+                  {!otDay.data && <option value="none">{day ? "Checking the date…" : "Choose the date first…"}</option>}
+                  {otDay.data && <option value="">{otDay.data.label}</option>}
+                  {otDay.data && <option value="broken">{OT_WORDS.broken}</option>}
+                </select>
+                {otType === "broken" && <Helper>Broken Time: enter your own From and To. The same rules apply.</Helper>}
+                {action.at("otType") && <span className="text-xs text-rose-700">{action.at("otType")}</span>}
+              </Step>
+              {regular && otDay.data && (
+                <Step n={3} label="Before or after work" hint="choose morning or afternoon." current={current}>
+                  <div role="radiogroup" aria-label="Before or after work" className="grid grid-cols-2 gap-3">
+                    {(
+                      [
+                        ["am", Sunrise, "Morning", `Before work, ends at ${clockOf(otDay.data.workStart)}`],
+                        ["pm", Sunset, "Afternoon", `After work, starts at ${clockOf(otDay.data.workEnd)}`],
+                      ] as const
+                    ).map(([key, Icon, title, note]) => {
+                      const picked = half === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="radio"
+                          aria-checked={picked}
+                          onClick={() => setHalf(key)}
+                          className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
+                            picked ? "border-brand bg-brand/5 ring-2 ring-brand/15" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className={`grid size-8 shrink-0 place-items-center rounded-full ${picked ? "bg-brand text-white" : "bg-slate-100 text-slate-500"}`}>
+                            <Icon className="size-4" />
+                          </span>
+                          <span className="flex min-w-0 flex-col">
+                            <span className={`text-sm font-semibold ${picked ? "text-slate-900" : "text-slate-700"}`}>{title}</span>
+                            <span className="text-xs text-slate-500">{note}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Step>
+              )}
+              <Step n={sTime} label="Time of overtime" hint="enter the time." current={current}>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1">
+                    <TimeInput
+                      value={from}
+                      step={30}
+                      startAt={regular && half === "am" ? "00:00" : otDay.data?.workEnd}
+                      disabled={!otDay.data || (regular && half !== "am")}
+                      onChange={setFrom}
+                    />
+                    <Helper>from</Helper>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <TimeInput
+                      value={to}
+                      step={30}
+                      startAt={from || otDay.data?.workEnd}
+                      disabled={!otDay.data || (regular && half !== "pm")}
+                      onChange={setTo}
+                    />
+                    <Helper>to</Helper>
+                  </label>
+                </div>
+                {worked && "error" in worked && (
+                  <span className="text-xs text-rose-700">{worked.error} After the first hour, overtime counts in 30-minute steps.</span>
+                )}
+                {worked && !("error" in worked) && (
+                  <span className="text-sm text-slate-700">
+                    Total: <strong>{hoursOf(worked.minutes)}</strong>
+                    {worked.nightMinutes ? ` (${hoursOf(worked.minutes - worked.nightMinutes)} regular, ${hoursOf(worked.nightMinutes)} night differential)` : ""}
+                    {worked.lunchMinutes ? ". Less 1 hour for lunch." : ""}
+                  </span>
+                )}
+                {(action.at("to") ?? action.at("from")) && <span className="text-xs text-rose-700">{action.at("to") ?? action.at("from")}</span>}
+              </Step>
+              <Step n={sTime + 1} label="Reason for overtime" hint="state the specific operational necessity." current={current}>
+                <textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} className={`${FIELD} h-auto py-2`} placeholder="e.g. Month-end inventory count" />
+                {action.at("reason") && <span className="text-xs text-rose-700">{action.at("reason")}</span>}
+              </Step>
+            </>
+          )}
         </div>
         <Problem
-          message={action.general([
-            "kind",
-            "day",
-            "from",
-            "to",
-            "place",
-            "reason",
-            "otType",
-            "forPersonId",
-            "activities",
-            "time",
-            "location",
-            "type",
-            "otherText",
-            "persons",
-            "action",
-          ])}
+          message={action.general(["day", "from", "to", "reason", "otType", "forPersonId", "stops", "activities", "persons"])}
         />
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
           {!checked && missing.length > 0 && (
@@ -1619,20 +1901,14 @@ function FormDialog({
             type="submit"
             variant="primary"
             disabled={action.busy || (!checked && missing.length > 0)}
-            title={!checked && missing.length ? "Answer every required field first" : undefined}
+            title={!checked && missing.length ? "Answer every step first" : undefined}
           >
             {!checked ? "Confirm" : action.busy ? "Sending…" : line ? "Send again" : "Send"}
           </Button>
         </div>
       </form>
       {drawing && <SignatureDialog start={drawing} onClose={() => setDrawing(null)} />}
-      {previewing && (
-        <WordForm
-          title="Preview — not sent yet"
-          load={() => previewForm(previewing)}
-          onClose={() => setPreviewing(null)}
-        />
-      )}
+      {previewing && <WordForm title="Preview — not sent yet" load={() => previewForm(previewing)} onClose={() => setPreviewing(null)} />}
     </Dialog>
   );
 }

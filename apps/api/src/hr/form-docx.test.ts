@@ -38,7 +38,15 @@ const opened = async (response: Response) => {
     signatures: Object.keys(zip.files).filter((name) => /^word\/media\/signature_\d+\.png$/.test(name)).length,
   };
 };
-const ob = { kind: "ob", from: "09:00", to: "11:30", place: "St. Luke Medical Center BGC", reason: "Deliver the tender papers" };
+const ob = {
+  kind: "ob",
+  reason: "",
+  dayWeight: 0.5,
+  stops: [
+    { from: "Office", to: "St. Luke Medical Center BGC", purpose: "Deliver the tender papers", departure: "09:00", return: "11:30" },
+    { from: "St. Luke Medical Center BGC", to: "BIR Makati", purpose: "Submit the monthly report", departure: "13:00", return: null },
+  ],
+};
 
 beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
@@ -84,6 +92,10 @@ describe("the HR Portal's Word forms", () => {
     expect(form.text).toContain("St. Luke Medical Center BGC");
     expect(form.text).toContain("Deliver the tender papers");
     expect(form.text).toContain("9:00 AM");
+    // Every stop of the itinerary, and the half day.
+    expect(form.text).toContain("BIR Makati");
+    expect(form.text).toContain("Submit the monthly report");
+    expect(form.text).toContain("(half day)");
     expect(form.signatures).toBe(1);
     expect(await rows<{ n: number }>(db, sql`select count(*)::int as n from hr_form`)).toEqual(before);
   });
@@ -97,7 +109,7 @@ describe("the HR Portal's Word forms", () => {
   });
 
   it("refuses a preview the filing itself would refuse", async () => {
-    expect((await send("ryan", "/api/hr/forms/preview", { ...ob, day, place: "" })).status).toBe(400);
+    expect((await send("ryan", "/api/hr/forms/preview", { ...ob, day, stops: [{ to: "BIR Makati", purpose: "", departure: "09:00" }] })).status).toBe(400);
   });
 
   it("downloads a filed form signed so far, then with the approver's signature once approved", async () => {
@@ -118,10 +130,16 @@ describe("the HR Portal's Word forms", () => {
   it("writes the Overtime, Work From Home, Daily Accomplishment and Incident Report forms", async () => {
     const forms = [
       { kind: "ot", day: later, from: "18:00", to: "21:00", reason: "Month-end stock count", heading: "OVERTIME REQUISITION FORM" },
-      { kind: "wfh", day, reason: "Prepare the bid documents", heading: "Field Work / Work from Home" },
+            {
+        kind: "wfh",
+        day,
+        reason: "Prepare the bid documents",
+        activities: [{ timeIn: "08:00", timeOut: "12:00", details: "Wrote the price schedule", deadline: "Dec 30" }],
+        heading: "Field Work / Work from Home",
+      },
       {
         kind: "eod",
-        day: todayManila(),
+        day,
         reason: "Tender follow-ups",
         activities: [{ timeIn: "08:00", timeOut: "10:00", details: "Called three hospitals" }],
         heading: "Called three hospitals",

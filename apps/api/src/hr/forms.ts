@@ -28,6 +28,7 @@ import type {
   IncidentDetails,
   IncidentType,
   Me,
+  ObStop,
   OtType,
 } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, formSpan, schedulesOf } from "./attendance";
@@ -53,8 +54,12 @@ export const INCIDENT_TYPES: IncidentType[] = [
 ];
 /** Incidents are reported within this many days, never ahead (Automated-Excel). */
 export const INCIDENT_DAYS_BACK = 30;
-/** Activities on one daily report, at most. */
-const EOD_MAX = 30;
+/** Activities on one daily report or work from home, and stops on one official business, at most
+ *  (HR Portal). */
+const EOD_MAX = 200;
+const OB_STOPS_MAX = 15;
+/** Overtime may be filed this many days after it happened (an emergency), never more (HR Portal). */
+const OT_DAYS_BACK = 7;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dayWords = (day: string) =>
@@ -262,10 +267,10 @@ function activitiesOf(raw: FormInput["activities"]): EodActivity[] {
   if (list.length > EOD_MAX)
     throw new Refusal(400, "invalid", `Put at most ${EOD_MAX} activities on a day.`, "activities");
   return list.map((one) => {
-    const details = text(one.details, 2000);
-    if (!details) throw new Refusal(400, "invalid", "Every activity needs what was done.", "activities");
+    const details = text(one.details, 50000);
+    if (!details) throw new Refusal(400, "invalid", "Every activity needs its details.", "activities");
     if (!CLOCK.test(one.timeIn ?? "") || !CLOCK.test(one.timeOut ?? ""))
-      throw new Refusal(400, "invalid", "Type the time in and out of every activity.", "activities");
+      throw new Refusal(400, "invalid", "Enter the time in and time out of every activity.", "activities");
     return {
       timeIn: one.timeIn,
       timeOut: one.timeOut,
@@ -275,6 +280,38 @@ function activitiesOf(raw: FormInput["activities"]): EodActivity[] {
       remarks: text(one.remarks, 500),
     };
   });
+}
+
+/** An official business's itinerary, checked (the HR Portal's Step 2: every stop has where to
+ *  and why, and when it leaves; where from and the return are optional). */
+function stopsOf(raw: FormInput["stops"]): ObStop[] {
+  const list = (raw ?? []).filter(
+    (one) => clean(one.from) || clean(one.to) || clean(one.purpose) || one.departure || one.return,
+  );
+  if (!list.length)
+    throw new Refusal(400, "invalid", "Add at least one stop: where you are going and why.", "stops");
+  if (list.length > OB_STOPS_MAX)
+    throw new Refusal(400, "invalid", `Put at most ${OB_STOPS_MAX} stops on one official business.`, "stops");
+  return list.map((one) => {
+    const to = text(one.to, 120);
+    const purpose = text(one.purpose, 300);
+    if (!to || !purpose) throw new Refusal(400, "invalid", "Every stop needs a destination and a purpose.", "stops");
+    if (!CLOCK.test(one.departure ?? ""))
+      throw new Refusal(400, "invalid", "Enter the departure time of every stop.", "stops");
+    const back = one.return || null;
+    if (back !== null && (!CLOCK.test(back) || back <= one.departure))
+      throw new Refusal(400, "invalid", "Check the return time.", "stops");
+    return { from: text(one.from, 120), to, purpose, departure: one.departure, return: back };
+  });
+}
+
+/** Everyone at work but the person, by name only: the Incident Report's Persons involved. */
+export async function coworkers(db: Runner, me: Me): Promise<{ id: number; name: string }[]> {
+  return rows<{ id: number; name: string }>(
+    db,
+    sql`select id::int as id, name from person
+      where active and id <> ${me.id} and role not in ('admin') order by name`,
+  );
 }
 
 /** The incident report's fields, checked (Automated-Excel's readFormDetails). */
@@ -289,8 +326,7 @@ function incidentOf(raw: FormInput["incident"]): IncidentDetails {
   if (raw.type === "Other" && !otherText)
     throw new Refusal(400, "invalid", "Say what kind of incident it was.", "otherText");
   const persons = text(raw.persons, 5000);
-  if (!persons)
-    throw new Refusal(400, "invalid", 'List who was involved (write "None" if no one else).', "persons");
+  if (!persons) throw new Refusal(400, "invalid", "Choose the persons involved, or No one else.", "persons");
   const action = text(raw.action, 5000);
   if (!action)
     throw new Refusal(400, "invalid", 'Say what was done at once (write "None" if nothing).', "action");
@@ -365,50 +401,74 @@ export async function readForm(
       "signature",
     );
   const today = todayManila();
-  if (kind === "incident") {
-    if (!DAY.test(input.day) || input.day > today || input.day < addDays(today, -INCIDENT_DAYS_BACK))
-      throw new Refusal(
-        400,
-        "invalid",
-        `Report an incident within ${INCIDENT_DAYS_BACK} days, never ahead.`,
-        "day",
-      );
-  } else if (!DAY.test(input.day) || input.day < addDays(today, -30) || input.day > addDays(today, 60))
-    throw new Refusal(400, "invalid", "Pick a day from a month back to two months ahead.", "day");
-  const reason = text(input.reason, 5000);
+  // The HR Portal's date rules. A returned form sent again may keep its own date.
+  if (!DAY.test(input.day)) throw new Refusal(400, "invalid", "Pick the date.", "day");
+  const keptDay = fixed
+    ? (
+        await rows<{ day: string }>(db, sql`select to_char(day, 'YYYY-MM-DD') as day from hr_form where id = ${fixed.id}`)
+      )[0]?.day
+    : undefined;
+  if (input.day !== keptDay) {
+    if (kind === "incident") {
+      if (input.day > today)
+        throw new Refusal(400, "invalid", "The incident date cannot be in the future.", "day");
+      if (input.day < addDays(today, -INCIDENT_DAYS_BACK))
+        throw new Refusal(
+          400,
+          "invalid",
+          `Incidents are reported within ${INCIDENT_DAYS_BACK} days. Talk to HR about anything older.`,
+          "day",
+        );
+    } else if (kind === "ot") {
+      if (input.day < addDays(today, -OT_DAYS_BACK))
+        throw new Refusal(
+          400,
+          "invalid",
+          "Overtime is filed before it happens. An emergency can be filed within the week after it.",
+          "day",
+        );
+    } else {
+      // Official business, work from home and the daily report: today or later, never a Sunday.
+      if (input.day < today) throw new Refusal(400, "invalid", "File it for today or a later date.", "day");
+      if (new Date(`${input.day}T00:00:00Z`).getUTCDay() === 0)
+        throw new Refusal(400, "invalid", "That date is a Sunday.", "day");
+    }
+  }
+  // Official business: its stops; the purposes are its reason, the destinations its place.
+  const stops = kind === "ob" ? stopsOf(input.stops) : null;
+  const reason = stops ? stops.map((one) => one.purpose).join("; ").slice(0, 5000) : text(input.reason, 5000);
   if (!reason)
     throw new Refusal(
       400,
       "invalid",
-      kind === "eod"
-        ? "Please enter the day's purpose or project."
+      kind === "eod" || kind === "wfh"
+        ? "State the general purpose or project."
         : kind === "incident"
           ? "Please describe what happened."
-          : kind === "ot"
-            ? "Please enter the reason for the overtime."
-            : kind === "ob"
-              ? "Please enter the purpose of the visit."
-              : "Please enter the purpose.",
+          : "Please enter the reason for the overtime.",
       "reason",
     );
   let fromTime: string | null = null;
   let toTime: string | null = null;
-  if (kind === "ob" || kind === "ot") {
+  if (kind === "ot") {
     if (!input.from || !CLOCK.test(input.from) || !input.to || !CLOCK.test(input.to))
-      throw new Refusal(400, "invalid", "Pick when it started and when it ended.", "to");
-    if (kind === "ob" && input.to <= input.from)
-      throw new Refusal(400, "invalid", "Pick when it started and when it ended.", "to");
+      throw new Refusal(400, "invalid", "Enter the time of the overtime: from and to.", "to");
     fromTime = input.from;
     toTime = input.to;
   }
-  const place = kind === "ob" ? text(input.place, 200) : null;
-  if (kind === "ob" && !place) throw new Refusal(400, "invalid", "Say where you were.", "place");
+  // Official business: away from the first departure to the last return (or departure).
+  if (stops) {
+    fromTime = stops.map((one) => one.departure).sort()[0] ?? null;
+    toTime = stops.map((one) => one.return ?? one.departure).sort().at(-1) ?? null;
+  }
+  const place = stops ? stops.map((one) => one.to).join("; ").slice(0, 200) : null;
+  const dayWeight: 1 | 0.5 = input.dayWeight === 0.5 ? 0.5 : 1;
   let otType: OtType | null = null;
   let otMinutes: number | null = null;
   let otNight: number | null = null;
   if (kind === "ot" && fromTime && toTime) {
     if (!onHalfHour(fromTime) || !onHalfHour(toTime))
-      throw new Refusal(400, "invalid", "Overtime starts and ends on the hour or the half hour.", "to");
+      throw new Refusal(400, "invalid", "Use the hour or half hour for the time in and time out.", "to");
     const schedule = (await schedulesOf(db, [person.id])).get(person.id) ?? DEFAULT_SCHEDULE;
     // The person's own holiday: a national one, or their town's or province's.
     const holiday = (await holidaysOf(db, [person.id], input.day, input.day)).get(person.id)?.get(input.day);
@@ -418,7 +478,7 @@ export async function readForm(
       throw new Refusal(
         400,
         "invalid",
-        `That day is a ${OT_TYPES[dayKind].toLowerCase()}: pick ${OT_TYPES[dayKind].toLowerCase()} or broken time.`,
+        `Pick the Type of OT: ${OT_TYPES[dayKind]} or Broken Time on that date.`,
         "otType",
       );
     // A regular day's overtime is morning (ends by the time work starts) or afternoon (starts once
@@ -430,7 +490,7 @@ export async function readForm(
         throw new Refusal(
           400,
           "invalid",
-          `On a regular day, overtime ends by ${schedule.start} (morning) or starts from ${schedule.end} (afternoon). For both, pick broken time.`,
+          "Choose before work (morning) or after work (afternoon). For both, pick Broken Time.",
           "to",
         );
     }
@@ -459,7 +519,8 @@ export async function readForm(
       );
   }
   let details: FormDetails | null = null;
-  if (kind === "eod") details = { activities: activitiesOf(input.activities) };
+  if (kind === "eod" || kind === "wfh") details = { activities: activitiesOf(input.activities) };
+  if (stops) details = { stops, dayWeight };
   if (kind === "incident") details = incidentOf(input.incident);
   // Head Requisition, the daily report and the incident report go straight to HR.
   const approver =
