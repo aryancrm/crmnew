@@ -1,0 +1,479 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employees and Users Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  tailwind.config = { theme: { extend: {
+    fontFamily: { sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"] },
+    boxShadow: { pop: "0 10px 30px -10px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.06)" },
+  } } };
+</script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<style>
+  /* shadcn/ui's neutral look (zinc): white ground, hairline borders, 8px radius, dark primary. One light theme on purpose. */
+  :root { color-scheme: light; }
+  html, body { height: 100%; }
+  body { background: #ffffff; color: #09090b; font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; -webkit-font-smoothing: antialiased; }
+  [data-lucide] { display: inline-block; flex: none; }
+  .gut { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  :focus-visible { outline: 2px solid #a1a1aa; outline-offset: 2px; }
+  .inp { height: 36px; width: 100%; border-radius: 6px; border: 1px solid #e4e4e7; background: #fff; padding: 0 12px; font-size: 14px; color: #09090b; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .inp:disabled { background: #f4f4f5; color: #71717a; }
+  kbd { font-family: ui-monospace, Consolas, monospace; }
+</style>
+
+<div class="gut flex flex-wrap items-center justify-between gap-2 bg-zinc-900 py-1.5 text-[12px] text-zinc-300">
+  <span>Proposal mock in the shadcn admin style · not the live system · sample people (attention list is 2MG’s live data of 22 Dec)</span>
+  <span class="flex flex-wrap items-center gap-2">View as
+    <span class="inline-flex overflow-hidden rounded-md border border-zinc-700" id="seg"><button type="button" data-r="hr" class="px-2.5 py-0.5">HR</button><button type="button" data-r="admin" class="px-2.5 py-0.5">Admin</button></span>
+    <button type="button" id="restart" class="rounded-md border border-zinc-700 px-2 py-0.5">Reset</button>
+  </span>
+</div>
+<div class="flex min-h-[calc(100%-32px)]">
+  <aside id="side" class="hidden w-64 shrink-0 flex-col border-r border-zinc-200 bg-zinc-50/70 md:flex"></aside>
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="gut sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/95 backdrop-blur md:px-6">
+      <button type="button" id="menuBtn" class="grid size-8 place-items-center rounded-md hover:bg-zinc-100" aria-label="Toggle sidebar"><i data-lucide="panel-left" class="size-4"></i></button>
+      <span class="h-4 w-px bg-zinc-200"></span>
+      <button type="button" id="searchBtn" class="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-3 text-left text-sm text-zinc-500 hover:bg-zinc-100">
+        <i data-lucide="search" class="size-4"></i><span class="flex-1">Search</span><kbd class="rounded border border-zinc-200 bg-white px-1.5 text-[11px] text-zinc-500">⌘K</kbd></button>
+      <div class="ml-auto flex items-center gap-2">
+        <button type="button" class="grid size-9 place-items-center rounded-full hover:bg-zinc-100" aria-label="Notifications" data-act="noop"><i data-lucide="bell" class="size-4"></i></button>
+        <span id="meAv" class="relative"></span>
+      </div>
+    </header>
+    <main class="gut flex-1 pt-6 pb-16 md:px-8"><div id="page" class="mx-auto max-w-[1180px]"></div></main>
+  </div>
+</div>
+<div id="drawer"></div>
+<div id="layer"></div>
+
+<script>
+const LOGO = "../../apps/web/public/brand/bishnoi-one-mark.png";
+const NOW = "22 Dec 2026";
+const START = () => ({
+  role: "hr", view: "dash", id: null, ptab: "overview", otab: "designations",
+  f: { q: "", status: [], dept: [] }, uf: { q: "", status: [], type: [] }, sel: new Set(), pop: null, rowMenu: null,
+  modal: null, toast: null, avatar: false, drawer: false, cmd: false, cmdq: "", sub: {},
+  people: [
+    { id: 1, name: "Mark Villanueva", title: "Hospital CHC", co: "GPI", email: "qc5@getmeds.ph", eid: "GPI-0088", pos: "qc5", status: "active", signin: "Today, 9:12 am", hired: "15 Nov 2026", mfa: false },
+    { id: 2, name: "Liza Cruz", title: "Hospital CHC", co: "GPI", email: "marikina@getmeds.ph", eid: "GPI-0103", pos: "marikina", status: "active", signin: "Yesterday", hired: "15 Nov 2026", mfa: true },
+    { id: 3, name: "Carla Mendoza", title: "Finance Coach", co: "2MG", email: "fin2@2mginc.com", eid: "2MG-0102", pos: "fin2", status: "active", signin: "Today, 8:40 am", hired: "3 Mar 2025", mfa: true },
+    { id: 4, name: "Dino Ramos", title: "HR Officer", co: "2MG", email: "hr2@2mginc.com", eid: "2MG-0099", pos: "hr2", status: "active", signin: "Today, 8:02 am", hired: "6 Jan 2025", mfa: false },
+    { id: 5, name: "Ana Reyes", title: "Hospital CHC", co: "2MG", email: "", eid: "2MG-0157", pos: null, status: "newhire", signin: "Never", hired: "5 Jan 2027", mfa: false },
+    { id: 6, name: "Ben Santos", title: "External auditor", co: "—", email: "audit@2mginc.com", eid: "", pos: null, status: "nonemp", signin: "20 Dec", hired: "—", mfa: true },
+    { id: 7, name: "System Administrator", title: "Company administrator", co: "2MG", email: "info@2mginc.com", eid: "", pos: null, status: "nonemp", signin: "Today, 7:55 am", hired: "—", mfa: true },
+  ],
+  des: {
+    qc5: { name: "Hospital CHC · QC5", terr: "Quezon City 5 · 18 hospitals", dept: "Hospitals", mgr: "Paolo Lim", customers: 42, orders: 3, target: "₱500,000", email: "qc5@getmeds.ph" },
+    qc4: { name: "Hospital CHC · QC4", terr: "Quezon City 4 · 15 hospitals", dept: "Hospitals", mgr: "Paolo Lim", customers: 38, orders: 1, target: "₱450,000", email: "qc4@getmeds.ph", vacantDays: 9 },
+    marikina: { name: "Hospital CHC · Marikina", terr: "Marikina City · 11 hospitals", dept: "Hospitals", mgr: "Paolo Lim", customers: 31, orders: 2, target: "₱400,000", email: "marikina@getmeds.ph" },
+    fin2: { name: "Finance Coach", terr: "Head office", dept: "Finance", mgr: "Rommel Tan", customers: 0, orders: 0, target: "—", email: "fin2@2mginc.com" },
+    hr2: { name: "HR Officer", terr: "Head office", dept: "Human Resources", mgr: "Mike Ong", customers: 0, orders: 0, target: "—", email: "hr2@2mginc.com" },
+  },
+  actions: [],
+  log: {
+    1: [["15 Nov 2026", "HR (Dino Ramos)", "Hired; assigned to Hospital CHC · QC5; user account qc5@getmeds.ph created"]],
+    5: [["22 Dec 2026", "HR (Dino Ramos)", "Added with Employee ID 2MG-0157; start date 5 Jan 2027"]],
+    6: [["20 Dec 2026", "Administrator", "Created a non-employee account (no Employee ID)"]],
+  },
+});
+let S = START();
+
+/* ---------- small parts, shadcn/ui's ---------- */
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const P = (id) => S.people.find((p) => p.id === id);
+const admin = () => S.role === "admin";
+const actor = () => (admin() ? "Administrator" : "HR (Dino Ramos)");
+const holder = (k) => S.people.find((p) => p.pos === k && p.status !== "separated");
+const ic = (n, c = "size-4") => `<i data-lucide="${n}" class="${c}"></i>`;
+const initials = (n) => n.split(" ").map((w) => w[0]).slice(0, 2).join("");
+const av = (p, c = "size-8 text-xs") => `<span class="grid ${c} shrink-0 place-items-center rounded-full bg-zinc-100 font-medium text-zinc-700">${initials(p.name)}</span>`;
+const B = "inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50";
+const PRIMARY = `${B} bg-zinc-900 text-zinc-50 shadow-sm hover:bg-zinc-900/90`;
+const OUTLINE = `${B} border border-zinc-200 bg-white shadow-sm hover:bg-zinc-100`;
+const GHOST = `${B} hover:bg-zinc-100`;
+const SM = "h-8 px-3 text-xs";
+const badge = (text, tone = "outline") => `<span class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${{
+  outline: "border-zinc-200 text-zinc-700", dark: "border-transparent bg-zinc-900 text-zinc-50", green: "border-emerald-200 bg-emerald-50 text-emerald-700", amber: "border-amber-200 bg-amber-50 text-amber-700",
+  red: "border-red-200 bg-red-50 text-red-700", blue: "border-sky-200 bg-sky-50 text-sky-700", grey: "border-transparent bg-zinc-100 text-zinc-600" }[tone]}">${text}</span>`;
+const incomplete = (p) => p.eid && !["separated"].includes(p.status) && (!p.email || !p.pos);
+const statusKey = (p) => p.status === "separated" ? "separated" : p.status === "separating" ? "separating" : p.status === "nonemp" ? "nonemp" : p.status === "newhire" ? "newhire" : incomplete(p) ? "incomplete" : "active";
+const STATUS = { active: ["Active", "green"], newhire: ["New hire", "blue"], incomplete: ["Incomplete record", "amber"], separating: ["Separation scheduled", "amber"], separated: ["Separated", "red"], nonemp: ["Non-employee", "grey"] };
+const status = (p) => { const [l, t] = STATUS[statusKey(p)]; return badge(l + (p.sepOn && ["separating", "separated"].includes(statusKey(p)) ? " · " + esc(p.sepOn) : ""), t); };
+const card = (inner, cls = "") => `<div class="rounded-xl border border-zinc-200 bg-white shadow-sm ${cls}">${inner}</div>`;
+const cardHead = (title, desc = "", right = "") => `<div class="flex flex-wrap items-start justify-between gap-3 p-6 pb-3"><div class="space-y-1"><h3 class="font-semibold leading-none tracking-tight">${title}</h3>${desc ? `<p class="text-sm text-zinc-500">${desc}</p>` : ""}</div>${right}</div>`;
+const head = (title, desc, actions = "") => `<div class="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h2 class="text-2xl font-bold tracking-tight">${title}</h2><p class="text-zinc-500">${desc}</p></div>${actions ? `<div class="flex flex-wrap gap-2">${actions}</div>` : ""}</div>`;
+const lock = (t) => `<span class="inline-flex items-center gap-1 text-xs text-zinc-500">${ic("lock", "size-3")}${t}</span>`;
+// Each field starts at the top of its row and its box is one fixed height, so a note under one
+// field never pushes or stretches the field beside it.
+const field = (label, value, note = "", wide = false) => `<div class="grid content-start gap-1.5 ${wide ? "sm:col-span-2" : ""}"><span class="text-sm font-medium leading-5">${label}</span><div class="flex h-9 items-center gap-2 overflow-hidden rounded-md border border-zinc-200 bg-zinc-50/60 px-3 text-sm whitespace-nowrap">${value}</div>${note ? `<p class="text-[13px] leading-5 text-zinc-500">${note}</p>` : ""}</div>`;
+const tabsList = (list, value, attr) => `<div role="tablist" class="inline-flex h-9 items-center rounded-lg bg-zinc-100 p-1 text-zinc-500">${list.map(([k, l]) => `<button type="button" role="tab" ${attr}="${k}" aria-selected="${k === value}" class="inline-flex h-7 items-center rounded-md px-3 text-sm font-medium ${k === value ? "bg-white text-zinc-900 shadow" : "hover:text-zinc-900"}">${l}</button>`).join("")}</div>`;
+
+/* ---------- sidebar ---------- */
+const NAV = {
+  hr: { team: "Human Resources", groups: [
+    ["General", [["dash", "Dashboard", "layout-dashboard"]]],
+    ["People", [["employees", "Employees", "users"], ["requests", "Requests", "inbox"], ["time", "Time & Attendance", "calendar-clock"], ["payroll", "Payroll", "wallet"]]],
+    ["Organization", [["org", "Organization", "network"], ["docs", "Documents", "file-text"], ["reports", "Reports", "chart-column"]]],
+  ] },
+  admin: { team: "Admin Console", groups: [
+    ["General", [["dash", "Dashboard", "layout-dashboard"], ["users", "Users", "users"]]],
+    ["Security", [["access", "Access Control", "shield-check"], ["security", "Security", "lock"], ["audit", "Audit", "history"]]],
+    ["System", [["settings", "Settings", "settings"], ["health", "System Health", "activity"]]],
+  ] },
+};
+const pending = () => S.actions.filter((a) => !a.done).length;
+function sideHtml() {
+  const n = NAV[S.role];
+  const on = (k) => S.view === k || (["profile", "add", "add-nonemp"].includes(S.view) && k === (admin() ? "users" : "employees"));
+  return `
+  <div class="p-2"><button type="button" data-act="noop" class="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-zinc-100">
+    <span class="grid size-8 place-items-center rounded-lg bg-white ring-1 ring-zinc-200"><img src="${LOGO}" alt="" class="size-6 object-contain"></span>
+    <span class="grid flex-1 leading-tight"><span class="truncate text-sm font-semibold">2MG Incorporated</span><span class="truncate text-xs text-zinc-500">${n.team}</span></span>${ic("chevrons-up-down", "size-4 text-zinc-400")}</button></div>
+  <nav class="flex-1 overflow-y-auto px-2">${n.groups.map(([title, items]) => `
+    <div class="py-2"><div class="px-2 pb-1 text-xs font-medium text-zinc-500">${title}</div>
+    ${items.map(([k, l, i]) => `<button type="button" data-go="${k}" class="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm ${on(k) ? "bg-zinc-100 font-medium text-zinc-900" : "text-zinc-700 hover:bg-zinc-100"}">${ic(i, "size-4")}<span class="flex-1 truncate">${l}</span>${admin() && k === "dash" && pending() ? `<span class="rounded-md bg-zinc-900 px-1.5 text-[11px] font-medium text-white">${pending()}</span>` : ""}</button>`).join("")}</div>`).join("")}</nav>
+  <div class="p-2"><button type="button" id="footUser" class="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-zinc-100">
+    <span class="grid size-8 place-items-center rounded-lg bg-zinc-200 text-xs font-medium">${admin() ? "SA" : "DR"}</span>
+    <span class="grid flex-1 leading-tight"><span class="truncate text-sm font-semibold">${admin() ? "System Administrator" : "Dino Ramos"}</span><span class="truncate text-xs text-zinc-500">${admin() ? "info@2mginc.com" : "hr2@2mginc.com"}</span></span>${ic("chevrons-up-down", "size-4 text-zinc-400")}</button></div>`;
+}
+
+/* ---------- data table, shadcn's toolbar and footer ---------- */
+function facet(key, label, options, chosen, scope) {
+  const n = chosen.length;
+  return `<div class="relative"><button type="button" data-pop="${scope}:${key}" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-zinc-300 bg-white px-3 text-xs font-medium hover:bg-zinc-100">${ic("circle-plus", "size-3.5")}${label}${n ? `<span class="mx-1 h-4 w-px bg-zinc-200"></span>${n > 2 ? badge(n + " selected", "grey") : chosen.map((c) => badge(esc(options.find((o) => o[0] === c)[1]), "grey")).join(" ")}` : ""}</button>
+  ${S.pop === `${scope}:${key}` ? `<div class="absolute top-9 left-0 z-30 w-56 rounded-md border border-zinc-200 bg-white p-1 shadow-pop">
+    <div class="border-b border-zinc-100 px-2 pb-2"><div class="flex h-8 items-center gap-2 text-sm text-zinc-500">${ic("search", "size-3.5")}${label}</div></div>
+    ${options.map(([v, l, count]) => `<button type="button" data-facet="${scope}:${key}:${v}" class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-zinc-100"><span class="grid size-4 place-items-center rounded-sm border ${chosen.includes(v) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300"}">${chosen.includes(v) ? ic("check", "size-3") : ""}</span><span class="flex-1">${l}</span><span class="font-mono text-xs text-zinc-500">${count}</span></button>`).join("")}
+    ${n ? `<div class="mt-1 border-t border-zinc-100 pt-1"><button type="button" data-clear="${scope}:${key}" class="w-full rounded-sm px-2 py-1.5 text-center text-sm hover:bg-zinc-100">Clear filters</button></div>` : ""}</div>` : ""}</div>`;
+}
+const tableShell = (heads, rows, empty, count) => `
+  <div class="overflow-x-auto rounded-md border border-zinc-200"><table class="w-full caption-bottom text-sm"><thead><tr class="border-b border-zinc-200">${heads.map((h) => `<th class="h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-zinc-500">${h}</th>`).join("")}</tr></thead>
+  <tbody>${rows || `<tr><td colspan="${heads.length}" class="h-24 text-center text-zinc-500">${empty}</td></tr>`}</tbody></table></div>
+  <div class="flex flex-wrap items-center justify-between gap-3 px-2 pt-3 text-sm"><span class="text-zinc-500">${S.sel.size} of ${count} row(s) selected.</span>
+    <div class="flex items-center gap-6"><span class="hidden items-center gap-2 sm:flex">Rows per page <span class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 px-2">10 ${ic("chevron-down", "size-3.5 text-zinc-400")}</span></span><span class="font-medium">Page 1 of 1</span>
+    <span class="flex gap-1">${["chevrons-left", "chevron-left", "chevron-right", "chevrons-right"].map((i) => `<button type="button" disabled class="grid size-8 place-items-center rounded-md border border-zinc-200 opacity-50">${ic(i)}</button>`).join("")}</span></div></div>`;
+const check = (on, attr) => `<button type="button" ${attr} role="checkbox" aria-checked="${on}" aria-label="Select" class="grid size-4 place-items-center rounded-sm border ${on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300"}">${on ? ic("check", "size-3") : ""}</button>`;
+function rowMenu(p, items) {
+  return `<div class="relative inline-block"><button type="button" data-rowmenu="${p.id}" class="grid size-8 place-items-center rounded-md hover:bg-zinc-100" aria-label="Open menu">${ic("ellipsis")}</button>
+  ${S.rowMenu === p.id ? `<div class="absolute top-9 right-0 z-30 w-52 rounded-md border border-zinc-200 bg-white p-1 text-left shadow-pop">${items.map((it) => it === "-" ? `<div class="-mx-1 my-1 h-px bg-zinc-100"></div>` : `<button type="button" data-act="${it[1]}" data-pid="${p.id}" class="flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-sm ${it[2] ? "text-red-600" : ""} hover:bg-zinc-100">${it[0]}</button>`).join("")}</div>` : ""}</div>`;
+}
+
+/* ---------- HR: Employees ---------- */
+function pageEmployees() {
+  const emp = S.people.filter((p) => p.eid);
+  const f = S.f;
+  const rows = emp.filter((p) => (!f.q || (p.name + p.eid + p.email).toLowerCase().includes(f.q.toLowerCase())) && (!f.status.length || f.status.includes(statusKey(p))) && (!f.dept.length || (p.pos && f.dept.includes(S.des[p.pos].dept))));
+  const sOpts = ["active", "newhire", "incomplete", "separating", "separated"].map((k) => [k, STATUS[k][0], emp.filter((p) => statusKey(p) === k).length]);
+  const dOpts = ["Hospitals", "Finance", "Human Resources"].map((d) => [d, d, emp.filter((p) => p.pos && S.des[p.pos].dept === d).length]);
+  return head("Employees", "Everyone with an Employee ID, and their designation.",
+    `<button type="button" class="${OUTLINE}" data-act="noop">${ic("download")}Import / Export</button><button type="button" class="${PRIMARY}" data-act="add">${ic("user-plus")}Add employee</button>`) +
+  `<div class="mb-3 flex flex-wrap items-center justify-between gap-2"><div class="flex flex-1 flex-wrap items-center gap-2">
+    <input class="inp h-8 w-[150px] lg:w-[250px]" id="q-emp" placeholder="Filter employees..." value="${esc(f.q)}">
+    ${facet("status", "Status", sOpts, f.status, "e")}${facet("dept", "Department", dOpts, f.dept, "e")}
+    ${f.status.length || f.dept.length || f.q ? `<button type="button" data-reset="e" class="${GHOST} ${SM}">Reset ${ic("x", "size-3.5")}</button>` : ""}</div>
+    <button type="button" class="${OUTLINE} ${SM}" data-act="noop">${ic("sliders-horizontal", "size-3.5")}View</button></div>` +
+  tableShell([check(rows.length && rows.every((p) => S.sel.has(p.id)), `data-selall="e"`), "Employee", "Employee ID", "Designation", "Department", "Status", ""],
+    rows.map((p) => { const d = p.pos ? S.des[p.pos] : null; return `<tr class="border-b border-zinc-100 transition-colors hover:bg-zinc-50 ${S.sel.has(p.id) ? "bg-zinc-50" : ""}">
+      <td class="w-10 p-2">${check(S.sel.has(p.id), `data-sel="${p.id}"`)}</td>
+      <td class="p-2"><button type="button" data-open="${p.id}" class="flex items-center gap-2.5 text-left">${av(p)}<span><span class="block font-medium hover:underline">${esc(p.name)}</span><span class="block text-xs text-zinc-500">${p.email ? esc(p.email) : "No user account"}</span></span></button></td>
+      <td class="p-2 font-mono text-xs">${esc(p.eid)}</td>
+      <td class="p-2">${d ? `${esc(d.name)}<span class="block text-xs text-zinc-500">${esc(d.terr)}</span>` : `<span class="text-zinc-400">Not assigned</span>`}</td>
+      <td class="p-2">${d ? esc(d.dept) : "—"}</td><td class="p-2">${status(p)}</td>
+      <td class="w-12 p-2 text-right">${rowMenu(p, [["View profile", "open"], ...(d && !["separating", "separated"].includes(p.status) ? [["Reassign designation", "reassign"]] : []), ...(!d && p.status !== "separated" ? [["Assign designation", "assign"]] : []), "-", ["Separate employee", "noop", true]])}</td></tr>`; }).join(""),
+    "No results.", rows.length);
+}
+
+/* ---------- Admin: Users ---------- */
+function pageUsers() {
+  const all = S.people;
+  const f = S.uf;
+  const ukey = (p) => (p.status === "separated" ? "deactivated" : !p.email ? "noaccount" : p.temp ? "invited" : "active");
+  const UL = { active: ["Active", "green"], invited: ["Temporary password", "blue"], noaccount: ["No user account", "amber"], deactivated: ["Deactivated", "red"] };
+  const rows = all.filter((p) => (!f.q || (p.name + p.email).toLowerCase().includes(f.q.toLowerCase())) && (!f.status.length || f.status.includes(ukey(p))) && (!f.type.length || f.type.includes(p.eid ? "employee" : "nonemp")));
+  const sOpts = Object.keys(UL).map((k) => [k, UL[k][0], all.filter((p) => ukey(p) === k).length]);
+  const tOpts = [["employee", "Employee", all.filter((p) => p.eid).length], ["nonemp", "Non-employee", all.filter((p) => !p.eid).length]];
+  return head("Users", "Manage user accounts and their sign-in security.",
+    `<button type="button" class="${OUTLINE}" data-act="noop">${ic("mail-plus")}Invite user</button><button type="button" class="${PRIMARY}" data-act="add-nonemp">${ic("user-plus")}Add non-employee</button>`) +
+  `<div class="mb-3 flex flex-wrap items-center justify-between gap-2"><div class="flex flex-1 flex-wrap items-center gap-2">
+    <input class="inp h-8 w-[150px] lg:w-[250px]" id="q-usr" placeholder="Filter users..." value="${esc(f.q)}">
+    ${facet("status", "Status", sOpts, f.status, "u")}${facet("type", "Type", tOpts, f.type, "u")}
+    ${f.status.length || f.type.length || f.q ? `<button type="button" data-reset="u" class="${GHOST} ${SM}">Reset ${ic("x", "size-3.5")}</button>` : ""}</div>
+    <button type="button" class="${OUTLINE} ${SM}" data-act="noop">${ic("sliders-horizontal", "size-3.5")}View</button></div>` +
+  tableShell([check(rows.length && rows.every((p) => S.sel.has(p.id)), `data-selall="u"`), "Name", "Work email", "Type", "Two-step", "Last sign-in", "Status", ""],
+    rows.map((p) => `<tr class="border-b border-zinc-100 transition-colors hover:bg-zinc-50 ${S.sel.has(p.id) ? "bg-zinc-50" : ""}">
+      <td class="w-10 p-2">${check(S.sel.has(p.id), `data-sel="${p.id}"`)}</td>
+      <td class="p-2"><button type="button" data-open="${p.id}" class="flex items-center gap-2.5 text-left">${av(p)}<span class="font-medium hover:underline">${esc(p.name)}</span></button></td>
+      <td class="p-2">${p.email ? esc(p.email) : `<span class="text-zinc-400">—</span>`}</td>
+      <td class="p-2">${p.eid ? badge("Employee · " + esc(p.eid)) : badge("Non-employee", "grey")}</td>
+      <td class="p-2">${p.mfa ? badge("On", "green") : badge("Off")}</td><td class="p-2 whitespace-nowrap">${esc(p.signin)}</td>
+      <td class="p-2">${badge(UL[ukey(p)][0], UL[ukey(p)][1])}</td>
+      <td class="w-12 p-2 text-right">${rowMenu(p, [["View as user", "noop"], ["Change work email", "noop"], ["Reset password", "noop"], ["Sign out of all devices", "noop"], ["Reset two-step verification", "noop"], "-", ["Deactivate", "noop", true]])}</td></tr>`).join(""),
+    "No results.", rows.length);
+}
+
+/* ---------- dashboards ---------- */
+const stat = (title, icon, value, sub, go = "") => `<button type="button" ${go} class="rounded-xl border border-zinc-200 bg-white p-6 text-left shadow-sm hover:bg-zinc-50"><div class="flex items-center justify-between pb-2"><span class="text-sm font-medium">${title}</span>${ic(icon, "size-4 text-zinc-500")}</div><div class="text-2xl font-bold">${value}</div><p class="text-xs text-zinc-500">${sub}</p></button>`;
+function pageHrDash() {
+  const emp = S.people.filter((p) => p.eid);
+  const vac = Object.keys(S.des).filter((k) => !holder(k));
+  return head("Dashboard", "Good morning, Dino. Here is your workforce today.") +
+  `<div class="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    ${stat("Active employees", "users", emp.filter((p) => ["active", "separating"].includes(statusKey(p))).length, "+1 this month", `data-go="employees" data-fs="active"`)}
+    ${stat("New hires", "user-plus", emp.filter((p) => statusKey(p) === "newhire").length, "Starting within 30 days", `data-go="employees" data-fs="newhire"`)}
+    ${stat("Incomplete records", "file-warning", emp.filter((p) => statusKey(p) === "incomplete").length, "No account or designation", `data-go="employees" data-fs="incomplete"`)}
+    ${stat("Vacant designations", "user-x", vac.length, vac.length ? "QC4 vacant 9 days" : "All filled", `data-go="org"`)}
+  </div>` + card(cardHead("Pending requests", "Waiting for HR’s decision.") + `<div class="px-6 pb-6 text-sm text-zinc-600">3 leave requests and 1 form request are in Requests.</div>`);
+}
+function pageAdminDash() {
+  const att = [["No Employee ID", 7, "Administrator, Veronica, Aryan & Saurav (likely non-employee); Rey Francis Dazo, Mike Angelo Hizon, Gienel Carlos, Jomari Esguerra (employees)"],
+    ["No user account", 9, "Jefferson Basaysay, Porvenir Jabonillo, Ralph Renzo Belo, Rey Francis Dazo, Daryl Oberos, Mike Angelo Hizon, Gienel Carlos, Jomari Esguerra, Aryan & Saurav"],
+    ["Work email typo", 1, "Ruben Concepcion Jr.: iloilo@2mginc.ph"]];
+  return head("Dashboard", "User accounts, sign-ins and actions that need you.") +
+  `<div class="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">${stat("Active users", "users", 91, "2MG, live")}${stat("Signed in today", "log-in", 12, "since 12:00 am")}${stat("Two-step off", "shield-off", 62, "68% of users")}${stat("Pending actions", "list-checks", pending(), "from HR")}</div>
+  <div class="grid gap-4 lg:grid-cols-7">
+    ${card(cardHead("Pending actions", "Work email transfers requested by HR.") + `<div class="px-6 pb-6">${S.actions.length ? `<div class="space-y-4">${S.actions.map((a) => `<div class="flex flex-wrap items-center gap-4 ${a.done ? "opacity-60" : ""}"><span class="grid size-9 place-items-center rounded-full bg-zinc-100">${ic("mail")}</span><div class="min-w-0 flex-1"><p class="text-sm font-medium leading-none">${esc(a.title)}</p><p class="mt-1 text-sm text-zinc-500">${esc(a.sub)}</p></div>${a.done ? badge("Completed", "green") : `<button type="button" class="${PRIMARY} ${SM}" data-action="${a.id}">Transfer</button>`}</div>`).join("")}</div>` : `<p class="text-sm text-zinc-500">No pending actions. When HR reassigns a designation, the work email transfer appears here.</p>`}</div>`, "lg:col-span-4")}
+    ${card(cardHead("Accounts requiring attention", "2MG live data, 22 Dec 2026, 6:10 pm.") + `<div class="space-y-4 px-6 pb-6">${att.map(([l, n, w]) => `<div><div class="flex items-center justify-between"><span class="text-sm font-medium">${l}</span>${badge(String(n), "red")}</div><p class="mt-1 text-sm text-zinc-500">${esc(w)}</p></div>`).join("")}</div>`, "lg:col-span-3")}
+  </div>`;
+}
+
+/* ---------- Organization ---------- */
+function pageOrg() {
+  const t = [["chart", "Org chart"], ["designations", "Designations"], ["titles", "Job titles"]];
+  let body;
+  if (S.otab !== "designations") body = card(`<div class="p-10 text-center text-sm text-zinc-500">Content stays as it is today (Org Chart, Job Titles, Sales Channels). Territories are part of each designation.</div>`);
+  else body = tableShell(["Designation", "Territory", "Work email", "Incumbent", "Assigned"], Object.entries(S.des).map(([k, d]) => { const h = holder(k); return `<tr class="border-b border-zinc-100 hover:bg-zinc-50"><td class="p-2"><span class="block font-medium">${esc(d.name)}</span><span class="text-xs text-zinc-500">${esc(d.dept)} · reports to ${esc(d.mgr)}</span></td><td class="p-2">${esc(d.terr)}</td><td class="p-2">${esc(d.email)}</td><td class="p-2">${h ? `<button type="button" data-open="${h.id}" class="flex items-center gap-2">${av(h, "size-7 text-[11px]")}<span class="hover:underline">${esc(h.name)}</span></button>` : badge("Vacant" + (d.vacantDays ? " · " + d.vacantDays + " days" : ""), d.vacantDays > 7 ? "red" : "amber")}</td><td class="p-2 text-zinc-500">${d.customers ? `${d.customers} customers · ${d.orders} open orders` : "—"}</td></tr>`; }).join(""), "No designations.", Object.keys(S.des).length);
+  return head("Organization", "Designations with their territories, the org chart and job titles.") + `<div class="mb-4">${tabsList(t, S.otab, "data-otab")}</div>` + body;
+}
+
+/* ---------- pages shown only as what they join ---------- */
+const JOINS = {
+  requests: ["Requests", "One inbox for everything waiting on HR.", [["leave", "Leave"], ["forms", "Forms"], ["access", "Account access"]], "Leave Requests, Form Requests and Account Requests"],
+  time: ["Time & Attendance", "Who is in, timesheets and schedules.", [["today", "Today"], ["dtr", "Timesheets (DTR)"], ["sched", "Schedules"], ["hol", "Holidays"]], "Attendance Today, DTR, Work Schedules and Holidays"],
+  payroll: ["Payroll", "Pay runs and approvals.", [["runs", "Pay runs"], ["appr", "Approvals"]], "Payroll and Pay Approvals"],
+  docs: ["Documents", "HR documents and templates.", [["all", "All documents"], ["tpl", "Templates"]], "HR Documents"],
+  reports: ["Reports", "HR, attendance and custom reports.", [["hr", "HR"], ["att", "Attendance"], ["custom", "Custom"]], "HR Reports, Attendance Report and Custom Reports"],
+  access: ["Access Control", "Who can see and do what.", [["roles", "Roles"], ["assign", "Assignments"], ["groups", "Groups"], ["apps", "App access"], ["data", "Data access"], ["pol", "Policies"], ["rev", "Reviews"]], "Roles, Accessibility, Groups, App access and More rules"],
+  security: ["Security", "Passwords, sessions and two-step verification.", [["pw", "Password policy"], ["sess", "Sessions"], ["mfa", "Two-step"]], "Security policy"],
+  audit: ["Audit", "Activity and removed records.", [["log", "Activity log"], ["bin", "Recycle bin"]], "Activity log and Recycle bin"],
+  settings: ["Settings", "Company profile, sales rules and integrations.", [["co", "Company"], ["sales", "Sales"], ["int", "Integrations"]], "Company details, Orders settings, Customer form, Order Approvers, Online pages & mail and Calls"],
+  health: ["System Health", "Data checks and performance.", [["chk", "Data checks"], ["perf", "Performance"]], "Data checks and Slow screens"],
+};
+function pageJoin(k) {
+  const [title, desc, t, joins] = JOINS[k]; const cur = S.sub[k] || t[0][0];
+  return head(title, desc) + `<div class="mb-4">${tabsList(t, cur, `data-sub="${k}" data-subtab`)}</div>` + card(`<div class="p-10 text-center text-sm text-zinc-500">${ic("layers", "mx-auto mb-2 size-6 text-zinc-300")}<p class="font-medium text-zinc-800">${esc(t.find(([x]) => x === cur)[1])}</p><p class="mt-1">Brings together today’s ${joins}. Content unchanged; only its place changes.</p></div>`);
+}
+
+/* ---------- profile: settings-style layout ---------- */
+function pageProfile() {
+  const p = P(S.id), d = p.pos ? S.des[p.pos] : null, emp = Boolean(p.eid), gone = p.status === "separated";
+  const T = emp ? [["overview", "Overview", "user"], ["employment", "Employment details", "briefcase"], ["account", "User account", "key-round"], ["comp", "Compensation", "wallet"], ["docs", "Documents", "file-text"], ["history", "History", "history"]] : [["account", "User account", "key-round"], ["history", "History", "history"]];
+  if (!T.some(([k]) => k === S.ptab)) S.ptab = T[0][0];
+  const sec = (title, desc, inner, right = "") => `<div class="space-y-6"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="text-lg font-medium">${title}</h3><p class="text-sm text-zinc-500">${desc}</p></div>${right}</div><div class="h-px bg-zinc-200"></div>${inner}</div>`;
+  const employment = () => sec("Employment details", "Managed by HR. The Administrator can view.", `<div class="grid gap-5 sm:grid-cols-2">
+      ${field("Employee ID", `<span class="font-mono">${esc(p.eid)}</span>`, admin() ? "Only HR can change a saved Employee ID." : "Permanent and never reused.")}
+      ${field("Designation", d ? esc(d.name) : `<span class="text-zinc-400">${gone ? "None (separated)" : "Not assigned"}</span>`)}
+      ${field("Territory", d ? esc(d.terr) : "—", "Comes with the designation.")}
+      ${field("Department", d ? esc(d.dept) : "—")}${field("Reports to", d ? esc(d.mgr) : "—")}${field("Date hired", esc(p.hired))}
+      ${d && d.customers ? field("Assigned to the designation", `${d.customers} customers · ${d.orders} open orders · target ${d.target}`, "These move with the designation when it is reassigned.", true) : ""}</div>`,
+    d && !["separating", "separated"].includes(p.status) ? `<button type="button" class="${PRIMARY}" data-act="reassign">${ic("repeat")}Reassign designation</button>` : (!d && !gone ? `<button type="button" class="${PRIMARY}" data-act="assign">Assign designation</button>` : ""));
+  const account = () => sec("User account", "Sign-in and security. Managed by the Administrator; HR can view.", `<div class="grid gap-5 sm:grid-cols-2">
+      ${field("Work email", p.email ? esc(p.email) : `<span class="text-zinc-400">No user account</span>`, p.incoming ? "Incoming: " + esc(p.incoming) : "")}
+      ${field("Password", p.temp ? "Temporary · must be changed at first sign-in" : p.email ? "Set by the user" : "—")}
+      ${field("Two-step verification", p.mfa ? badge("On", "green") : badge("Off"))}${field("Last sign-in", esc(p.signin))}
+      ${emp ? "" : field("Employee ID", `<span class="text-zinc-400">None · non-employee account, not in HR records</span>`, "", true)}</div>
+      ${admin() ? "" : `<p>${lock("Password, sessions and two-step are managed by the Administrator.")}</p>`}`,
+    admin() && p.email && !gone ? `<div class="flex gap-2"><button type="button" class="${OUTLINE}" data-act="noop">Reset password</button><button type="button" class="${OUTLINE}" data-act="noop">Sign out of all devices</button></div>` : (!p.email && emp && !gone && !admin() ? `<button type="button" class="${PRIMARY}" data-act="create-account">Create user account</button>` : ""));
+  const history = () => { const log = (S.log[p.id] || []).slice().reverse(); return sec("History", "Every change to this record, and who made it.", log.length ? `<ol class="relative space-y-5 border-l border-zinc-200 pl-5">${log.map(([dt, w, t]) => `<li><span class="absolute -left-[5px] mt-1.5 size-2.5 rounded-full border-2 border-white bg-zinc-400"></span><p class="text-sm"><span class="font-medium">${esc(w)}</span> · ${esc(t)}</p><p class="text-xs text-zinc-500">${esc(dt)}</p></li>`).join("")}</ol>` : `<p class="text-sm text-zinc-500">No changes yet.</p>`); };
+  let body = "";
+  if (S.ptab === "overview") body = `<div class="space-y-10">${employment()}${account()}</div>`;
+  if (S.ptab === "employment") body = employment();
+  if (S.ptab === "account") body = account();
+  if (S.ptab === "comp") body = sec("Compensation", "Visible to HR, the Administrator and the CEO.", `<div class="grid gap-5 sm:grid-cols-3">${field("Monthly pay", "₱ ••••••")}${field("Last payslip", p.status === "newhire" ? "—" : "15 Dec 2026")}${field("Leave balance", p.status === "newhire" ? "Starts on hire date" : "12 days")}</div>`);
+  if (S.ptab === "docs") body = sec("Documents", "Employment requirements.", `<div class="text-sm">${p.status === "newhire" ? "2 of 6 submitted" : "6 of 6 submitted"} · contract, IDs, TIN, SSS, PhilHealth, Pag-IBIG</div>`);
+  if (S.ptab === "history") body = history();
+  const back = admin() ? ["users", "Users"] : ["employees", "Employees"];
+  return `<nav class="mb-4 flex items-center gap-1.5 text-sm text-zinc-500"><button type="button" data-go="${back[0]}" class="hover:text-zinc-900">${back[1]}</button>${ic("chevron-right", "size-3.5")}<span class="text-zinc-900">${esc(p.name)}</span></nav>
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-4"><div class="flex items-center gap-4">${av(p, "size-14 text-lg")}<div><div class="flex flex-wrap items-center gap-2"><h2 class="text-2xl font-bold tracking-tight">${esc(p.name)}</h2>${status(p)}</div><p class="text-zinc-500">${esc(p.title)}${d ? " · " + esc(d.dept) : ""}${emp ? " · " + esc(p.eid) : ""}</p></div></div>
+    ${emp && !gone && p.status !== "separating" ? `<button type="button" class="${OUTLINE}" data-act="noop">Separate employee</button>` : ""}</div>
+  ${p.status === "separating" ? `<div class="mb-6 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">${ic("triangle-alert", "mt-0.5 size-4")}<div><p class="font-medium">Separation scheduled for ${esc(p.sepOn)}</p><p>The work email ${esc(p.oldEmail)} transfers with the designation to ${esc(p.successor || "the next incumbent")}. Records stay under ${esc(p.eid)}.</p></div></div>` : ""}
+  <div class="h-px bg-zinc-200"></div>
+  <div class="mt-6 flex flex-col gap-8 lg:flex-row"><aside class="lg:w-56"><nav class="flex gap-1 overflow-x-auto lg:flex-col">${T.map(([k, l, i]) => `<button type="button" data-ptab="${k}" class="inline-flex h-9 items-center gap-2 rounded-md px-3 text-left text-sm font-medium whitespace-nowrap ${S.ptab === k ? "bg-zinc-100" : "hover:bg-zinc-50 hover:underline"}">${ic(i)}${l}</button>`).join("")}</nav></aside>
+  <div class="min-w-0 flex-1 lg:max-w-3xl">${body}</div></div>`;
+}
+
+/* ---------- add forms ---------- */
+function pageAdd(nonemp) {
+  const back = admin() ? ["users", "Users"] : ["employees", "Employees"];
+  const label = (t, inner, note = "") => `<label class="grid gap-2"><span class="text-sm font-medium">${t}</span>${inner}${note ? `<span class="text-[13px] text-zinc-500">${note}</span>` : ""}</label>`;
+  return `<nav class="mb-4 flex items-center gap-1.5 text-sm text-zinc-500"><button type="button" data-go="${back[0]}" class="hover:text-zinc-900">${back[1]}</button>${ic("chevron-right", "size-3.5")}<span class="text-zinc-900">${nonemp ? "Add non-employee" : "Add employee"}</span></nav>` +
+  head(nonemp ? "Add non-employee account" : "Add employee", nonemp ? "For an external auditor, a consultant or a shared account. Not included in HR records." : "Entered once. With an Employee ID, the employee appears in HR immediately.") +
+  card(`<div class="grid max-w-2xl gap-6 p-6">
+    ${label("Full name", `<input class="inp" id="n-name" value="${nonemp ? "Maria Santos" : "Joy Navarro"}">`)}
+    ${nonemp ? "" : `<div class="grid gap-6 sm:grid-cols-2">${label("Employee ID", `<input class="inp font-mono" id="n-eid" value="2MG-0160">`, "Required. Permanent and never reused.")}${label("Date hired", `<input type="date" class="inp" value="2027-01-05">`)}</div>
+    ${label("Designation", `<select class="inp" id="n-pos"><option value="">Assign later</option>${Object.entries(S.des).filter(([k]) => !holder(k)).map(([k, d]) => `<option value="${k}">${esc(d.name)} · ${esc(d.terr)}</option>`).join("")}</select>`, "The territory, customers and work email come with it.")}`}
+    ${label("Work email", `<input class="inp" id="n-email" value="${nonemp ? "auditor@2mginc.com" : ""}" placeholder="Filled from the designation">`, "A temporary password is shown once after saving.")}
+    <div class="flex gap-2"><button type="button" class="${PRIMARY}" data-act="${nonemp ? "save-nonemp" : "save-emp"}">Save</button><button type="button" class="${OUTLINE}" data-go="${back[0]}">Cancel</button></div></div>`);
+}
+
+/* ---------- dialogs, command menu ---------- */
+const fmt = (s) => { const [y, m, d] = s.split("-"); return `${Number(d)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m) - 1]} ${y}`; };
+function dialogs() {
+  const m = S.modal;
+  const wrap = (title, desc, body, foot) => `<div class="fixed inset-0 z-40 grid place-items-center bg-black/80 p-4" data-scrim="1"><div role="dialog" aria-modal="true" class="grid max-h-full w-full max-w-lg gap-4 overflow-auto rounded-lg border border-zinc-200 bg-white p-6 shadow-lg">
+    <div class="flex items-start justify-between gap-3"><div class="space-y-1.5"><h2 class="text-lg font-semibold leading-none tracking-tight">${title}</h2>${desc ? `<p class="text-sm text-zinc-500">${desc}</p>` : ""}</div><button type="button" data-m="close" class="rounded-sm opacity-70 hover:opacity-100" aria-label="Close">${ic("x")}</button></div>
+    ${body}<div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">${foot}</div></div></div>`;
+  const radio = (name, v, on, title, sub, off) => `<label class="flex items-start gap-3 rounded-md border p-3 ${on ? "border-zinc-900" : "border-zinc-200"} ${off ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-zinc-50"}"><input type="radio" name="${name}" value="${v}" ${on ? "checked" : ""} ${off ? "disabled" : ""} class="mt-0.5 accent-zinc-900"><span class="text-sm"><span class="font-medium">${title}</span><span class="block text-zinc-500">${sub}</span></span></label>`;
+  if (m && m.type === "reassign") {
+    const p = P(S.id), d = S.des[p.pos], succ = m.succ > 0 ? P(m.succ) : null;
+    const steps = ["Outgoing employee", "Successor", "Review"];
+    let body = `<div class="flex gap-1.5">${steps.map((_, i) => `<span class="h-1 flex-1 rounded-full ${i <= m.step ? "bg-zinc-900" : "bg-zinc-200"}"></span>`).join("")}</div>`;
+    if (m.step === 0) body += `<div class="rounded-md bg-zinc-50 p-3 text-sm"><span class="font-medium">${esc(d.name)}</span> · ${esc(d.terr)}<br><span class="text-zinc-500">${d.customers} customers · ${d.orders} open orders · target ${d.target} · ${esc(d.email)}</span></div>
+      <label class="grid gap-2"><span class="text-sm font-medium">Current incumbent</span><input class="inp" value="${esc(p.name)} (${esc(p.eid)})" disabled></label>
+      <div class="grid gap-4 sm:grid-cols-2"><label class="grid gap-2"><span class="text-sm font-medium">Reason</span><select class="inp" id="r-why">${["Resignation", "End of contract", "Transfer", "Promotion", "Termination"].map((o) => `<option ${m.why === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>
+      <label class="grid gap-2"><span class="text-sm font-medium">Effective date</span><input type="date" class="inp" id="r-day" value="${m.day}"></label></div>`;
+    if (m.step === 1) body += `<div class="grid gap-2">${S.people.filter((x) => !x.pos && x.status !== "separated" && x.id !== p.id).map((c) => radio("succ", c.id, m.succ === c.id, `${esc(c.name)} ${c.eid ? `<span class="font-mono text-xs text-zinc-500">${esc(c.eid)}</span>` : ""}`, c.eid ? (c.email ? "Has a user account" : "New hire · no user account yet") : "Non-employee: cannot hold a designation", !c.eid)).join("")}
+      ${radio("succ", -1, m.succ === -1, "Keep the designation vacant", `Work is held by ${esc(d.mgr)}, who may assign coverage. Flagged after 7 days.`)}</div>`;
+    if (m.step === 2) body += `<div class="overflow-hidden rounded-md border border-zinc-200"><table class="w-full text-sm"><thead><tr class="border-b border-zinc-200 bg-zinc-50"><th class="h-9 px-3 text-left font-medium text-zinc-500">Item</th><th class="h-9 px-3 text-left font-medium text-zinc-500">Effective ${esc(fmt(m.day))}</th></tr></thead><tbody>
+      ${[[`Designation ${esc(d.name)}`, succ ? esc(succ.name) : `Vacant · held by ${esc(d.mgr)}`], ["Territory", esc(d.terr)], [`Work email ${esc(d.email)}`, succ ? `${esc(succ.name)} ${badge("Transfer by Administrator", "blue")}` : "Retained by the designation"],
+         [`${d.customers} customers, ${d.orders} open orders, target`, succ ? esc(succ.name) : esc(d.mgr)], [`${esc(p.name)}’s sales and records`, `Kept under ${esc(p.eid)}`], [esc(p.name), `${esc(m.why)} · access ends ${esc(fmt(m.day))}`]].map(([a, b]) => `<tr class="border-b border-zinc-100 last:border-0"><td class="px-3 py-2">${a}</td><td class="px-3 py-2">${b}</td></tr>`).join("")}</tbody></table></div>`;
+    return wrap("Reassign designation", steps[m.step] + ` · step ${m.step + 1} of 3`, body,
+      `<button type="button" class="${OUTLINE}" data-m="${m.step ? "back" : "close"}">${m.step ? "Back" : "Cancel"}</button><button type="button" class="${PRIMARY}" data-m="next" ${m.step === 1 && m.succ == null ? "disabled" : ""}>${m.step === 2 ? "Confirm" : "Continue"}</button>`);
+  }
+  if (m && m.type === "transfer") {
+    const a = S.actions.find((x) => x.id === m.action);
+    return wrap("Transfer work email", `${esc(a.email)} to ${esc(a.toName)}, effective ${esc(a.on)}.`,
+      `<label class="flex cursor-pointer items-start gap-3 rounded-md border border-zinc-200 p-3"><input type="checkbox" id="t-reset" ${m.reset ? "checked" : ""} class="mt-0.5 accent-zinc-900"><span class="text-sm"><span class="font-medium">Mailbox password changed in Zoho Mail</span><span class="block text-zinc-500">Done in the mail admin console, so the outgoing employee loses access.</span></span></label>
+      <div class="grid gap-2"><span class="text-sm font-medium">Temporary password</span><div class="flex h-9 items-center rounded-md bg-zinc-100 px-3 font-mono text-sm tracking-wider">${m.reset ? "MOCK-7Q4-PLUM" : "—"}</div><span class="text-[13px] text-zinc-500">Shown once. Must be changed at first sign-in.</span></div>`,
+      `<button type="button" class="${OUTLINE}" data-m="close">Cancel</button><button type="button" class="${PRIMARY}" data-m="transferred" ${m.reset ? "" : "disabled"}>Complete transfer</button>`);
+  }
+  if (m && m.type === "assign") {
+    const p = P(S.id), empty = Object.entries(S.des).filter(([k]) => !holder(k));
+    return wrap("Assign designation", esc(p.name), `<div class="grid gap-2">${empty.map(([k, d]) => radio("pos", k, m.pos === k, esc(d.name), `${esc(d.terr)} · ${esc(d.email)}`)).join("") || `<p class="text-sm text-zinc-500">No vacant designations.</p>`}</div>`,
+      `<button type="button" class="${OUTLINE}" data-m="close">Cancel</button><button type="button" class="${PRIMARY}" data-m="assigned" ${m.pos ? "" : "disabled"}>Assign</button>`);
+  }
+  if (S.cmd) {
+    const q = S.cmdq.toLowerCase();
+    const pages = NAV[S.role].groups.flatMap(([, items]) => items).filter(([, l]) => l.toLowerCase().includes(q));
+    const ppl = S.people.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 5);
+    return `<div class="fixed inset-0 z-40 grid place-items-start justify-center bg-black/80 p-4 pt-[12vh]" data-scrim="cmd"><div class="w-full max-w-lg overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-lg">
+      <div class="flex items-center gap-2 border-b border-zinc-200 px-3">${ic("search", "size-4 text-zinc-400")}<input id="cmdq" class="h-11 flex-1 bg-transparent text-sm outline-none" placeholder="Type a command or search..." value="${esc(S.cmdq)}"></div>
+      <div class="max-h-80 overflow-y-auto p-1">${pages.length ? `<div class="px-2 py-1.5 text-xs font-medium text-zinc-500">Pages</div>${pages.map(([k, l, i]) => `<button type="button" data-go="${k}" class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-zinc-100">${ic(i)}${l}</button>`).join("")}` : ""}
+      ${ppl.length ? `<div class="px-2 py-1.5 text-xs font-medium text-zinc-500">People</div>${ppl.map((p) => `<button type="button" data-open="${p.id}" class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-zinc-100">${av(p, "size-5 text-[9px]")}${esc(p.name)}<span class="ml-auto text-xs text-zinc-500">${esc(p.eid || "Non-employee")}</span></button>`).join("")}` : ""}
+      ${!pages.length && !ppl.length ? `<p class="py-6 text-center text-sm text-zinc-500">No results found.</p>` : ""}</div></div></div>`;
+  }
+  return "";
+}
+
+/* ---------- render and events ---------- */
+function render() {
+  document.querySelectorAll("#seg button").forEach((b) => { const on = b.dataset.r === S.role; b.className = `px-2.5 py-0.5 ${on ? "bg-zinc-50 font-medium text-zinc-900" : ""}`; });
+  document.getElementById("meAv").innerHTML = `<button type="button" id="avBtn" class="grid size-8 place-items-center rounded-full bg-zinc-200 text-xs font-medium" aria-label="Account">${admin() ? "SA" : "DR"}</button>
+    ${S.avatar ? `<div class="absolute top-10 right-0 z-30 w-56 rounded-md border border-zinc-200 bg-white p-1 shadow-pop"><div class="px-2 py-1.5"><p class="text-sm font-medium">${admin() ? "System Administrator" : "Dino Ramos"}</p><p class="text-xs text-zinc-500">${admin() ? "info@2mginc.com" : "hr2@2mginc.com"}</p></div><div class="-mx-1 my-1 h-px bg-zinc-100"></div>
+    ${(admin() ? ["Profile", "Settings"] : ["Profile", "My payslips", "My leave", "Request a form", "My documents"]).map((l) => `<button type="button" data-act="noop" class="flex w-full rounded-sm px-2 py-1.5 text-sm hover:bg-zinc-100">${l}</button>`).join("")}<div class="-mx-1 my-1 h-px bg-zinc-100"></div><button type="button" data-act="noop" class="flex w-full rounded-sm px-2 py-1.5 text-sm hover:bg-zinc-100">Sign out</button></div>` : ""}`;
+  const side = sideHtml();
+  document.getElementById("side").innerHTML = side;
+  document.getElementById("drawer").innerHTML = S.drawer ? `<div class="fixed inset-0 z-30 bg-black/50 md:hidden" data-closedrawer="1"><aside class="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-zinc-50">${side}</aside></div>` : "";
+  const v = S.view;
+  document.getElementById("page").innerHTML = v === "dash" ? (admin() ? pageAdminDash() : pageHrDash()) : v === "employees" ? pageEmployees() : v === "users" ? pageUsers() : v === "org" ? pageOrg()
+    : v === "profile" ? pageProfile() : v === "add" ? pageAdd(false) : v === "add-nonemp" ? pageAdd(true) : JOINS[v] ? pageJoin(v) : "";
+  document.getElementById("layer").innerHTML = dialogs() + (S.toast ? `<div role="status" class="fixed right-4 bottom-4 z-50 w-[min(380px,calc(100%-32px))] rounded-lg border border-zinc-200 bg-white p-4 text-sm shadow-lg"><p class="font-medium">${esc(S.toast[0])}</p>${S.toast[1] ? `<p class="mt-0.5 text-zinc-500">${esc(S.toast[1])}</p>` : ""}</div>` : "");
+  try { window.lucide && lucide.createIcons(); } catch {}
+  if (S.cmd) { const c = document.getElementById("cmdq"); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); } }
+}
+function toast(title, desc = "") { S.toast = [title, desc]; render(); clearTimeout(toast.h); toast.h = setTimeout(() => { S.toast = null; render(); }, 5000); }
+function go(v, id = null) { Object.assign(S, { view: v, id, modal: null, pop: null, rowMenu: null, drawer: false, avatar: false, cmd: false, cmdq: "" }); S.sel = new Set(); if (v === "profile") S.ptab = "overview"; render(); try { scrollTo(0, 0); } catch {} }
+const note = (id, w, t) => (S.log[id] ||= []).push([NOW, w, t]);
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, [data-scrim], [data-closedrawer], label");
+  if (!t) { if (S.pop || S.rowMenu || S.avatar) { S.pop = S.rowMenu = null; S.avatar = false; render(); } return; }
+  if (t.dataset.scrim && e.target === t) { S.modal = null; S.cmd = false; render(); return; }
+  if (t.dataset.closedrawer && e.target === t) { S.drawer = false; render(); return; }
+  if (t.id === "menuBtn") { if (innerWidth < 768) { S.drawer = true; render(); } else document.getElementById("side").classList.toggle("md:flex"); return; }
+  if (t.id === "searchBtn") { S.cmd = true; render(); return; }
+  if (t.id === "avBtn" || t.id === "footUser") { S.avatar = !S.avatar; render(); return; }
+  if (t.dataset.r) { S.role = t.dataset.r; go("dash"); return; }
+  if (t.id === "restart") { S = START(); render(); return; }
+  if (t.dataset.go) { if (t.dataset.fs) S.f.status = [t.dataset.fs]; go(t.dataset.go); return; }
+  if (t.dataset.open) { go("profile", Number(t.dataset.open)); return; }
+  if (t.dataset.pop) { S.pop = S.pop === t.dataset.pop ? null : t.dataset.pop; S.rowMenu = null; render(); return; }
+  if (t.dataset.facet) { const [sc, key, v] = t.dataset.facet.split(":"); const f = sc === "e" ? S.f : S.uf; f[key] = f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v]; render(); return; }
+  if (t.dataset.clear) { const [sc, key] = t.dataset.clear.split(":"); (sc === "e" ? S.f : S.uf)[key] = []; S.pop = null; render(); return; }
+  if (t.dataset.reset) { if (t.dataset.reset === "e") S.f = { q: "", status: [], dept: [] }; else S.uf = { q: "", status: [], type: [] }; render(); return; }
+  if (t.dataset.sel) { const id = Number(t.dataset.sel); S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); render(); return; }
+  if (t.dataset.selall) { const ids = [...document.querySelectorAll("[data-sel]")].map((x) => Number(x.dataset.sel)); const all = ids.every((i) => S.sel.has(i)); ids.forEach((i) => (all ? S.sel.delete(i) : S.sel.add(i))); render(); return; }
+  if (t.dataset.rowmenu) { const id = Number(t.dataset.rowmenu); S.rowMenu = S.rowMenu === id ? null : id; S.pop = null; render(); return; }
+  if (t.dataset.ptab) { S.ptab = t.dataset.ptab; render(); return; }
+  if (t.dataset.otab) { S.otab = t.dataset.otab; render(); return; }
+  if (t.dataset.subtab) { S.sub[t.dataset.sub] = t.dataset.subtab; render(); return; }
+  if (t.dataset.action) { S.modal = { type: "transfer", action: Number(t.dataset.action), reset: false }; render(); return; }
+  const a = t.dataset.act, pid = t.dataset.pid ? Number(t.dataset.pid) : null;
+  if (pid) S.id = pid;
+  if (a === "noop") { S.rowMenu = null; S.avatar = false; toast("Not part of this mock", "This works in the app as it does today."); return; }
+  if (a === "open") { go("profile", pid); return; }
+  if (a === "add") { go("add"); return; }
+  if (a === "add-nonemp") { go("add-nonemp"); return; }
+  if (a === "reassign") { S.rowMenu = null; S.modal = { type: "reassign", step: 0, why: "Resignation", day: "2026-12-31", succ: null }; render(); return; }
+  if (a === "assign") { S.rowMenu = null; S.modal = { type: "assign", pos: null }; render(); return; }
+  if (a === "create-account") { const p = P(S.id); p.email = p.pos ? S.des[p.pos].email : "joy.navarro@2mginc.com"; p.temp = true; if (p.status === "newhire" && p.pos) p.status = "active"; note(p.id, actor(), `Created user account ${p.email}; temporary password issued`); toast("User account created", `${p.email} · the temporary password was shown once.`); return; }
+  if (a === "save-emp" || a === "save-nonemp") {
+    const id = Math.max(...S.people.map((p) => p.id)) + 1, nonemp = a === "save-nonemp";
+    const name = document.getElementById("n-name").value.trim() || "New employee";
+    const eid = nonemp ? "" : document.getElementById("n-eid").value.trim();
+    const pos = nonemp ? null : document.getElementById("n-pos").value || null;
+    let email = document.getElementById("n-email").value.trim(); if (!email && pos) email = S.des[pos].email;
+    if (!nonemp && !eid) { toast("Employee ID is required", "For an account without one, use Add non-employee in Users."); return; }
+    S.people.push({ id, name, title: nonemp ? "External auditor" : pos ? S.des[pos].name.split(" · ")[0] : "Hospital CHC", co: nonemp ? "—" : "2MG", email, eid, pos, status: nonemp ? "nonemp" : "newhire", signin: "Never", hired: nonemp ? "—" : "5 Jan 2027", mfa: false, temp: Boolean(email) });
+    note(id, actor(), nonemp ? "Created a non-employee account (no Employee ID)" : `Added with Employee ID ${eid}${pos ? `; assigned to ${S.des[pos].name}` : ""}${email ? `; user account ${email}` : ""}`);
+    go("profile", id); toast(nonemp ? "Non-employee account created" : "Employee added", nonemp ? "Not included in HR records." : "Included in HR records." + (email ? " The temporary password was shown once." : ""));
+    return;
+  }
+  const mm = t.dataset.m;
+  if (mm === "close") { S.modal = null; render(); return; }
+  if (mm === "back") { S.modal.step--; render(); return; }
+  if (mm === "next") {
+    const m = S.modal;
+    if (m.step === 0) { m.why = document.getElementById("r-why").value; m.day = document.getElementById("r-day").value || m.day; }
+    if (m.step < 2) { m.step++; render(); return; }
+    const p = P(S.id), k = p.pos, d = S.des[k], day = fmt(m.day);
+    p.status = "separating"; p.sepOn = day; p.oldEmail = d.email; note(p.id, actor(), `${m.why}; leaves ${d.name} effective ${day}`);
+    if (m.succ > 0) {
+      const c = P(m.succ); c.pos = k; c.incoming = `${d.email} on ${day}`; p.successor = c.name; note(c.id, actor(), `Assigned to ${d.name} effective ${day}`);
+      S.actions.push({ id: S.actions.length + 1, title: `Transfer ${d.email} to ${c.name}`, sub: `Effective ${day} · ${m.why} of ${p.name} · requested by ${actor()}`, email: d.email, to: c.id, toName: c.name, from: p.id, on: day, done: false });
+      S.modal = null; toast("Designation reassigned", `${c.name} takes ${d.name} effective ${day}. A pending action was sent to the Administrator.`);
+    } else { S.modal = null; toast("Designation will be vacant", `${d.name} from ${day}; work is held by ${d.mgr}.`); }
+    return;
+  }
+  if (mm === "transferred") {
+    const x = S.actions.find((y) => y.id === S.modal.action); x.done = true;
+    const c = P(x.to), p = x.from ? P(x.from) : null;
+    c.email = x.email; c.incoming = null; c.temp = true; if (c.status === "newhire") c.status = "active"; note(c.id, "Administrator", `Work email ${x.email} transferred; temporary password issued`);
+    if (p) { p.email = ""; p.status = "separated"; p.pos = null; note(p.id, "Administrator", `Work email ${x.email} transferred to ${c.name}; access ended`); }
+    S.modal = null; toast("Work email transferred", `${x.email} now belongs to ${c.name}.${p ? ` ${p.name} is separated.` : ""}`); return;
+  }
+  if (mm === "assigned") {
+    const p = P(S.id), d = S.des[S.modal.pos]; p.pos = S.modal.pos;
+    if (!p.email) { p.incoming = `${d.email} (transfer pending)`; S.actions.push({ id: S.actions.length + 1, title: `Transfer ${d.email} to ${p.name}`, sub: `New hire assigned to ${d.name} · requested by ${actor()}`, email: d.email, to: p.id, toName: p.name, from: null, on: "today", done: false }); }
+    note(p.id, actor(), `Assigned to ${d.name}`); S.modal = null; toast("Designation assigned", `${p.name} · ${d.name}.${p.email ? "" : " A pending action was sent to the Administrator."}`); return;
+  }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "q-emp" || e.target.id === "q-usr") { const f = e.target.id === "q-emp" ? S.f : S.uf; f.q = e.target.value; const pos = e.target.selectionStart; render(); const el = document.getElementById(e.target.id); el.focus(); el.setSelectionRange(pos, pos); }
+  if (e.target.id === "cmdq") { S.cmdq = e.target.value; render(); }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.name === "succ") { S.modal.succ = Number(e.target.value); render(); }
+  if (e.target.name === "pos") { S.modal.pos = e.target.value; render(); }
+  if (e.target.id === "t-reset") { S.modal.reset = e.target.checked; render(); }
+  if (e.target.id === "n-pos") { const f = document.getElementById("n-email"); if (f && !f.value && e.target.value) f.value = S.des[e.target.value].email; }
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); S.cmd = !S.cmd; render(); }
+  if (e.key === "Escape") { S.modal = null; S.pop = S.rowMenu = null; S.avatar = S.drawer = S.cmd = false; render(); }
+});
+render();
+</script>
+</html>

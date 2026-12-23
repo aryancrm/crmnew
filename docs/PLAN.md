@@ -4029,6 +4029,25 @@ sa pharma"): no work to make the screens fit other kinds of business.
 5. The record steps (2 and 4) post only when the company has Books; without it, Finance keeps its
    own lists.
 
+## 52. One look for every app, starting with HR and the Admin Console (23 Dec 2026, agreed; not built)
+
+The developer, 22-23 Dec, after a clickable mock: "nagustuhan ko pati workflow mismong eksaktong nitong admin at hr";
+the look is taken from the shadcn admin templates (shadcnadmin.com), and it is logged so the teams can follow it when
+they next update a page. The whole of it is [UI-GUIDE.md](UI-GUIDE.md); the mock is
+[mocks/hr-admin-people.html](mocks/hr-admin-people.html).
+
+- **Fewer menus:** HR from 30 links to 8, the Admin Console from 24 to 7. A subset of a list is a filter (New hires,
+  Vacant, Separated), pages about one thing are tabs, self-service goes to the account menu, Order Approvers to the
+  Admin's Settings → Sales.
+- **Corporate words:** Designation (with its territory), Reassign designation, Separate employee / Separated,
+  Non-employee account, User account, Work email, Pending actions, Accounts requiring attention.
+- **The accounts workflow:** the Employee ID is the switch (employee, or non-employee account); the work email belongs
+  to the designation and moves with it; HR reassigns, the Administrator transfers the mailbox (a Pending action).
+  Admin and HR both see the whole record; the server decides who changes what.
+- **Open:** the neutral look (Inter, greys) for the whole app, or these patterns in Bishnoi One's blue and Poppins.
+- **Order:** the shared parts first (sidebar, page head, data table, record page), then HR's Employees and the
+  employee record, then the Admin's Users and Dashboard, then the rest of the two menus.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -6107,3 +6126,4 @@ sa pharma"): no work to make the screens fit other kinds of business.
 - 22 Dec (509), the developer: (1) A Doctor may send a PO or not ("baka may time na hingin or minsan hindi"): on Create New Order a Doctor's order is No PO by itself, with a tick "They sent a PO" that asks for their PO number and the PO, as a hospital's. (2) Pharma only for now ("focus muna sa pharma"): no work to fit the screens to other kinds of business. (3) Fixed: a team lead's or a head's customer page failed to read its orders (the team circle of 508 sent their own ID untyped).
 - 22 Dec (510), the developer ("sige simulan na"): PLAN 51, each app on its own, step 1: in our control panel each company's apps are switched on or off (a company's row ⋯ → Apps). An app switched off: nobody of the company signs in or switches to it, its tile goes, the Admin can't give it; nothing of its data is touched. Administration, CEO and Office staff are always on; every company starts with all apps on. Each switch is on the panel's activity.
 - 22 Dec (511), the developer ("sige"): a visit's Productive, worked out when a field MedRep taps Finish visit: **Yes** when an order was placed at the visit or the doctor already prescribes; **Pending** when the doctor only says they will prescribe (the team lead decides), or met with no order; **No** when the doctor wasn't seen. Before, "will prescribe" counted as Yes (`apps/web/src/field/visit-now.tsx`).
+- 23 Dec (512), the developer ("need malog din para sa ui/ux… meron silang choice sundan din to"): PLAN 52 and [UI-GUIDE.md](UI-GUIDE.md): one look for every app in the shadcn admin style, HR (8 menus) and the Admin Console (7) first, corporate words, the accounts workflow (Employee ID as the switch, the work email moving with the designation, the Administrator's Pending actions). The mock is docs/mocks/hr-admin-people.html. A page moves over when it is next worked on; nothing built yet; the colour and font question is open.
