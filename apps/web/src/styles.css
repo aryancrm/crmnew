@@ -206,21 +206,21 @@ body {
     border-collapse: collapse;
     font-size: 13px;
   }
+  /* As shadcn/ui's table (PLAN 52, the mock): the heading in plain words, muted and medium, no
+     band behind it; a fine line between rows. */
   .t th {
-    padding: 0.625rem 0.75rem;
-    border-bottom: 1px solid var(--color-zoho-line);
-    background: var(--color-zoho-head);
+    height: 2.75rem;
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--color-border);
     text-align: left;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-    color: var(--color-zoho-th);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-muted-foreground);
     white-space: nowrap;
   }
   .t td {
-    padding: 0.75rem;
-    border-bottom: 1px solid var(--color-zoho-line);
+    padding: 0.875rem 1rem;
+    border-bottom: 1px solid var(--color-border);
     vertical-align: middle;
   }
   .t tbody tr:last-child td {
@@ -459,19 +459,24 @@ select.field {
    tables' columns and rows are untouched. Scoped to the app's pages (shell.tsx .app-content), so
    the public site is left alone. */
 .app-content table thead th {
+  /* shadcn/ui's table head (PLAN 52, the mock): plain words, 13px, medium, the muted grey. */
   text-transform: none;
   letter-spacing: normal;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: #94a3b8;
+  color: var(--color-muted-foreground);
   white-space: nowrap;
 }
 .app-content table thead tr {
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
+  background: transparent;
+  border-bottom: 1px solid var(--color-border);
+}
+/* A row lights faintly under the pointer, as shadcn's. */
+.app-content table tbody tr:hover {
+  background: rgb(241 245 249 / 0.5);
 }
 .app-content :is(.rounded-2xl, .rounded-xl):has(> table, > div > table) {
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 /* Every empty table in the app (Aryan, 26 Nov: "all containers that have no content should have an
@@ -544,8 +549,11 @@ html[data-theme="dark"] .bg-white {
   background-color: #0f1729;
 }
 html[data-theme="dark"] .app-content table thead tr {
-  background: #131c2e;
+  background: transparent;
   border-bottom-color: #263247;
+}
+html[data-theme="dark"] .app-content table tbody tr:hover {
+  background: rgb(26 36 56 / 0.6);
 }
 html[data-theme="dark"] .app-content table thead th {
   color: #94a3b8;

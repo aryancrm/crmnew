@@ -147,7 +147,8 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 /** A small grey capital heading over a box's content ("CASE JOURNEY", "STEPS"). */
 export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <h2 className={`text-xs font-bold tracking-wider text-stone-500 uppercase ${className}`}>
+    // As shadcn/ui's card title (PLAN 52, the mock): plain words, semibold, not small capitals.
+    <h2 className={`text-sm font-semibold tracking-tight text-foreground ${className}`}>
       {children}
     </h2>
   );
