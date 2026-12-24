@@ -7,7 +7,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { runDataSteps } from "../db/data-steps";
 import { catalogProducts } from "../online/catalog";
-import type { AdminAccounts, CompanyChart, FreshStart, HrPeople } from "../types";
+import type { AdminAccounts, CompanyChart, FreshStart, HrPeople, InboxList } from "../types";
 import { GOES, ONLINE, OWN, STAYS, unnamed } from "./fresh-start";
 import { seedDemoCompany } from "./start";
 
@@ -64,6 +64,16 @@ describe("a fresh start", () => {
     for (const table of [...ONLINE, "medicine", "medicine_price", "offer", "seat", "org_unit", "seat_target", "activity_log"]) kept[table] = await count(table);
     expect(kept.lead).toBeGreaterThan(0);
     expect(kept.lead_message).toBeGreaterThan(0);
+    // A live Facebook page with a chat on it, held by someone who goes.
+    const [facebook] = await rows<{ id: number }>(
+      db,
+      sql`insert into channel_account (kind, key, name, secret, active) values ('messenger', 'page-fresh', 'Live page', 'not-a-real-one', true) returning id::int as id`,
+    );
+    const [chat] = await rows<{ id: number }>(
+      db,
+      sql`update lead set chat_account_id = ${facebook?.id}, chat_channel = 'messenger', chat_key = 'psid-fresh', awaiting_reply = true, last_message = 'How much?', last_message_at = now()
+        where id = (select min(id) from lead where state = 'open') returning id::int as id`,
+    );
     const website = new Map((await catalogProducts(db, { readOnly: true })).map((one) => [one.medicineId, JSON.stringify(one.product)]));
     expect([...website.values()].some((one) => !one.includes('"onHand":0'))).toBe(true);
 
@@ -73,6 +83,13 @@ describe("a fresh start", () => {
     for (const table of GOES) expect([table, await count(table)]).toEqual([table, 0]);
     for (const [table, n] of Object.entries(kept)) expect([table, (await count(table)) >= n]).toEqual([table, true]);
     expect(await count("warehouse")).toBe(1);
+    // No office desk is still called by who sat there.
+    const [named] = await rows<{ n: number }>(
+      db,
+      sql`select count(*)::int as n from area a join seat s on s.area_id = a.id and s.active and not s.lead and s.module <> 'medrep'
+        where a.cities = '{}' and not a.person_named and not exists (select 1 from place_seat ps where ps.seat_id = s.id and ps.ended_at is null)`,
+    );
+    expect(named?.n).toBe(0);
     const [lead] = await rows<{ loose: number; away: number }>(
       db,
       sql`select count(*) filter (where customer_id is not null or order_id is not null)::int as loose,
@@ -88,6 +105,11 @@ describe("a fresh start", () => {
     expect((await runChecks(db)).checks.filter((one) => !one.ok)).toEqual([]);
     expect((await signIn("ryan@2mg.test")).status).toBe(401);
     expect((await signIn(online?.email as string)).status).toBe(200);
+    // The page stays connected and its chat waits in the Online person's inbox.
+    const theirs = (await signIn(online?.email as string)).cookie;
+    const inbox = (await (await app.request("/api/inbox", { headers: { cookie: theirs } })).json()) as InboxList;
+    expect(inbox.accounts.map((one) => one.name)).toContain("Live page");
+    expect(inbox.chats.find((one) => one.leadId === chat?.id)?.owner).toBe(online?.name);
     const again = await app.request("/api/company-chart/people", {
       method: "POST",
       headers: { "content-type": "application/json", cookie: admin },

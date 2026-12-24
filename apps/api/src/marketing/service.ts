@@ -213,7 +213,7 @@ async function myDepartment(db: Runner, me: Pick<Me, "id">): Promise<{ id: numbe
     db,
     sql`with recursive up as (
         select s.unit_id as id, 0 as depth from seat_holder h join seat s on s.id = h.seat_id
-          where h.person_id = ${me.id} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= current_date)
+          where h.person_id = ${me.id} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
         union all select u.parent_id, up.depth + 1 from org_unit u join up on u.id = up.id where u.parent_id is not null and up.depth < 12
       )
       select d.department_id::int as id from up join ma_department_unit d on d.unit_id = up.id
@@ -244,7 +244,7 @@ async function routeFor(db: Runner, personId: number, level: Level) {
     db,
     sql`with recursive up as (
         select s.unit_id as id, 0 as depth from seat_holder h join seat s on s.id = h.seat_id
-          where h.person_id = ${personId} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= current_date)
+          where h.person_id = ${personId} and h.kind = 'holder' and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
         union all select u.parent_id, up.depth + 1 from org_unit u join up on u.id = up.id where u.parent_id is not null and up.depth < 12
       )
       select 'unit:' || up.id as scope from up where exists (select 1 from ma_route_step r where r.scope = 'unit:' || up.id) order by up.depth limit 1`,

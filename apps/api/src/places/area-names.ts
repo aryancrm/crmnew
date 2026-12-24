@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import { companyKey } from "../companies/context";
 import { type Database, rows } from "../db/index";
+import type { Runner } from "../inventory/service";
 import type { AreaNames } from "../types";
 import { areaMode } from "./area-mode";
 import { placeByCode } from "./psgc";
@@ -54,8 +55,8 @@ async function namesNow(db: Database): Promise<Map<string, string>> {
 async function desksNow(db: Database): Promise<Map<string, string>> {
   const found = await rows<{ area: string; login: string; office: boolean }>(
     db,
-    sql`select a.name as area, s.login, (${OFFICE_SEAT}) as office from seat s join area a on a.id = s.area_id and a.person_named
-      where s.active and s.login is not null and s.module = 'medrep' and not s.lead`,
+    sql`select a.name as area, s.login, (s.module <> 'medrep' or ${OFFICE_SEAT}) as office from seat s join area a on a.id = s.area_id and a.person_named
+      where s.active and s.login is not null and not s.lead`,
   );
   // A marked field seat with no HQ and no towns yet (Modern Trade's two, Aryan, 7 Dec: "you name it
   // accordingly") is said by its seat the same way: "Seat mt1", until it is given towns or an HQ.
@@ -83,6 +84,20 @@ export async function markOfficeDesks(db: Database): Promise<number> {
   );
   forgetAreaNames();
   return marked.length;
+}
+
+/** The other desks' areas too (Online, PAP, Bidding: "B2C | Fhaye Norella"), when the people go and
+ *  their seats stay (companies/fresh-start.ts): each is called by its desk from then on. */
+export async function markEveryDesk(db: Runner): Promise<void> {
+  await db.execute(
+    sql`update area a set person_named = true
+      where not a.person_named and a.cities = '{}'
+        and exists (select 1 from seat s where s.area_id = a.id and s.active and not s.lead and (s.module <> 'medrep' or ${OFFICE_SEAT}
+            -- A field seat's too when its place is exactly someone's name ("BID | Reynan Cuenca").
+            or lower(trim(regexp_replace(a.name, '^.*\\|', ''))) in (select lower(trim(name)) from person))
+          and not exists (select 1 from place_seat ps where ps.seat_id = s.id and ps.ended_at is null))`,
+  );
+  forgetAreaNames();
 }
 
 /** "Desk b2b5": an office seat by its own login ID. */

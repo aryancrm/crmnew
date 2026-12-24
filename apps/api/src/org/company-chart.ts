@@ -174,7 +174,14 @@ export async function chartMove(
   db: Database,
   me: Me,
   personId: number,
-  input: { seatId: number | null; replace?: "swap" | "off" | null },
+  input: {
+    seatId: number | null;
+    /** The seat they are moved from: with two seats, the other one stays theirs. */
+    fromSeatId?: number | null;
+    /** They keep every seat they have, and take this one too. */
+    also?: boolean;
+    replace?: "swap" | "off" | null;
+  },
 ): Promise<void> {
   only(me);
   const hr = asHr(me);
@@ -189,34 +196,43 @@ export async function chartMove(
       sql`select h.id::int as id, h.seat_id::int as "seatId" from seat_holder h join seat s on s.id = h.seat_id
         where h.person_id = ${personId} and h.kind = 'holder' and ${inForce("h", today)} order by s.lead desc, h.starts_on, h.id`,
     );
+    const from = input.fromSeatId ? held.find((one) => one.seatId === input.fromSeatId) : undefined;
+    if (input.fromSeatId && !from) throw new Refusal(409, "moved", `${person.name} isn't in that seat any more. Open the page again.`);
+    const seatless = async (id: number) => {
+      const [still] = await rows(tx, sql`select 1 from seat_holder h where h.person_id = ${id} and h.kind = 'holder' and ${inForce("h", today)} limit 1`);
+      if (!still) await unseat(tx, id);
+    };
     if (input.seatId === null) {
-      for (const one of held) await endHoldingIn(tx, hr, one.id, "Taken off the seat on the Company chart", today);
-      await unseat(tx, personId);
+      for (const one of from ? [from] : held) await endHoldingIn(tx, hr, one.id, "Taken off the seat on the Company chart", today);
+      await seatless(personId);
       return;
     }
+    // With two seats, only the one they are moved from is left.
+    const take = async (seatId: number) => {
+      if (from && held.length > 1 && !input.also) {
+        await endHoldingIn(tx, hr, from.id, "Moved on the Company chart", today);
+        await fillSeatIn(tx, hr, seatId, { personId, keepOther: true }, today);
+      } else await fillSeatIn(tx, hr, seatId, { personId, keepOther: Boolean(input.also && held.length) }, today);
+    };
     const seat = await seatRow(tx, input.seatId, today);
     if (seat.holderId === personId) return;
-    if (seat.holderId) {
-      if (!input.replace) throw new Refusal(409, "taken", `${seat.holder} sits there.`, "seatId");
-      const [other] = await rows<{ role: string }>(tx, sql`select role from person where id = ${seat.holderId}`);
-      const [sits] = await rows<{ id: number }>(
-        tx,
-        sql`select h.id::int as id from seat_holder h where h.seat_id = ${seat.id} and h.person_id = ${seat.holderId} and h.kind = 'holder' and ${inForce("h", today)}`,
-      );
-      if ((TOP_ROLES as readonly string[]).includes(other?.role ?? ""))
-        throw new Refusal(403, "not_allowed", `${seat.holder}'s seat isn't given to someone else here.`, "seatId");
-      await endHoldingIn(tx, hr, sits?.id as number, `${person.name} took the seat`, today);
-      const back = input.replace === "swap" ? held[0]?.seatId : undefined;
-      if (input.replace === "swap" && !back) throw new Refusal(409, "invalid", `${person.name} has no seat to swap.`);
-      await fillSeatIn(tx, hr, seat.id, { personId }, today);
-      if (back) await fillSeatIn(tx, hr, back, { personId: seat.holderId }, today);
-      else {
-        const [still] = await rows(tx, sql`select 1 from seat_holder h where h.person_id = ${seat.holderId} and h.kind = 'holder' and ${inForce("h", today)} limit 1`);
-        if (!still) await unseat(tx, seat.holderId);
-      }
-      return;
-    }
-    await fillSeatIn(tx, hr, seat.id, { personId }, today);
+    if (!seat.holderId) return await take(seat.id);
+
+    if (!input.replace) throw new Refusal(409, "taken", `${seat.holder} sits there.`, "seatId");
+    const holderId = seat.holderId;
+    const [other] = await rows<{ role: string }>(tx, sql`select role from person where id = ${holderId}`);
+    if ((TOP_ROLES as readonly string[]).includes(other?.role ?? ""))
+      throw new Refusal(403, "not_allowed", `${seat.holder}'s seat isn't given to someone else here.`, "seatId");
+    const back = input.replace === "swap" ? (from ?? held[0])?.seatId : undefined;
+    if (input.replace === "swap" && !back) throw new Refusal(409, "invalid", `${person.name} has no seat to swap.`);
+    const [sits] = await rows<{ id: number }>(
+      tx,
+      sql`select h.id::int as id from seat_holder h where h.seat_id = ${seat.id} and h.person_id = ${holderId} and h.kind = 'holder' and ${inForce("h", today)}`,
+    );
+    await endHoldingIn(tx, hr, sits?.id as number, `${person.name} took the seat`, today);
+    await take(seat.id);
+    if (back) await fillSeatIn(tx, hr, back, { personId: holderId, keepOther: true }, today);
+    else await seatless(holderId);
   });
 }
 
@@ -302,7 +318,7 @@ export function companyChartRoutes(app: Hono<Env>, db: Database, signedIn: Middl
     return c.json({ ok: true });
   });
   app.post("/api/company-chart/people/:id/move", async (c) => {
-    const input = await readBody(c, z.object({ seatId: id("Pick the seat.").nullable(), replace: z.enum(["swap", "off"]).nullish() }));
+    const input = await readBody(c, z.object({ seatId: id("Pick the seat.").nullable(), fromSeatId: id("Pick the seat.").nullish(), also: z.boolean().optional(), replace: z.enum(["swap", "off"]).nullish() }));
     await chartMove(db, c.get("me"), idParam(c), input);
     return c.json({ ok: true });
   });

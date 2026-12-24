@@ -108,6 +108,20 @@ export async function addPharmacy(db: Database, me: Me, customerId: number): Pro
   return { warehouseId: made?.id ?? 0 };
 }
 
+/** A new warehouse of ours (PLAN 53): its short code is made from its name. */
+export async function addWarehouse(db: Database, me: Me, typed: string): Promise<{ warehouseId: number }> {
+  allow(me, CONSIGNMENT_ROLES, "change what a warehouse is");
+  const name = typed.trim().replace(/\s+/g, " ");
+  const [same] = await rows<{ id: number }>(db, sql`select id::int as id from warehouse where lower(name) = ${name.toLowerCase()}`);
+  if (same) throw new Refusal(409, "exists", `There is already a warehouse called ${name}.`, "name");
+  const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 20) || "WH";
+  const taken = new Set((await rows<{ code: string }>(db, sql`select code from warehouse`)).map((one) => one.code));
+  let code = base;
+  for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
+  const [made] = await rows<{ id: number }>(db, sql`insert into warehouse (code, name) values (${code}, ${name}) returning id::int as id`);
+  return { warehouseId: made?.id ?? 0 };
+}
+
 /** What a warehouse is: ours, at a pharmacy, or not for sale. The default one stays ours. */
 export async function setWarehouseKind(db: Database, me: Me, id: number, kind: WarehouseKind): Promise<void> {
   allow(me, CONSIGNMENT_ROLES, "change what a warehouse is");

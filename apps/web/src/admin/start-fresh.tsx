@@ -45,8 +45,12 @@ function Counts({ title, lines }: { title: string; lines: { label: string; count
 function Form({ data, done }: { data: FreshStart; done: (removed: number) => void }) {
   const queries = useQueryClient();
   const action = useAction();
-  const [keep, setKeep] = useState<Set<number>>(() => new Set(data.people.filter((one) => one.me || one.role === "ceo" || one.role === "admin").map((one) => one.id)));
-  const [leadsTo, setLeadsTo] = useState("");
+  // Ticked to begin with: the Admin, the CEO, and the people Aryan named (the offer's seats).
+  const desk = data.people.find((one) => one.named && one.role === "online");
+  const [keep, setKeep] = useState<Set<number>>(
+    () => new Set(data.people.filter((one) => one.me || one.role === "ceo" || one.role === "admin" || one.named).map((one) => one.id)),
+  );
+  const [leadsTo, setLeadsTo] = useState(desk ? String(desk.id) : "");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [q, setQ] = useState("");
@@ -124,7 +128,9 @@ function Form({ data, done }: { data: FreshStart; done: (removed: number) => voi
           </div>
           <Problem message={action.general(["leadsTo", "name", "password"])} />
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">The website keeps showing today's stock for each medicine until Inventory receives the real stock.</p>
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              <b className="font-semibold text-foreground">Staying: {staying.map((one) => one.name).join(", ")}.</b> Everyone else ({data.people.length - staying.length}) goes. The website keeps showing today's stock for each medicine until Inventory receives the real stock.
+            </p>
             <Button type="submit" variant="danger" disabled={action.busy || name.trim().toLowerCase() !== data.company.toLowerCase() || !password}>
               {action.busy ? "Deleting…" : "Delete and start fresh"}
             </Button>

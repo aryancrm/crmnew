@@ -343,9 +343,33 @@ function WarehouseKinds({ data }: { data: ConsignmentPage }) {
       await api(`/api/inventory/warehouses/${id}/kind`, { body: { kind } });
       await queries.invalidateQueries({ queryKey: ["inventory"] });
     });
+  const [name, setName] = useState("");
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    void action.run(async () => {
+      await api("/api/inventory/warehouses", { body: { name } });
+      setName("");
+      await queries.invalidateQueries({ queryKey: ["inventory"] });
+    });
+  };
   return (
     <div className="flex flex-col gap-2">
       {action.problem && <Problem message={action.problem.message} />}
+      {data.can.manage && (
+        <form onSubmit={add} className="flex flex-wrap items-center gap-2">
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            aria-label="New warehouse's name"
+            placeholder="New warehouse's name"
+            maxLength={80}
+            className="h-9 w-64 max-w-full rounded-md border border-input bg-background px-3 text-sm"
+          />
+          <Button type="submit" disabled={name.trim().length < 2 || action.busy}>
+            <Plus size={15} /> Add warehouse
+          </Button>
+        </form>
+      )}
       <table className="w-full text-[13.5px]">
         <thead className="text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
           <tr>

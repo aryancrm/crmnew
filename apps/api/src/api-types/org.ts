@@ -204,7 +204,7 @@ export type CompanyChart = OrgTree & { me: number; people: ChartPerson[] };
 export type FreshStart = {
   offered: boolean;
   company: string;
-  people: { id: number; name: string; email: string | null; role: Role; seat: string | null; login: string | null; openLeads: number; me: boolean }[];
+  people: { id: number; name: string; email: string | null; role: Role; seat: string | null; login: string | null; openLeads: number; me: boolean; /** Named to stay when this was offered. */ named: boolean }[];
   goes: { label: string; count: number }[];
   stays: { label: string; count: number }[];
 };

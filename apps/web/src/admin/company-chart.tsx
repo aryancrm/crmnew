@@ -2,7 +2,7 @@
 // drag and drop: add people, take them off, make who comes under whom, their mail IDs and
 // passwords". The company on top, its businesses and departments side by side, each team's seats
 // inside it, who leads a team first. Drag a person onto a seat (a vacant one takes them at once,
-// a taken one asks); drag a seat or a team by its handle. Everything dragging does, a press on the
+// a taken one asks); drag a seat or a team by its heading. Everything dragging does, a press on the
 // card does too, so a phone can do it all. A move made can be undone for a few seconds.
 //
 // Passwords are kept scrambled, so nobody can read one back: a new one is shown when it is given,
@@ -10,28 +10,28 @@
 
 import type { AddedMany, ChartPerson, CompanyChart, FreshStart, OrgLogin, OrgSeat, OrgUnit, Role } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ChevronDown, ChevronRight, Copy, Download, GripVertical, KeyRound, ListPlus, MoreHorizontal, Pencil, Plus, Search, Trash2, UserMinus, UserPlus } from "lucide-react";
-import { createContext, type DragEvent, type FormEvent, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { Building2, ChevronDown, ChevronRight, Copy, Download, GripVertical, KeyRound, ListPlus, Minus, MoreHorizontal, Pencil, Plus, Search, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { createContext, type DragEvent, type FormEvent, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { NoResults } from "../no-results";
 import { FIELD, WORK, WORK_ORDER } from "../org/dialogs";
 import { seatPlace } from "../team/hq-name";
-import { Button, CARD, Dialog, Label, PageHead, PageState, Problem, Tabs, timeLabel, useAction } from "../ui";
+import { Button, CARD, dayLabel, Dialog, Label, PageHead, PageState, Problem, Tabs, timeLabel, useAction } from "../ui";
 import { parsePeople } from "./parse-people";
 
 const BASE = "/api/company-chart";
 const KEY = ["company-chart"] as const;
 
-type Dragged = { kind: "person"; person: ChartPerson } | { kind: "seat"; seat: OrgSeat } | { kind: "unit"; unit: OrgUnit };
+type Dragged = { kind: "person"; person: ChartPerson; from: number | null } | { kind: "seat"; seat: OrgSeat } | { kind: "unit"; unit: OrgUnit };
 type Pop =
   | { kind: "person"; id: number }
   | { kind: "seat"; seat: OrgSeat | null; unit: OrgUnit }
   | { kind: "add"; seat?: OrgSeat; unit?: OrgUnit }
   | { kind: "many" }
   | { kind: "unit"; unit: OrgUnit | null; parent: OrgUnit | null }
-  | { kind: "taken"; person: ChartPerson; seat: OrgSeat }
+  | { kind: "taken"; person: ChartPerson; seat: OrgSeat; from: number | null }
   | { kind: "remove"; person: ChartPerson };
 type Given = { name: string; login: string; password: string };
 
@@ -40,6 +40,8 @@ type Board = {
   byId: Map<number, ChartPerson>;
   under: Map<number, OrgUnit[]>;
   drag: Dragged | null;
+  /** The same, known the moment a drag starts: a quick flick drops before the page is drawn again. */
+  held: { current: Dragged | null };
   setDrag: (drag: Dragged | null) => void;
   drop: (to: { seat?: OrgSeat; unit?: OrgUnit; tray?: boolean; bin?: boolean }) => void;
   open: (pop: Pop) => void;
@@ -50,6 +52,11 @@ type Board = {
 };
 const BoardContext = createContext<Board | null>(null);
 const useBoard = () => useContext(BoardContext) as Board;
+
+/** Without a seat, someone with no email of their own has nothing to sign in with. */
+const NO_LOGIN = "They have no email, so add one before they can sign in.";
+/** How big the chart is drawn: smaller to see every division at once. */
+const ZOOMS = [0.4, 0.55, 0.7, 0.85, 1];
 
 const initials = (name: string) =>
   name
@@ -71,8 +78,11 @@ function Chart({ data }: { data: CompanyChart }) {
   const tab = params.get("tab") === "people" ? "people" : params.get("tab") === "off" ? "off" : "chart";
   const [q, setQ] = useState("");
   const [drag, setDrag] = useState<Dragged | null>(null);
+  const held = useRef<Dragged | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
   const [closed, setClosed] = useState<Set<number>>(new Set());
+  const [zoom, setZoom] = useState<number>(1);
+  const step = (by: number) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + by))] ?? 1;
   const [given, setGiven] = useState<Given[]>([]);
   const [done, setDone] = useState<{ said: string; undo?: () => Promise<unknown> } | null>(null);
   const action = useAction();
@@ -105,33 +115,37 @@ function Chart({ data }: { data: CompanyChart }) {
       await refresh();
       setDone(next);
     });
-  const move = (person: ChartPerson, seatId: number | null, replace?: "swap" | "off") => api(`${BASE}/people/${person.id}/move`, { body: { seatId, replace } });
-  const moved = (person: ChartPerson, seat: OrgSeat) => {
-    const from = person.seats[0]?.id ?? null;
-    return act(async () => {
-      await move(person, seat.id);
-      return { said: `${person.name} is in ${placeOf(seat)}.`, undo: () => move(person, from) };
-    });
-  };
-  const offSeat = (person: ChartPerson) =>
+  type Move = { fromSeatId?: number | null; replace?: "swap" | "off"; also?: boolean };
+  const move = (person: ChartPerson, seatId: number | null, how: Move = {}) => api(`${BASE}/people/${person.id}/move`, { body: { seatId, ...how } });
+  // From the seat they were dragged from (null: the tray): with two seats, the other one stays theirs.
+  const moved = (person: ChartPerson, seat: OrgSeat, from: number | null, also = false) =>
     act(async () => {
-      await move(person, null);
-      const from = person.seats[0];
-      return { said: `${person.name} has no seat now. They can still sign in.`, undo: from ? () => move(person, from.id) : undefined };
+      await move(person, seat.id, also ? { also } : { fromSeatId: from });
+      return { said: `${person.name} is in ${placeOf(seat)}${also && person.seats.length ? " too" : ""}.`, undo: () => move(person, also ? null : from, { fromSeatId: seat.id }) };
+    });
+  const offSeat = (person: ChartPerson, from: number | null) =>
+    act(async () => {
+      await move(person, null, { fromSeatId: from });
+      const left = person.seats.length > 1 && from;
+      return {
+        said: left ? `${person.name} is off that seat and keeps the other.` : `${person.name} has no seat now. ${person.email ? "They can still sign in." : NO_LOGIN}`,
+        undo: from ? () => move(person, from, { also: true }) : undefined,
+      };
     });
 
   const drop: Board["drop"] = (to) => {
-    const item = drag;
+    const item = held.current;
+    held.current = null;
     setDrag(null);
     if (!item) return;
     if (item.kind === "person") {
       if (to.bin) setPop({ kind: "remove", person: item.person });
       else if (to.tray) {
-        if (item.person.seats.length) void offSeat(item.person);
+        if (item.from) void offSeat(item.person, item.from);
       } else if (to.seat) {
         if (to.seat.holder?.personId === item.person.id) return;
-        if (to.seat.holder) setPop({ kind: "taken", person: item.person, seat: to.seat });
-        else void moved(item.person, to.seat);
+        if (to.seat.holder) setPop({ kind: "taken", person: item.person, seat: to.seat, from: item.from });
+        else void moved(item.person, to.seat, item.from);
       }
       return;
     }
@@ -155,13 +169,14 @@ function Chart({ data }: { data: CompanyChart }) {
   const gave = (login: OrgLogin | Given) => {
     if (!login.password) return;
     const one = { name: "name" in login ? login.name : (byId.get(login.personId)?.name ?? ""), login: login.login ?? "", password: login.password };
-    setGiven((now) => [...now.filter((other) => other.login !== one.login), one]);
+    setGiven((now) => [...now.filter((other) => other.name !== one.name || (other.login && one.login && other.login !== one.login)), one]);
   };
   const board: Board = {
     data,
     byId,
     under,
     drag,
+    held,
     setDrag,
     drop,
     open: setPop,
@@ -253,20 +268,32 @@ function Chart({ data }: { data: CompanyChart }) {
       {tab === "chart" && root && (
         <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
           <Tray waiting={waiting} />
-          <div className={`${CARD} min-w-0 overflow-x-auto bg-muted/30 p-4 lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto`}>
-            <div className="mb-3 flex justify-end">
-              <Button small onClick={() => setClosed(allClosed ? new Set() : new Set(teams.map((unit) => unit.id)))}>
-                {allClosed ? "Open every team" : "Close every team"}
-              </Button>
-            </div>
-            <div className="mx-auto w-fit min-w-full">
-              <div className="mx-auto w-[19rem]">
+          <div className={`${CARD} @container min-w-0 overflow-auto select-none bg-muted/30 lg:max-h-[calc(100dvh-7rem)]`}>
+            {/* The company stays in the middle of what is seen, however wide its divisions are. */}
+            <div className="sticky left-0 z-10 w-[100cqw] px-4 pt-3">
+              <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+                <div className="flex items-center rounded-md border border-border bg-background" role="group" aria-label="Size of the chart">
+                  <button type="button" aria-label="Smaller" disabled={zoom <= Math.min(...ZOOMS)} onClick={() => setZoom(step(-1))} className="grid size-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40">
+                    <Minus size={14} />
+                  </button>
+                  <span className="w-11 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
+                  <button type="button" aria-label="Bigger" disabled={zoom >= 1} onClick={() => setZoom(step(1))} className="grid size-8 place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40">
+                    <Plus size={14} />
+                  </button>
+                </div>
+                <Button small onClick={() => setClosed(allClosed ? new Set() : new Set(teams.map((unit) => unit.id)))}>
+                  {allClosed ? "Open every team" : "Close every team"}
+                </Button>
+              </div>
+              <div className="mx-auto w-full max-w-2xl">
                 <UnitBox unit={root} top />
               </div>
-              <div className="mx-auto h-6 w-px bg-border" aria-hidden="true" />
-              <div className="flex w-fit items-start gap-5 border-t border-border pt-5">
+              <div className="mx-auto h-5 w-px bg-border" aria-hidden="true" />
+            </div>
+            <div className="w-fit min-w-full px-4 pb-4" style={{ zoom }}>
+              <div className="mx-auto flex w-fit items-start gap-4 border-t border-border pt-5">
                 {(under.get(root.id) ?? []).map((unit) => (
-                  <div key={unit.id} className="relative w-[19rem] shrink-0 before:absolute before:-top-5 before:left-1/2 before:h-5 before:w-px before:bg-border">
+                  <div key={unit.id} className="relative w-[18rem] shrink-0 before:absolute before:-top-5 before:left-1/2 before:h-5 before:w-px before:bg-border empty:hidden">
                     <UnitBox unit={unit} />
                   </div>
                 ))}
@@ -283,7 +310,7 @@ function Chart({ data }: { data: CompanyChart }) {
           back={(person) =>
             void act(async () => {
               gave(await api<OrgLogin>(`${BASE}/people/${person.id}/back`, { body: {} }));
-              return { said: `${person.name} is back, with no seat yet and a new one-time password.` };
+              return { said: `${person.name} is back, with no seat yet and a new one-time password. ${person.email ? "" : NO_LOGIN}` };
             })
           }
         />
@@ -296,16 +323,16 @@ function Chart({ data }: { data: CompanyChart }) {
           onClose={() => setPop(null)}
           refresh={refresh}
           gave={gave}
-          onSeat={(seat) => {
+          onSeat={(seat, from, also) => {
             const person = byId.get(pop.id) as ChartPerson;
             setPop(null);
-            if (!seat) void offSeat(person);
-            else if (seat.holder) setPop({ kind: "taken", person, seat });
-            else void moved(person, seat);
+            if (!seat) void offSeat(person, from);
+            else if (seat.holder) setPop({ kind: "taken", person, seat, from });
+            else void moved(person, seat, from, also);
           }}
         />
       )}
-      {pop?.kind === "seat" && <SeatForm seat={pop.seat} unit={pop.unit} onClose={() => setPop(null)} refresh={refresh} place={(person, seat) => (setPop(null), void moved(person, seat))} />}
+      {pop?.kind === "seat" && <SeatForm seat={pop.seat} unit={pop.unit} onClose={() => setPop(null)} refresh={refresh} place={(person, seat) => (setPop(null), void moved(person, seat, null))} />}
       {pop?.kind === "add" && (
         <AddDialog
           seat={pop.seat}
@@ -335,26 +362,26 @@ function Chart({ data }: { data: CompanyChart }) {
             <Button
               disabled={action.busy}
               onClick={() => {
-                const { person, seat } = pop;
+                const { person, seat, from } = pop;
                 setPop(null);
                 void act(async () => {
-                  await move(person, seat.id, "off");
+                  await move(person, seat.id, { replace: "off", fromSeatId: from });
                   return { said: `${person.name} is in ${placeOf(seat)}. ${seat.holder?.name} has no seat now.` };
                 });
               }}
             >
               No seat for now
             </Button>
-            {pop.person.seats.length > 0 && (
+            {pop.from && (
               <Button
                 variant="primary"
                 disabled={action.busy}
                 onClick={() => {
-                  const { person, seat } = pop;
+                  const { person, seat, from } = pop;
                   setPop(null);
                   void act(async () => {
-                    await move(person, seat.id, "swap");
-                    return { said: `${person.name} and ${seat.holder?.name} changed seats.`, undo: () => move(person, person.seats[0]?.id as number, "swap") };
+                    await move(person, seat.id, { replace: "swap", fromSeatId: from });
+                    return { said: `${person.name} and ${seat.holder?.name} changed seats.`, undo: () => move(person, from, { replace: "swap", fromSeatId: seat.id }) };
                   });
                 }}
               >
@@ -451,9 +478,9 @@ function GivenLogins({ given, clear }: { given: Given[]; clear: () => void }) {
       </div>
       <ul className="mt-3 grid max-h-56 gap-x-6 gap-y-1 overflow-y-auto text-sm sm:grid-cols-2">
         {given.map((one) => (
-          <li key={one.login} className="flex flex-wrap items-baseline gap-x-2 border-t border-border py-1.5">
+          <li key={`${one.name} ${one.login}`} className="flex flex-wrap items-baseline gap-x-2 border-t border-border py-1.5">
             <span className="font-medium">{one.name}</span>
-            <span className="text-muted-foreground select-all">{one.login}</span>
+            {one.login ? <span className="text-muted-foreground select-all">{one.login}</span> : <span className="text-bad">No email yet: add one to sign in</span>}
             <code className="ml-auto font-semibold select-all">{one.password}</code>
           </li>
         ))}
@@ -464,15 +491,16 @@ function GivenLogins({ given, clear }: { given: Given[]; clear: () => void }) {
 
 /** What a box does while something is dragged over it. */
 function useDropZone(takes: (drag: Dragged) => boolean, onDrop: () => void) {
-  const { drag } = useBoard();
+  const { drag, held } = useBoard();
   const [over, setOver] = useState(false);
   const ready = Boolean(drag && takes(drag));
+  const fits = () => Boolean(held.current && takes(held.current));
   return {
     ready,
     over: over && ready,
     props: {
       onDragOver: (event: DragEvent) => {
-        if (!ready) return;
+        if (!fits()) return;
         event.preventDefault();
         event.stopPropagation();
         setOver(true);
@@ -480,7 +508,7 @@ function useDropZone(takes: (drag: Dragged) => boolean, onDrop: () => void) {
       onDragLeave: () => setOver(false),
       onDrop: (event: DragEvent) => {
         setOver(false);
-        if (!ready) return;
+        if (!fits()) return;
         event.preventDefault();
         event.stopPropagation();
         onDrop();
@@ -491,41 +519,53 @@ function useDropZone(takes: (drag: Dragged) => boolean, onDrop: () => void) {
 
 /** Starts dragging `what`. The picture is taken first, then the page changes (Chrome drops a drag whose box changed at once). */
 const useDragOf = (what: Dragged) => {
-  const { setDrag } = useBoard();
+  const { setDrag, held } = useBoard();
   return {
     draggable: true,
     onDragStart: (event: DragEvent) => {
       event.stopPropagation();
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", "move");
-      setTimeout(() => setDrag(what), 0);
+      held.current = what;
+      setTimeout(() => held.current && setDrag(what), 0);
     },
-    onDragEnd: () => setDrag(null),
+    onDragEnd: () => {
+      held.current = null;
+      setDrag(null);
+    },
   };
 };
 
-function PersonChip({ person }: { person: ChartPerson }) {
+/** A person to drag, or press to open. Not a real button: Firefox doesn't drag those. */
+function PersonChip({ person, from = null }: { person: ChartPerson; from?: number | null }) {
   const { open } = useBoard();
-  const drag = useDragOf({ kind: "person", person });
+  const drag = useDragOf({ kind: "person", person, from });
+  const show = () => open({ kind: "person", id: person.id });
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       {...drag}
-      onClick={() => open({ kind: "person", id: person.id })}
-      className="flex w-full min-w-0 cursor-grab items-center gap-2 rounded-md border border-border bg-background px-2 py-1.5 text-left text-sm hover:border-brand/50 active:cursor-grabbing"
+      onClick={show}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        show();
+      }}
+      className="flex w-full min-w-0 cursor-grab items-center gap-2 rounded-md border border-border bg-background px-2 py-1.5 text-left text-sm select-none hover:border-brand/50 active:cursor-grabbing"
     >
       <span className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-tint text-[11px] font-semibold text-brand-dark" aria-hidden="true">
         {initials(person.name)}
       </span>
       <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
       {person.locked && <span className="text-xs text-bad">Locked</span>}
-    </button>
+    </div>
   );
 }
 
 function Tray({ waiting }: { waiting: ChartPerson[] }) {
   const { drop, drag, hit, open } = useBoard();
-  const tray = useDropZone((one) => one.kind === "person" && one.person.seats.length > 0, () => drop({ tray: true }));
+  const tray = useDropZone((one) => one.kind === "person" && one.from !== null, () => drop({ tray: true }));
   const bin = useDropZone((one) => one.kind === "person", () => drop({ bin: true }));
   const shown = waiting.filter((one) => hit([one.name, one.email]));
   return (
@@ -534,7 +574,14 @@ function Tray({ waiting }: { waiting: ChartPerson[] }) {
         <h2 className="text-sm font-semibold">
           Without a seat <span className="font-normal text-muted-foreground">{waiting.length}</span>
         </h2>
-        <p className="mt-0.5 mb-2 text-xs text-muted-foreground">{tray.ready ? "Drop here to take them off their seat." : "Drag a person onto a seat, or press their name."}</p>
+        <p className="mt-0.5 mb-2 text-xs text-muted-foreground">{tray.ready ? (
+            "Drop here to take them off their seat."
+          ) : (
+            <>
+              <span className="pointer-coarse:hidden">Drag a person onto a seat, or press their name.</span>
+              <span className="hidden pointer-coarse:inline">Press a person to give them a seat, or a seat to put someone in it.</span>
+            </>
+          )}</p>
         <div className="flex max-h-[45dvh] flex-col gap-1.5 overflow-y-auto">
           {shown.map((person) => (
             <PersonChip key={person.id} person={person} />
@@ -549,7 +596,7 @@ function Tray({ waiting }: { waiting: ChartPerson[] }) {
       <section
         {...bin.props}
         aria-label="Take off the company"
-        className={`flex items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm transition-colors ${bin.over ? "border-bad bg-bad-tint text-bad" : drag?.kind === "person" ? "border-bad/50 text-bad" : "border-border text-muted-foreground"}`}
+        className={`flex items-center gap-2 rounded-lg border border-dashed px-3 py-3 pointer-coarse:hidden text-sm transition-colors ${bin.over ? "border-bad bg-bad-tint text-bad" : drag?.kind === "person" ? "border-bad/50 text-bad" : "border-border text-muted-foreground"}`}
       >
         <UserMinus size={16} aria-hidden="true" /> Drop here to take off the company
       </section>
@@ -569,22 +616,23 @@ function SeatCard({ seat, unit }: { seat: OrgSeat; unit: OrgUnit }) {
       {...zone.props}
       className={`rounded-lg border p-2 transition-colors ${zone.over ? "border-brand bg-brand-tint" : zone.ready && !seat.holder ? "border-dashed border-brand/60 bg-background" : found ? "border-brand bg-background" : "border-border bg-background"}`}
     >
-      <div className="mb-1.5 flex items-start gap-1">
-        <span {...drag} title="Drag to another team" className="mt-0.5 cursor-grab text-muted-foreground/60 hover:text-foreground active:cursor-grabbing">
+      <div {...drag} title="Drag to another team, or press to change" className="mb-1.5 flex cursor-grab items-start gap-1 active:cursor-grabbing">
+        <span className="mt-0.5 text-muted-foreground/60">
           <GripVertical size={14} aria-hidden="true" />
         </span>
-        <button type="button" onClick={() => open({ kind: "seat", seat, unit })} className="group min-w-0 flex-1 text-left" aria-label={`Change the seat ${place}`}>
+        <button type="button" onClick={() => open({ kind: "seat", seat, unit })} className="group min-w-0 flex-1 cursor-[inherit] text-left" aria-label={`Change the seat ${place}`}>
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-semibold group-hover:text-brand">{place}</span>
+            <span className="truncate text-[13px] font-semibold group-hover:text-brand" title={place}>
+              {place}
+            </span>
             {seat.lead && <span className="shrink-0 rounded bg-brand-tint px-1.5 text-[11px] font-medium text-brand-dark">Leads</span>}
+            {seat.login && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{seat.login}</span>}
           </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {[place === seat.title ? null : seat.title, seat.login].filter(Boolean).join(" · ")}
-          </span>
+          {place !== seat.title && <span className="block truncate text-xs text-muted-foreground">{seat.title}</span>}
         </button>
       </div>
       {person ? (
-        <PersonChip person={person} />
+        <PersonChip person={person} from={seat.id} />
       ) : (
         <button type="button" onClick={() => open({ kind: "seat", seat, unit })} className="w-full rounded-md border border-dashed border-border px-2 py-1.5 text-left text-sm text-muted-foreground hover:border-brand/50 hover:text-foreground">
           {zone.ready ? "Drop here" : "Vacant"}
@@ -620,15 +668,15 @@ function UnitBox({ unit, top = false }: { unit: OrgUnit; top?: boolean }) {
       aria-label={unit.name}
       className={`rounded-xl border p-2.5 transition-colors ${zone.over ? "border-brand bg-brand-tint" : zone.ready ? "border-dashed border-brand/40 bg-background" : top ? "border-brand/40 bg-background" : "border-border bg-card"}`}
     >
-      <header className="flex items-center gap-1.5">
+      <header {...(top ? {} : { ...drag, title: "Drag under another team, or press to open and close" })} className={`flex items-center gap-1.5 ${top ? "" : "cursor-grab active:cursor-grabbing"}`}>
         {top ? (
           <Building2 size={16} className="text-brand" aria-hidden="true" />
         ) : (
-          <span {...drag} title="Drag under another team" className="cursor-grab text-muted-foreground/60 hover:text-foreground active:cursor-grabbing">
+          <span className="text-muted-foreground/60">
             <GripVertical size={15} aria-hidden="true" />
           </span>
         )}
-        <button type="button" onClick={() => toggle(unit.id)} aria-expanded={!shut} className="flex min-w-0 flex-1 items-center gap-1 text-left">
+        <button type="button" onClick={() => toggle(unit.id)} aria-expanded={!shut} className="flex min-w-0 flex-1 cursor-[inherit] items-center gap-1 text-left">
           <span className="truncate text-sm font-semibold">{unit.name}</span>
           {shut ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" /> : <ChevronDown size={14} className="shrink-0 text-muted-foreground" />}
           <span className="ml-auto shrink-0 pl-1 text-xs text-muted-foreground tabular-nums">
@@ -660,7 +708,7 @@ function UnitBox({ unit, top = false }: { unit: OrgUnit; top?: boolean }) {
         </DropdownMenu>
       </header>
       {!shut && (
-        <div className="mt-2 flex flex-col gap-2">
+        <div className={top ? "mt-2 grid gap-2 sm:grid-cols-2" : "mt-2 flex flex-col gap-2"}>
           {seats.map((seat) => (
             <SeatCard key={seat.id} seat={seat} unit={unit} />
           ))}
@@ -720,6 +768,7 @@ function PeopleList({ people }: { people: ChartPerson[] }) {
               </td>
               <td>{one.boss ?? <span className="text-muted-foreground">Nobody above</span>}</td>
               <td>
+                {!one.email && !one.seats.length && <span className="text-bad">No email yet</span>}
                 {one.email && <span className="block break-all">{one.email}</span>}
                 {one.seats.map((seat) => seat.login && <LoginId key={seat.id} login={seat.login} small={Boolean(one.email)} />)}
               </td>
@@ -751,7 +800,7 @@ function OffList({ people, busy, back }: { people: ChartPerson[]; busy: boolean;
           <span>
             <span className="font-medium">{one.name}</span>
             <span className="block text-xs text-muted-foreground">
-              {[one.email, one.leftOn && `last day ${one.leftOn}`].filter(Boolean).join(" · ")}
+              {[one.email, one.leftOn && `last day ${dayLabel(one.leftOn)}`].filter(Boolean).join(" · ")}
             </span>
           </span>
           <Button small disabled={busy} onClick={() => back(one)}>
@@ -803,7 +852,7 @@ function PersonDialog({
   onClose: () => void;
   refresh: () => Promise<unknown>;
   gave: (login: OrgLogin) => void;
-  onSeat: (seat: OrgSeat | null) => void;
+  onSeat: (seat: OrgSeat | null, from: number | null, also: boolean) => void;
 }) {
   const { data, open } = useBoard();
   const action = useAction();
@@ -812,6 +861,7 @@ function PersonDialog({
   const [code, setCode] = useState(person.employeeCode ?? "");
   const [email, setEmail] = useState(person.email ?? "");
   const [seatId, setSeatId] = useState("");
+  const [also, setAlso] = useState(false);
   const [given, setGiven] = useState<OrgLogin | null>(null);
   const [saved, setSaved] = useState("");
   const me = person.id === data.me;
@@ -890,25 +940,46 @@ function PersonDialog({
           </Part>
         )}
 
-        <Part title="Seat">
+        <Part title={person.seats.length > 1 ? "Seats" : "Seat"}>
+          {person.seats.map((one) => (
+            <div key={one.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {one.title} <span className="text-muted-foreground">· {one.team}</span>
+              </span>
+              {!me && (
+                <Button small disabled={action.busy} onClick={() => onSeat(null, one.id, false)}>
+                  Take off this seat
+                </Button>
+              )}
+            </div>
+          ))}
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-0 flex-1 basis-56">
-              <Label text="Move to">
+              <Label text={person.seats.length ? "Move to" : "Put in"}>
                 <select value={seatId} onChange={(event) => setSeatId(event.target.value)} className={FIELD}>
                   <option value="">Pick a seat</option>
-                  <SeatOptions except={person.seats.map((one) => one.id)} />
+                  <SeatOptions except={person.seats.map((one) => one.id)} vacantOnly={also} />
                 </select>
               </Label>
             </div>
-            <Button variant="primary" disabled={!seatId || action.busy} onClick={() => onSeat(seatById(data, Number(seatId)))}>
-              Move
+            <Button variant="primary" disabled={!seatId || action.busy} onClick={() => onSeat(seatById(data, Number(seatId)), person.seats[0]?.id ?? null, also)}>
+              {also ? "Give it too" : person.seats.length ? "Move" : "Put here"}
             </Button>
-            {person.seats.length > 0 && !me && (
-              <Button disabled={action.busy} onClick={() => onSeat(null)}>
-                Take off the seat
-              </Button>
-            )}
           </div>
+          {person.seats.length > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={also}
+                onChange={(event) => {
+                  setAlso(event.target.checked);
+                  setSeatId("");
+                }}
+                className="size-4 accent-[var(--color-brand)]"
+              />
+              They keep the seat they have, and take this one too
+            </label>
+          )}
         </Part>
         <Problem message={action.general(["name", "email", "phone", "employeeCode"])} />
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
@@ -1062,10 +1133,10 @@ function SeatForm({
           <Problem message={action.general(["title", "module", "unitId", "reportsToSeatId", "lead"])} />
           <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
             {seat && !seat.holder ? (
-              <Button
-                variant="danger"
-                disabled={action.busy}
-                onClick={() =>
+              <SureButton
+                word="Delete the seat"
+                busy={action.busy}
+                press={() =>
                   void action
                     .run(async () => {
                       await api(`${BASE}/seats/${seat.id}/close`, { body: {} });
@@ -1073,9 +1144,7 @@ function SeatForm({
                     })
                     .then((ok) => ok && onClose())
                 }
-              >
-                <Trash2 size={15} /> Delete the seat
-              </Button>
+              />
             ) : (
               <span />
             )}
@@ -1197,6 +1266,27 @@ const KINDS = [
   { value: "department", label: "Department" },
 ];
 
+/** A delete that asks once more in its own place: the first press only arms it. */
+function SureButton({ word, busy, press }: { word: string; busy: boolean; press: () => void }) {
+  const [sure, setSure] = useState(false);
+  if (!sure)
+    return (
+      <Button variant="danger" disabled={busy} onClick={() => setSure(true)}>
+        <Trash2 size={15} /> {word}
+      </Button>
+    );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <Button variant="danger" disabled={busy} onClick={press}>
+        <Trash2 size={15} /> Yes, delete it
+      </Button>
+      <Button disabled={busy} onClick={() => setSure(false)}>
+        Keep it
+      </Button>
+    </span>
+  );
+}
+
 function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; parent: OrgUnit | null; onClose: () => void; refresh: () => Promise<unknown> }) {
   const { data } = useBoard();
   const action = useAction();
@@ -1253,9 +1343,7 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
         <Problem message={action.general(["name", "parentId"])} />
         <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
           {unit ? (
-            <Button variant="danger" disabled={action.busy} onClick={() => finish(() => api(`${BASE}/units/${unit.id}/close`, { body: {} }))}>
-              <Trash2 size={15} /> Delete the team
-            </Button>
+            <SureButton word="Delete the team" busy={action.busy} press={() => finish(() => api(`${BASE}/units/${unit.id}/close`, { body: {} }))} />
           ) : (
             <span />
           )}

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { addBundle, addPromos, endBundle, PROMO_ROLES, promoBoard } from "./bundles";
 import { addOffer, endOffer } from "./offers";
 import { batchDetail } from "./batch-detail";
-import { addPharmacy, consignmentPage, reportSold, setWarehouseKind } from "./consignment";
+import { addPharmacy, addWarehouse, consignmentPage, reportSold, setWarehouseKind } from "./consignment";
 import { lineSheetTemplate, readLineSheet } from "./line-sheet";
 import type { Database } from "../db/index";
 import { allow, type Env, idParam, may, readBody, Refusal } from "../http";
@@ -151,6 +151,10 @@ export function inventoryRoutes(
   app.post("/api/inventory/consignment/pharmacies", async (c) => {
     const input = await readBody(c, z.object({ customerId: z.number().int().positive() }));
     return c.json(await addPharmacy(db, c.get("me"), input.customerId));
+  });
+  app.post("/api/inventory/warehouses", async (c) => {
+    const input = await readBody(c, z.object({ name: z.string().trim().min(2, "Name the warehouse.").max(80) }));
+    return c.json(await addWarehouse(db, c.get("me"), input.name), 201);
   });
   app.post("/api/inventory/warehouses/:id/kind", async (c) => {
     const input = await readBody(c, z.object({ kind: z.enum(["own", "consignment", "held"]) }));

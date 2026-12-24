@@ -234,12 +234,32 @@ export const DATA_STEPS: DataStep[] = [
     },
   },
   {
+    // The Admin reads every employee record (change log 515): a company made before that never got
+    // it, so its Users page took every employee for a "Non-employee". The only default it missed.
+    name: "2026-12-25 admin-reads-records",
+    run: async (db, say) => {
+      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+      if (!ready?.ok) return;
+      const made = await rows<{ x: number }>(
+        db,
+        sql`insert into authz.permission_set_item (set_id, permission)
+              select s.id, 'hr.people_records.view' from authz.permission_set s
+               where s.code = 'role:admin' and exists (select 1 from authz.permission p where p.code = 'hr.people_records.view')
+            on conflict do nothing returning 1 as x`,
+      );
+      if (made.length) {
+        await db.execute(sql`update authz.state set version = version + 1`);
+        say("The Admin may read the employee records, as the Users page needs");
+      }
+    },
+  },
+  {
     // A fresh start offered to 2MG (Aryan, 24 Dec: "delete all the data except the online leads, and
-    // all the people"): only offered. Its Admin sees what goes, live, and does it (companies/fresh-start.ts).
+    // all the people", but Mary Jane Viñas, seat online1): only offered. Its Admin sees what goes, live, and does it (companies/fresh-start.ts).
     name: "2026-12-24 fresh-start-offered",
     run: async (db, say) => {
       if (companyNow()?.home === false) return say("Not this company's: nothing offered.");
-      await db.execute(sql`insert into setting (key, value) values ('fresh_start', '{"state":"offered"}'::jsonb) on conflict (key) do nothing`);
+      await db.execute(sql`insert into setting (key, value) values ('fresh_start', '{"state":"offered","keep":["online1"]}'::jsonb) on conflict (key) do nothing`);
       say("Offered to its Admin (Company chart, Start fresh). Nothing was deleted.");
     },
   },

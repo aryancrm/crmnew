@@ -34,6 +34,16 @@ const post = (who: string, path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { "content-type": "application/json", cookie: cookies[who] as string }, body: JSON.stringify(body) });
 
 describe("stock at pharmacies (consignment), billed on their report", () => {
+  it("adds a warehouse of ours, by Inventory only, never two of one name", async () => {
+    expect((await post("irene", "/api/inventory/warehouses", { name: "Cebu store" })).status).toBe(201);
+    expect((await post("irene", "/api/inventory/warehouses", { name: " cebu  store " })).status).toBe(409);
+    expect((await post("irene", "/api/inventory/warehouses", { name: "" })).status).toBe(400);
+    const other = Object.keys(cookies).find((who) => who !== "irene" && who !== "admin") as string;
+    expect((await post(other, "/api/inventory/warehouses", { name: "Mine" })).status).toBe(403);
+    const page = (await (await get("irene", "/api/inventory/consignment")).json()) as { warehouses: { name: string; kind: string }[] };
+    expect(page.warehouses.find((one) => one.name === "Cebu store")).toMatchObject({ kind: "own", pieces: 0 });
+  });
+
   it("keeps a pharmacy's stock out of what we can sell, and bills only what it reports sold", async () => {
     const made = await post("sarla", "/api/customers", { kind: "drugstore", name: "CS Corner Drugstore", city: "Pasay", phone: "(02) 8800 4321" });
     expect(made.status, await made.clone().text()).toBe(200);

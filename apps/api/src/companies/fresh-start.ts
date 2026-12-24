@@ -25,6 +25,7 @@ import { type Database, rows } from "../db/index";
 import { allow, type Env, readBody, Refusal } from "../http";
 import { catalogProducts, HOLD_KEY } from "../online/catalog";
 import { ACCOUNT_ROLES, projectOrg } from "../org/service";
+import { markEveryDesk } from "../places/area-names";
 import type { FreshStart, Me } from "../types";
 
 export const OFFER_KEY = "fresh_start";
@@ -127,15 +128,16 @@ export async function freshStart(db: Database, me: Me): Promise<FreshStart> {
     db,
     sql`select p.id::int as id, p.name, p.email, p.role, s.title as seat, s.login,
         (select count(*) from lead l where l.assigned_to = p.id and l.state = 'open')::int as "openLeads",
-        p.id = ${me.id} as me
+        p.id = ${me.id} as me,
+        coalesce((select value->'keep' ? s.login from setting where key = ${OFFER_KEY}), false) as named
       from person p left join lateral (select s.title, s.login from seat_holder h join seat s on s.id = h.seat_id and s.active
-          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
           order by h.starts_on, h.id limit 1) s on true
       where p.active and not p.former order by p.role = 'admin' desc, p.role = 'ceo' desc, p.role = 'online' desc, lower(p.name)`,
   );
   const [n] = await rows<Record<string, number>>(
     db,
-    sql`select (select count(*) from customer)::int as customers, (select count(*) from sales_order)::int as orders,
+    sql`select (select count(*) from person where not active and not former)::int as earlier, (select count(*) from customer)::int as customers, (select count(*) from sales_order)::int as orders,
         (select count(*) from invoice)::int as bills, (select count(*) from payment)::int as payments,
         (select count(*) from past_order)::int as past, (select count(*) from batch)::int as batches,
         (select coalesce(sum(qty), 0) from stock)::float8 as pieces, (select count(*) from warehouse where not is_default)::int as warehouses,
@@ -154,6 +156,7 @@ export async function freshStart(db: Database, me: Me): Promise<FreshStart> {
     company: await companyName(db),
     people,
     goes: [
+      line("People taken off earlier", n?.earlier),
       line("Customers, doctors and hospitals", n?.customers),
       line("Orders", n?.orders),
       line("Quotations", n?.quotations),
@@ -278,6 +281,8 @@ export async function startFresh(db: Database, me: Me, input: { keep: number[]; 
       sql`update setting set value = ${JSON.stringify({ state: "done", at: new Date().toISOString(), by: me.name, removed: gone.length })}::jsonb,
         updated_by = ${me.id}, updated_at = now() where key = ${OFFER_KEY}`,
     );
+    // A seat is no longer called by who sat there.
+    await markEveryDesk(tx);
     await projectOrg(tx);
     return gone.length;
   });

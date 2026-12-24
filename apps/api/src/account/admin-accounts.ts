@@ -24,7 +24,7 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
         (p.active and p.role not in ('ceo', 'admin', 'hr') and not exists (select 1 from employee e where e.person_id = p.id)
           and not exists (select 1 from seat_holder h where h.person_id = p.id)) as open,
         (select s.title from seat_holder h join seat s on s.id = h.seat_id and s.active
-          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
           order by h.starts_on, h.id limit 1) as seat,
         (select e.employee_code from employee e where e.person_id = p.id limit 1) as "employeeCode",
         exists (select 1 from person_two_step t where t.person_id = p.id and t.on_at is not null) as "twoStep",
@@ -42,7 +42,7 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
             -- Their team's MedRep seats: in the field when any is.
             (with recursive led as (
                 select s.unit_id as id from seat_holder h join seat s on s.id = h.seat_id and s.active
-                where h.person_id = p.id and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+                where h.person_id = p.id and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
                 union
                 select u.id from org_unit u join led l on u.parent_id = l.id where u.active
               )
@@ -55,7 +55,7 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
             (with recursive up as (
                 select u.id, u.parent_id, u.channel_id, 0 as depth from org_unit u
                 where u.id = (select s.unit_id from seat_holder h join seat s on s.id = h.seat_id and s.active
-                  where h.person_id = p.id and h.starts_on <= current_date and (h.ends_on is null or h.ends_on >= current_date)
+                  where h.person_id = p.id and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
                   order by s.lead desc, h.starts_on, h.id limit 1)
                 union all
                 select u.id, u.parent_id, u.channel_id, up.depth + 1 from org_unit u join up on u.id = up.parent_id

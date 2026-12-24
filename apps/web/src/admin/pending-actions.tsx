@@ -76,7 +76,7 @@ export function AdminActions() {
           {attention.data && (
             <>
               <AttentionGroup title="No Employee ID" note="An employee to complete in HR, or a non-employee account." list={attention.data.noEmployeeId} />
-              <AttentionGroup title="No user account" note="Create one, or separate them if they have left." list={attention.data.noAccount} />
+              <AttentionGroup title="No email yet" note="They sign in with their seat's ID. Give them an email on the Company chart." list={attention.data.noAccount} />
               <AttentionGroup title="Same email on two accounts" note="Change one of them." list={attention.data.sameEmail} />
             </>
           )}

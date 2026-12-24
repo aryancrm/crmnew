@@ -134,8 +134,8 @@ const peopleNow = (db: Runner) =>
         e.bank_name as "bankName", e.bank_account as "bankAccount", e.sss, e.philhealth, e.pagibig, e.tin,
         case when p.active then 'Active' else 'Left' end as status, to_char(e.left_on, 'YYYY-MM-DD') as "leftOn",
         (select u.name from seat_holder h join seat s on s.id = h.seat_id join org_unit u on u.id = s.unit_id
-          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date
-            and (h.ends_on is null or h.ends_on >= current_date) order by s.lead desc limit 1) as team
+          where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+            and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date) order by s.lead desc limit 1) as team
       from person p join employee e on e.person_id = p.id where p.role <> 'admin' order by p.active desc, p.name`,
   );
 

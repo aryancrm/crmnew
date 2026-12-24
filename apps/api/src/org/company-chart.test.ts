@@ -92,6 +92,22 @@ describe("the Company chart", () => {
     expect((await send(`/people/${ben?.id}/move`, { seatId: benSeat })).status).toBe(200);
   });
 
+  it("moves someone with two seats from the one they are dragged from, the other stays", async () => {
+    const root = (await chart()).units.find((one) => one.kind === "company");
+    const made = async (title: string) => ((await (await send("/seats", { unitId: root?.id, title, module: "staff" })).json()) as { seatId: number }).seatId;
+    const [one, two, three] = [await made("One"), await made("Two"), await made("Three")];
+    const gia = await add({ name: "Gia Tan", email: "gia@example.com", seatId: one });
+    const seats = async () => (await person("Gia Tan"))?.seats.map((seat) => seat.id).sort((a, b) => a - b);
+    expect((await send(`/people/${gia.personId}/move`, { seatId: two, also: true })).status).toBe(200);
+    expect(await seats()).toEqual([one, two]);
+    expect((await send(`/people/${gia.personId}/move`, { seatId: three, fromSeatId: two })).status).toBe(200);
+    expect(await seats()).toEqual([one, three]);
+    expect((await send(`/people/${gia.personId}/move`, { seatId: null, fromSeatId: two })).status).toBe(409);
+    expect((await send(`/people/${gia.personId}/move`, { seatId: null, fromSeatId: three })).status).toBe(200);
+    expect(await seats()).toEqual([one]);
+    expect((await person("Gia Tan"))?.role).toBe("staff");
+  });
+
   it("never gives the CEO's or an Admin's seat to someone else", async () => {
     const ana = await person("Ana Cruz");
     const ceo = (await chart()).people.find((one) => one.role === "ceo" && one.active);
