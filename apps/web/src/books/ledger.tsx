@@ -10,7 +10,7 @@ import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
-import { useAction } from "../ui";
+import { Problem as Refused, useAction } from "../ui";
 import { Plain, Primary, ZIN, ZPage } from "./forms";
 import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput, Segmented } from "./form-kit";
 import { LEDGER_ROLES, zDate, zMoney } from "./kinds";
@@ -29,8 +29,9 @@ const cents = (text: string) => {
   const value = Number(text.replace(/,/g, ""));
   return Number.isFinite(value) ? Math.round(value * 100) : 0;
 };
-const Problem = ({ message }: { message?: string | null }) =>
-  message ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-800">{message}</div> : null;
+const Problem = ({ message }: { message?: string | null }) => (
+  <Refused message={message} className="scroll-my-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-800" />
+);
 
 function Select({ value, onChange, options, placeholder }: { value: string; onChange: (value: string) => void; options: string[]; placeholder: string }) {
   return (

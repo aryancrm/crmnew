@@ -608,12 +608,19 @@ export function Dialog({
   );
 }
 
-export function Problem({ message }: { message?: string | null }) {
+/** Why a form was refused. It comes into view by itself: on a long form the button is at the bottom
+ *  and this at the top, so Save looked as if it did nothing (25 Dec 2026, the whole check). */
+export function Problem({ message, className }: { message?: string | null; className?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
   if (!message) return null;
   return (
     <div
+      ref={box}
       role="alert"
-      className="rounded-[10px] border border-red-200 bg-bad-tint px-3 py-2 text-[13px] text-bad"
+      className={className ?? "scroll-my-20 rounded-[10px] border border-red-200 bg-bad-tint px-3 py-2 text-[13px] text-bad"}
     >
       {message}
     </div>

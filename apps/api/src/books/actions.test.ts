@@ -96,7 +96,7 @@ describe("making Purchases documents", () => {
     // Finance pays 1,500 of the 2,000 bill with a 2,000 payment: 500 stays unused, then goes on it.
     expect((await post("irene", "/api/books/vendor_payment/new", {})).status).toBe(400);
     const payment = await json<{ id: number }>(
-      await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 200000, mode: "Bank Transfer", bills: [{ billId: bill.id, amount: 150000 }] }),
+      await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 200000, mode: "Bank Transfer", paidThrough: "Cash in Bank - BDO", bills: [{ billId: bill.id, amount: 150000 }] }),
     );
     let paid = await json<BookDoc>(await get("fiona", `/api/books/bill/${bill.id}`));
     expect(paid).toMatchObject({ status: "partially_paid", balance: 50000 });
@@ -170,9 +170,9 @@ describe("making Purchases documents", () => {
     );
     expect((await row())?.paid).toBe("none");
     expect((await row("done"))?.paid).toBe("none");
-    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 10000, mode: "Bank Transfer", bills: [{ billId: bill.id, amount: 10000 }] }));
+    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 10000, mode: "Bank Transfer", paidThrough: "Cash in Bank - BDO", bills: [{ billId: bill.id, amount: 10000 }] }));
     expect((await row())?.paid).toBe("partial");
-    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 20000, mode: "Bank Transfer", bills: [{ billId: bill.id, amount: 20000 }] }));
+    await json(await post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 20000, mode: "Bank Transfer", paidThrough: "Cash in Bank - BDO", bills: [{ billId: bill.id, amount: 20000 }] }));
     expect((await row("done"))?.paid).toBe("full");
     // A draft is dropped without ever being sent.
     const second = await json<{ id: number }>(await post("irene", "/api/books/purchase_order/new", { ...head, issue: false, lines: [{ medicineId: medicine.id, qty: 1, rate: 20 }] }));
@@ -198,6 +198,7 @@ describe("making Purchases documents", () => {
     // Paid through an account the chart doesn't have, or one that isn't money: refused.
     const pay = (paidThrough: string) =>
       post("fiona", "/api/books/vendor_payment/new", { supplierId: vendor.id, date: choices.today, amount: 10000, paidThrough, bills: [{ billId: bill.id, amount: 10000 }] });
+    expect((await pay("")).status).toBe(400);
     expect((await pay("BDO Bank")).status).toBe(400);
     expect((await pay("Freight Charges")).status).toBe(400);
     expect((await pay("cash in bank - bdo")).status).toBe(200);

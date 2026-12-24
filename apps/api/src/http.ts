@@ -34,7 +34,7 @@ export type Env = { Variables: { me: Me; token: string } };
 export function plainIssue(issue: { code?: string; origin?: string; minimum?: unknown; maximum?: unknown; message: string; path: PropertyKey[] }): string {
   if (!/^(Invalid|Too small|Too big|Unrecognized)\b/.test(issue.message)) return issue.message;
   const named = [...issue.path].reverse().find((part) => typeof part === "string");
-  const what = named ? String(named).replace(/Id$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() : "form";
+  const what = named ? String(named).replace(/Id$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^qty$/, "quantity") : "form";
   if (typeof named === "string" && /Id$/.test(named)) return `Pick the ${what}.`;
   if (issue.code === "too_small") {
     if (issue.origin === "array") return Number(issue.minimum) > 1 ? `Add at least ${issue.minimum} ${what}.` : what === "lines" || what === "items" ? "Add at least one line." : `Pick at least one of ${what}.`;

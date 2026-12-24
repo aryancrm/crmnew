@@ -943,7 +943,10 @@ export async function payVendor(db: Database, me: Me, input: PaymentInput): Prom
     const bills = await billsFor(tx, vendor.id, applied);
     const used = applied.reduce((sum, entry) => sum + entry.amount, 0);
     if (used > input.amount) throw new Refusal(400, "invalid", "More is put on the bills than was paid.", "amount");
-    const paidThrough = clean(input.paidThrough) ? await accountNamed(tx, input.paidThrough, "paidThrough", true) : null;
+    // As an expense asks it: left blank, a bank payment was booked out of Petty Cash without a word
+    // (25 Dec 2026, the whole check).
+    if (!clean(input.paidThrough)) throw new Refusal(400, "invalid", "Pick the bank or cash account it was paid from.", "paidThrough");
+    const paidThrough = await accountNamed(tx, input.paidThrough, "paidThrough", true);
     const number = await nextNumber(tx, "vendor_payment", "", 0);
     // A vendor billed in another currency is paid in it: the payment keeps the rate of the bill it
     // pays (else the vendor's latest), so its peso worth is right in every report. It used to be
