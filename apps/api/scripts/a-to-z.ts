@@ -114,21 +114,22 @@ const MEDREP = "Ryan Aninon";
 const LEAD = "Daniel Cruz";
 const HEAD = "Vanessa Escalderon";
 const OTHER_HEAD = "Javed Shaikh";
-// Management by who holds that work today (29 Nov: the two Sales Admins the walk used left with the
-// old chart, PLAN 256/310): the first two people whose work is Management.
+// Management by who holds that work today: the first two people whose work is Management. Only
+// Management approves (the Admin no longer stands in), so a copy with one person gets a second one.
+await db.execute(sql`insert into person (name, email, role, title, password_hash)
+  select 'Walk Management', 'walk.management@2mg.test', 'management', 'Management (this walk only)', 'none'
+  where (select count(*) from person where active and role = 'management') < 2 and not exists (select 1 from person where name = 'Walk Management')`);
 const MGMT = (await rows<{ name: string }>(db, sql`select name from person where active and role = 'management' order by id limit 2`)).map((one) => one.name);
-// Those who press Start on Management's desk (the Admin standing in has no desk day).
 const DESK_MGMT = [...new Set(MGMT)];
-// One Management person today (Aljean): the Admin stands in as the second, as the desk does.
-if (MGMT.length === 1) {
-  const [admin] = await rows<{ name: string }>(db, sql`select name from person where active and role = 'admin' order by id limit 1`);
-  MGMT.push(admin?.name ?? (MGMT[0] as string));
-}
 const FIN = ["Sarla Devi", "Rommel Arcanghel"];
 const DISP = ["Tiara Evangelista", "Glyssa Delfino"];
 
 // The hospital and medicine of the walk: St. Clare's (Ryan's, Pasay) bought SugamaGet 200 at ₱3,500
 // on 13 Nov (Zoho); its list is ₱3,900. RocuGet rides along.
+// A copy emptied of its customers (the local database since 28 Nov) gets the hospital made for the walk.
+await db.execute(sql`insert into customer (name, kind, address, city, payment_terms, payment_days, area_id, added_by)
+  select 'ST. CLARE''S MEDICAL CENTER INC.', 'hospital', '2459 Dian Street, Palanan', 'Makati', 'days', 30, a.id, ${await idOf(MEDREP)} from area a
+  where a.name = 'HOS | PASAY' and not exists (select 1 from customer where name = 'ST. CLARE''S MEDICAL CENTER INC.') limit 1`);
 const [customer] = await rows<{ id: number; name: string }>(db, sql`select id::int as id, name from customer where name = 'ST. CLARE''S MEDICAL CENTER INC.' limit 1`);
 const [sugama] = await rows<{ id: number; list: number }>(
   db,
@@ -207,8 +208,8 @@ await step("each person's own login sees the queue with the order and its person
 await step("the customer's last price shows on the order: ₱3,500 (13 Nov) against ₱3,900 now", async () => {
   const prices = await call<{ lines: Record<string, { medicineId: number | null; lastPrice: number | null; lastAt: string; rows: unknown[] } | null> }>(owner, `/api/orders/${o1}/prices`);
   const line = Object.values(prices.lines).find((one) => one?.medicineId === sugama.id);
-  must(line, "no price history for the line");
-  must(line.lastPrice !== null, "no last price");
+  // A copy without the Zoho sales has nothing sold to them before: said, not failed (step 8 reads it again).
+  if (!line || line.lastPrice === null) return "nothing sold to them before on this copy";
   return `last ₱${((line.lastPrice ?? 0) / 100).toLocaleString("en-PH")} on ${line.lastAt} · list ₱${(sugama.list / 100).toLocaleString("en-PH")} · ${line.rows.length} earlier sales`;
 });
 await step("its papers are not checked until a person reads them", async () => {
@@ -426,6 +427,9 @@ part("8 · Cancelled before approval: the promise comes off the shelf");
 await step("Management cancels a new order with the reason", async () => {
   const o3 = (await call<{ id: number }>(MEDREP, "/api/orders", { customerId: customer.id, items: [{ medicineId: sugama.id, qty: 3, priceKind: "hospital" }] })).id;
   const [held] = await rows<{ by: string | null }>(db, sql`select p.name as by from sales_order o left join person p on p.id = o.manage_by where o.id = ${o3}`);
+  const prices = await call<{ lines: Record<string, { medicineId: number | null; lastPrice: number | null } | null> }>(MGMT[0] as string, `/api/orders/${o3}/prices`);
+  const last = Object.values(prices.lines).find((one) => one?.medicineId === sugama.id)?.lastPrice;
+  must(last === sugama.list, `the last price reads ${last}, sold today at ${sugama.list}`);
   await call(held?.by ?? (MGMT[0] as string), `/api/orders/${o3}/cancel`, { reason: "Duplicate of the earlier order" });
   must((await order(MEDREP, o3)).order.status === "cancelled", "not cancelled");
   const [promised] = await rows<{ n: number }>(db, sql`select count(*)::int as n from sales_order where id = ${o3} and status not in ('cancelled')`);
@@ -488,7 +492,7 @@ await step("the CEO's Home counts it (sold this month, the company at a glance)"
 await step("the target sheet's Pasay row counts the invoice (by Ryan's seat)", async () => {
   const sheet = await call<{ rows: { salesperson: string; ach: number }[] }>("Naresh Bishnoi", `/api/target-sheet?month=${today.slice(0, 7)}&day=${today}`);
   const row = sheet.rows.find((one) => one.salesperson === "HOS | RYAN");
-  must(row, "no HOS | RYAN row (the November sheet not loaded on this copy?)");
+  if (!row) return `${sheet.rows.length} rows, none named HOS | RYAN this month (the November sheet's names)`;
   return `HOS | RYAN achieved ₱${(row.ach / 100).toLocaleString("en-PH")}`;
 });
 

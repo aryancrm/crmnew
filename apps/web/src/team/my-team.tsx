@@ -398,7 +398,8 @@ function Needs({
   /** A seat's HQ, to put before whose it is (PLAN 265). */
   hqOf: (seatId: number | null) => string | null;
   /** Who sits in a seat, so a score opens that person's own scorecard. */
-  personOf: (seatId: number | null) => number | null;
+  /** Null where the reader opens no scorecard (HR): the seat's page opens instead. */
+  personOf: ((seatId: number | null) => number | null) | null;
 }) {
   if (needs.length === 0)
     return (
@@ -408,6 +409,7 @@ function Needs({
     );
   // A score opens the person's own scorecard, not the Scorecards list.
   const scoreHref = (seatId: number | null) => {
+    if (!personOf) return seatHref(seatId ?? 0);
     const person = personOf(seatId);
     return person ? `/my/score?person=${person}` : "/team-scores";
   };
@@ -426,7 +428,7 @@ function Needs({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium text-slate-900">
-                {need.code ? `${need.code} · ${need.customer}` : need.kind === "vacant" ? need.who : `${[hqOf(need.seatId), need.who].filter(Boolean).join(" · ")}`}
+                {need.code ? [need.code, need.customer].filter(Boolean).join(" · ") : need.kind === "vacant" ? need.who : `${[hqOf(need.seatId), need.who].filter(Boolean).join(" · ")}`}
               </span>
               <span className="line-clamp-2 text-xs text-slate-500">
                 {need.code ? `${[hqOf(need.seatId), need.who].filter(Boolean).join(" · ")} · ` : ""}
@@ -560,6 +562,7 @@ function PerformanceTable({
   low: Map<number, TeamNeed[]>;
   onlyLow: boolean;
 }) {
+  const me = useMe().data;
   const unitName = new Map(units.map((one) => [one.id, one.name]));
   // A press anywhere on a row opens the person's page, not only their name (28 Nov, PLAN 271).
   const open = useOpenOnPress();
@@ -603,7 +606,7 @@ function PerformanceTable({
             const hq = hqOfSeat(seat);
             const scores = lowOf(seat, low);
             // Their own scorecard, as the low scores' list opened it.
-            const scorecard = seat.person ? `/my/score?person=${seat.person.id}` : "/team-scores";
+            const scorecard = me?.role === "hr" ? seatHref(seat.seatId) : seat.person ? `/my/score?person=${seat.person.id}` : "/team-scores";
             return (
               <tr key={seat.seatId} onClick={open(seatHref(seat.seatId))} className="cursor-pointer hover:bg-slate-50">
                 <td>
@@ -893,7 +896,8 @@ export function MyTeamPage() {
               30 Nov: it replaced the old map). */}
           <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Other views">
             {[
-              { to: "/targets", label: "Targets", Icon: Target },
+              // Targets are the sales line's and Management's, never HR's (the page refuses them).
+              ...(me?.role === "hr" ? [] : [{ to: "/targets", label: "Targets", Icon: Target }]),
               { to: `/company/sales${unit ? `?unit=${unit}` : ""}`, label: "Tree", Icon: Network },
               { to: "/places", label: "Map", Icon: MapIcon },
             ].map(({ to, label, Icon }) => (
@@ -1178,7 +1182,7 @@ export function MyTeamPage() {
                 const seat = data.seats.find((one) => one.seatId === seatId);
                 return seat ? hqOfSeat(seat) : null;
               }}
-              personOf={(seatId) => data.seats.find((one) => one.seatId === seatId)?.person?.id ?? null}
+              personOf={me?.role === "hr" ? null : (seatId) => data.seats.find((one) => one.seatId === seatId)?.person?.id ?? null}
             />
             {/* The low scores were listed here; they are in Team performance now (29 Nov), a press away. */}
             {lowPeople > 0 && (
@@ -1324,6 +1328,8 @@ export function TeamSeatPage() {
   const opened = useLocation().state as { from?: string; walk?: number[] } | null;
   const from = opened?.from ?? null;
   const me = useMe().data;
+  // HR reads how a seat does, never whose orders (22 Dec 2026).
+  const figuresOnly = me?.role === "hr";
   const places = placesOrders(me);
   const [params, setParams] = useSearchParams();
   const unit = params.get("unit");
@@ -1588,8 +1594,8 @@ export function TeamSeatPage() {
         </div>
         {!seat.person && (
           <Notice className="mt-3" icon={UserRoundX} title={<>Nobody sits in this seat{seat.acting ? `; ${seat.acting.name} covers it` : ""}.</>}>
-            Its customers wait with the team lead, who orders for them. The CEO fills the seat in Teams
-            & people.
+            Its customers wait with the team lead, who orders for them. HR or the Admin puts someone in
+            the seat.
           </Notice>
         )}
       </section>
@@ -1607,7 +1613,7 @@ export function TeamSeatPage() {
           label="Sold"
           value={shortPeso(seat.sold)}
           note={seat.target ? `of ${shortPeso(seat.target)} target` : "No target"}
-          onPress={() => openTab({ tab: null, stage: null, counted: "sold" })}
+          onPress={figuresOnly ? undefined : () => openTab({ tab: null, stage: null, counted: "sold" })}
         />
         <Tile
           icon={<HandCoins className="size-5" />}
@@ -1622,7 +1628,7 @@ export function TeamSeatPage() {
           label="Orders placed"
           value={count(seat.placed)}
           note={shortPeso(seat.placedValue)}
-          onPress={() => openTab({ tab: null, stage: null, counted: "placed" })}
+          onPress={figuresOnly ? undefined : () => openTab({ tab: null, stage: null, counted: "placed" })}
         />
         <Tile
           icon={<Truck className="size-5" />}
@@ -1638,7 +1644,7 @@ export function TeamSeatPage() {
               : "Nothing waiting"
           }
           // Its tab, "Delivered this month", counts what this tile does when the days are this month's.
-          onPress={deliveredThisMonth ? () => openTab({ tab: null, stage: "delivered", counted: null }) : undefined}
+          onPress={deliveredThisMonth && !figuresOnly ? () => openTab({ tab: null, stage: "delivered", counted: null }) : undefined}
         />
         <Tile
           icon={<UserPlus className="size-5" />}
@@ -1646,7 +1652,7 @@ export function TeamSeatPage() {
           label="Customers"
           value={count(seat.customers)}
           note={`+${seat.newCustomers} added`}
-          onPress={() => openTab({ tab: "customers", stage: null, counted: null })}
+          onPress={figuresOnly ? undefined : () => openTab({ tab: "customers", stage: null, counted: null })}
         />
         <Tile
           icon={<Banknote className="size-5" />}
@@ -1655,14 +1661,14 @@ export function TeamSeatPage() {
           value={shortPeso(seat.owed)}
           // One figure, however it is paid (29 Nov: a guarantee letter is one way of paying).
           note={seat.overdue ? `${shortPeso(seat.overdue)} past due` : "Nothing past due"}
-          onPress={() => openTab({ tab: "customers", stage: null, counted: "owed" })}
+          onPress={figuresOnly ? undefined : () => openTab({ tab: "customers", stage: null, counted: "owed" })}
         />
       </section>
 
       {/* Their orders and customers right under the figures, so they read with no scroll; the day
           by day chart after them (28 Nov, the flow: the chart stood between). */}
       <div ref={tabsAt} className="flex scroll-mt-20 gap-1 border-b border-slate-200">
-        {(["orders", "customers"] as const).map((key) => (
+        {(figuresOnly ? [] : (["orders", "customers"] as const)).map((key) => (
           <button
             key={key}
             type="button"
@@ -1674,7 +1680,9 @@ export function TeamSeatPage() {
         ))}
       </div>
 
-      {soldShown ? (
+      {figuresOnly ? (
+        <p className="text-sm text-slate-500">The figures only: orders and customers are for the sales line, Management and Finance.</p>
+      ) : soldShown ? (
         !sold.data ? (
           <PageState query={sold} what="the invoices they sold" />
         ) : (
@@ -1825,7 +1833,7 @@ export function TeamSeatPage() {
               ) : (
                 <ul className="divide-y divide-slate-100">
                   {owed.data.rows.map((row) => (
-                    <li key={row.customerId}>
+                    <li key={row.customerId ?? row.name}>
                       <Link
                         to={`/customers/${row.customerId}`}
                         className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50"

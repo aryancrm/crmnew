@@ -207,6 +207,9 @@ export function customerMoneyOpen(me: Me): void {
   if (NO_CUSTOMER_MONEY.has(me.role))
     throw new Refusal(403, "not_allowed", "A customer's statement and prices are for the sales line, Management and Finance.");
 }
+/** Whether this seat sees customers at all: HR's pages of the sales teams keep the figures, without
+ *  whose they are (25 Dec 2026: a seller's page still named them to HR). */
+export const seesCustomers = (me: Me): boolean => !NO_CUSTOMERS.has(me.role);
 /** Whether this seat is shown what a customer owes and their phone in a list. */
 export const seesCustomerMoney = (me: Me): boolean => !NO_CUSTOMER_MONEY.has(me.role);
 
@@ -229,6 +232,10 @@ export function seen(me: Me): SQL {
     return sql`(c.added_by in (select id from team)
       or c.area_id in (select area_id from person where id in (select id from team) and area_id is not null)
       or c.area_id in ${teamSeatAreas}
+      -- The customers of their team's orders, as orders/scope-sql.ts reads them: a lead opened the
+      -- order, and its customer answered "isn't one of yours" (25 Dec 2026, the whole check).
+      or exists (select 1 from sales_order so where so.customer_id = c.id and (so.medrep_id in (select id from team)
+        or so.seat_id in (select s.id from seat s where s.boss_id in (select id from team))))
       ${careGroupDoctors(me) ? sql`or ${careGroupDoctors(me)}` : sql``})`;
   // The Online desk: patients, and the customers of its own enquiries and orders; not every
   // hospital's money.

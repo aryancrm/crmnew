@@ -468,7 +468,7 @@ describe("what Management does with an order", () => {
 
   it("approves: an advance customer's goes to Finance, a credit customer's to invoicing", async () => {
     const advance = await place("ryan", { customerId: hospital, items: [line()] });
-    expect((await act("ryan", advance.body.id, "approve")).status).toBe(409);
+    expect((await act("ryan", advance.body.id, "approve")).status).toBe(403);
     expect((await act("sarla", advance.body.id, "approve")).status).toBe(200);
     const first = await order("sarla", advance.body.id);
     expect(first.order).toMatchObject({ status: "finance_check", approvedBy: "Sarla" });
@@ -1098,6 +1098,13 @@ describe("papers, the billing company, the doctor and order numbers", () => {
     expect(detail.events.at(-1)?.message).toBe("Proof of payment attached (slip.png).");
 
     const file = await get("sarla", `/api/papers/${paperId}`);
+    // Asked for again each time (the audit of 22 Dec, L12): the same paper answers "unchanged" to who
+    // may see it, and nothing at all once they are signed out.
+    expect(file.headers.get("cache-control")).toBe("private, no-cache");
+    const mark = file.headers.get("etag") as string;
+    const seenBefore = (cookie: string) => app.request(`/api/papers/${paperId}`, { headers: { cookie, "if-none-match": mark } });
+    expect((await seenBefore(cookies.sarla as string)).status).toBe(304);
+    expect((await seenBefore("")).status).toBe(401);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await file.arrayBuffer())).toHaveLength(11);

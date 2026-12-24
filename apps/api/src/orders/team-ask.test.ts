@@ -88,7 +88,7 @@ describe("the Team Lead and the team's orders", () => {
   it("hears when one stops, fixes and sends it again, and may ask a refund; approves nothing", async () => {
     const id = await placed();
     expect((await order("daniel", id)).can.approve).toBe(false);
-    expect((await post("daniel", await ticked(db, `/api/orders/${id}/approve`))).status).toBe(409);
+    expect((await post("daniel", await ticked(db, `/api/orders/${id}/approve`))).status).toBe(403);
     await ok("sarla", `/api/orders/${id}/send_back`, { reason: "Add the hospital's PO" });
     expect((await news("daniel")).some((row) => row.kind === "team_stop" && row.title.startsWith("Ryan's order sent back"))).toBe(true);
     expect((await order("daniel", id)).can.resubmit).toBe(true);

@@ -270,8 +270,9 @@ if (!root) throw new Error("No #root element.");
 
 createRoot(root).render(
   <StrictMode>
-    {/* Vercel Web Analytics: page views and visitors, on the live site only (Aryan, 20 Nov). */}
-    <Analytics />
+    {/* Vercel Web Analytics: page views and visitors, on Vercel's own address only (Aryan, 20 Nov): our own
+        server has no such counter, and asking it for one put a hidden error on every page. */}
+    {location.hostname.endsWith(".vercel.app") && <Analytics />}
     <QueryClientProvider client={queries}>
       <BrowserRouter>
         <StartAtTop />

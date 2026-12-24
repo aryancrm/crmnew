@@ -182,7 +182,7 @@ export function Stat({ icon: Icon, label, value, note, bar, to }: { icon: Lucide
 
 export function Card({ title, icon: Icon, link, className = "", children }: { title: string; icon: LucideIcon; link?: { to: string; label: string }; className?: string; children: ReactNode }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white p-4 ${className}`}>
+    <section className={`min-w-0 rounded-xl border border-slate-200 bg-white p-4 ${className}`}>
       <header className="mb-3 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900">
           <Icon size={15} className="text-slate-500" aria-hidden="true" /> {title}

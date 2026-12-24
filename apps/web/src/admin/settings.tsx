@@ -143,7 +143,7 @@ function CompanyForm({ code, start }: { code: CompanyCode; start: CompanyInfo })
             checked={value.vat}
             onChange={(event) => setValue({ ...value, vat: event.target.checked })}
           />{" "}
-          VAT-registered
+          VAT-registered <span className="text-slate-500">(printed beside the TIN on the Sales Order; each medicine's own VAT setting decides the tax)</span>
         </label>
       </div>
       <div className="mt-3">

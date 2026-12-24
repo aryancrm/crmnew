@@ -94,7 +94,7 @@ export function OnlineBusinessPage() {
             </button>
           );
         })}
-        <span className="ml-auto flex items-center gap-2 text-[13px] text-slate-600">
+        <span className="ml-auto flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
           <label className="flex items-center gap-1.5">
             From
             <input type="date" className="field h-8 w-40" value={from} max={to} onChange={(event) => event.target.value && set({ from: event.target.value })} />

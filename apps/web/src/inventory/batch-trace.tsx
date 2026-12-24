@@ -52,16 +52,16 @@ export function BatchTracePage() {
         <p className="mt-1 text-[13px] text-slate-500">For a recall or a complaint: where a batch is now, every customer it reached, every move it made.</p>
       </header>
       <form
-        className="flex gap-2 print:hidden"
+        className="flex w-full max-w-md gap-2 print:hidden"
         onSubmit={(event) => {
           event.preventDefault();
           const typed = new FormData(event.currentTarget).get("batch");
           setParams(typed ? { batch: String(typed).trim() } : {});
         }}
       >
-        <label className="relative">
+        <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-slate-400" />
-          <input name="batch" defaultValue={batch} placeholder="Batch number" className="h-10 w-72 rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-sm" />
+          <input name="batch" defaultValue={batch} placeholder="Batch number" className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-sm" />
         </label>
         <button type="submit" className="h-10 rounded-lg bg-brand px-4 text-sm font-semibold text-white">
           Trace

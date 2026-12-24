@@ -9,6 +9,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { notDueSql } from "../finance/dues";
 import { NOT_CASH } from "../finance/rules";
+import { seesCustomers } from "../customers/service";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { day, iso } from "../inventory/service";
@@ -203,6 +204,7 @@ const ownCustomerIds = (seat: SQL, holder: SQL): SQL =>
 export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Promise<SeatCustomers> {
   const { seatIds } = await viewOf(db, me, null);
   if (!seatIds.includes(seatId)) throw new Refusal(403, "not_allowed", "That seat isn't in your team.");
+  if (!seesCustomers(me)) return { rows: [] };
   const holder = sql`(select x.person_id from seat_holder x where x.seat_id = ${seatId} and x.kind = 'holder'
     and ${inForce("x", todayManila())} order by x.starts_on desc, x.id desc limit 1)`;
   const found = await rows<SeatCustomers["rows"][number]>(
@@ -226,7 +228,8 @@ export async function seatOwnCustomers(db: Database, me: Me, seatId: number): Pr
  *  the board, a team picked or all of theirs): 30 lines, newest first. */
 export async function teamActivity(db: Database, me: Me, unitId: number | null): Promise<TeamActivity> {
   const { seatIds } = await viewOf(db, me, unitId);
-  if (seatIds.length === 0) return { rows: [] };
+  // Every line names a customer and opens an order: not for a seat that sees no customer (HR).
+  if (seatIds.length === 0 || !seesCustomers(me)) return { rows: [] };
   const found = await rows<TeamActivity["rows"][number] & { area: string | null }>(
     db,
     sql`select e.id::int as id, o.id::int as "orderId", coalesce(o.code, '') as code, c.name as customer,
@@ -269,7 +272,10 @@ export async function seatSold(db: Database, me: Me, seatId: number, asked: { fr
       where i.seat_id = ${seatId} and i.status <> 'cancelled' and i.issued_on between ${from}::date and ${to}::date
       order by i.issued_on desc, i.net desc, invoice`,
   );
-  return { from, to, rows: found, total: found.reduce((sum, one) => sum + one.sales, 0) };
+  const total = found.reduce((sum, one) => sum + one.sales, 0);
+  // HR reads what was sold, not to whom.
+  if (!seesCustomers(me)) return { from, to, rows: found.map((row) => ({ ...row, orderId: null, customerId: null, customer: "" })), total };
+  return { from, to, rows: found, total };
 }
 
 export async function seatOwed(db: Database, me: Me, seatId: number): Promise<SeatOwed> {
@@ -304,7 +310,7 @@ export async function seatOwed(db: Database, me: Me, seatId: number): Promise<Se
   );
   const named = found.map((row) => ({ ...row, agency: row.agency ? (AGENCY_SHORT[row.agency.toLowerCase()] ?? row.agency) : null }));
   return {
-    rows: named,
+    rows: seesCustomers(me) ? named : named.map((row) => ({ ...row, customerId: null, name: "" })),
     owed: found.reduce((sum, one) => sum + one.owed, 0),
     overdue: found.reduce((sum, one) => sum + one.overdue, 0),
     agencyOwed: found.reduce((sum, one) => sum + (one.agencyOwed ?? 0), 0),
@@ -772,7 +778,8 @@ export async function teamBoard(
     path,
     units: ordered,
     seats: cards,
-    needs,
+    // HR reads what is stuck and with whom, not whose order it is.
+    needs: seesCustomers(me) ? needs : needs.map((need) => ({ ...need, orderId: null, customer: null, customerId: null })),
     totals: {
       target: withTarget.length
         ? withTarget.reduce((sum, card) => sum + (card.target ?? 0), 0)

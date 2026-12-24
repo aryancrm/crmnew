@@ -76,7 +76,7 @@ function TopSearch({ listName }: { listName: string }) {
   }, []);
   return (
     <form
-      className="flex h-8 w-[min(420px,62vw)] items-center rounded-lg border border-slate-200 bg-slate-50/80 transition-colors focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15"
+      className="flex h-8 w-[420px] min-w-0 items-center rounded-lg border border-slate-200 bg-slate-50/80 transition-colors focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15"
       onSubmit={(event) => {
         event.preventDefault();
         const list = location.pathname.split("/").slice(0, 3).join("/");

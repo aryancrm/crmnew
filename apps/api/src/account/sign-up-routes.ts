@@ -1,6 +1,7 @@
 // Sign-ups' addresses. The three under /api/auth/ answer anyone (asking, and the email's link): each
 // says what keeps it safe in account/sign-up.ts, and /api/auth/* takes 16 KB at most.
 
+import { whereFrom } from "../audit/activity";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
@@ -50,7 +51,7 @@ export function signUpRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareH
         department: z.string().max(20),
       }),
     );
-    await askToJoin(db, input);
+    await askToJoin(db, input, whereFrom(c).ip);
     return c.json({ ok: true });
   });
 

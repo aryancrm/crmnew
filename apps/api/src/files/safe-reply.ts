@@ -9,6 +9,7 @@
 // - anything else is downloaded, never shown, whatever type its sender claimed;
 // - and a photo is boxed in besides, in case a browser ever reads it as something else.
 
+import { createHash } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 
 /** The picture types that are safe to show in the browser. SVG is not one: it can carry a script. */
@@ -24,6 +25,18 @@ export const safeFileReplies: MiddlewareHandler = async (c, next) => {
   await next();
   const how = c.res.headers.get("content-disposition");
   if (!how) return;
+  // A paper once opened stayed readable in the browser for seven days, also after signing out on a
+  // shared computer (the audit, L12: prescriptions, IDs). The browser may keep it, but asks us each
+  // time, so the sign-in is checked; a paper never changes, so the answer is then only "the same".
+  if (c.req.method === "GET" && c.res.status === 200 && /immutable/.test(c.res.headers.get("cache-control") ?? "")) {
+    const mark = `"${createHash("sha256").update(`${c.req.url}|${c.res.headers.get("content-length") ?? ""}`).digest("base64url").slice(0, 27)}"`;
+    c.res.headers.set("cache-control", "private, no-cache");
+    c.res.headers.set("etag", mark);
+    if ((c.req.header("if-none-match") ?? "").split(",").some((one) => one.trim().replace(/^W\//, "") === mark)) {
+      c.res = new Response(null, { status: 304, headers: { "cache-control": "private, no-cache", etag: mark } });
+      return;
+    }
+  }
   const type = (c.res.headers.get("content-type") ?? "").split(";")[0]!.trim();
   c.res.headers.set("x-content-type-options", "nosniff");
   if (PLAIN.test(type)) return;

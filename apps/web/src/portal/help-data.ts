@@ -46,7 +46,6 @@ export const GUIDES: Guide[] = [
     next: "From now on you sign in with your login ID and the password you chose. The one-time password no longer works.",
     tips: [
       "Each login belongs to one department. If you choose the wrong one, the page shows “Wrong department?” so you can switch.",
-      "Management, Finance and Dispatch may first ask for a Desk password. To use your own login there, press “Sign in with my own ID instead”.",
       "Choose a password only you know. Nobody from the company will ask you for it.",
     ],
     related: ["change-or-forgot-password", "two-step-sign-in", "order-journey"],
@@ -66,7 +65,6 @@ export const GUIDES: Guide[] = [
     next: "Use the new password from now on, on every device.",
     tips: [
       "Forgot your password? There is no reset link. Ask your administrator for a one-time password, then choose a new one when you sign in.",
-      "Forgot the desk password of Management, Finance or Dispatch? Ask your administrator.",
     ],
     related: ["first-sign-in", "two-step-sign-in", "admin-reset-password"],
   },

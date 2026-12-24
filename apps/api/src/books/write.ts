@@ -290,6 +290,8 @@ export async function createJournal(db: Database, me: Me, input: JournalInput): 
 
 export async function insertJournalTx(tx: Runner, me: Me, input: JournalInput): Promise<{ id: number }> {
     const date = day(input.date, "date") as string;
+    // A year typed wrong (the audit of 22 Dec 2026, L8): the books are never written that far ahead.
+    if (Number(date.slice(0, 4)) > Number(todayManila().slice(0, 4)) + 1) throw new Refusal(400, "invalid", "That day is too far ahead. Check the year.", "date");
     await assertOpen(tx, "journal", date);
     const reverseOn = day(input.reverseOn, "reverseOn", false);
     if (reverseOn && reverseOn <= date) throw new Refusal(400, "invalid", "The reverse date comes after the journal's date.", "reverseOn");

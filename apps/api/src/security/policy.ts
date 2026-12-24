@@ -42,6 +42,13 @@ export async function saveSecurityPolicy(db: Database, me: Me, input: SecurityPo
       sql`insert into setting (key, value, updated_by) values (${POLICY_KEY}, ${JSON.stringify(clean)}::jsonb, ${me.id})
         on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
     );
+    // A shorter sign-in counts for the ones already open too (the audit of 22 Dec 2026, M16): each
+    // ends the new number of days after it was opened, never later than it already would.
+    if (clean.sessionDays < before.sessionDays)
+      await tx.execute(
+        sql`update session set expires_at = created_at + make_interval(days => ${clean.sessionDays}::int)
+          where viewed_by is null and expires_at > created_at + make_interval(days => ${clean.sessionDays}::int)`,
+      );
     await tx.execute(
       sql`insert into setup_change (by_person, app, what, before, after)
         values (${me.id}, 'security', 'Security policy changed', ${JSON.stringify(before)}::jsonb, ${JSON.stringify(clean)}::jsonb)`,

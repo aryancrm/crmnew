@@ -124,3 +124,14 @@ export function batchState(expiresOn: string, today: string): "ok" | "soon" | "e
   if (expiresOn < today) return "expired";
   return expiresOn <= addDays(today, EXPIRING_DAYS) ? "soon" : "ok";
 }
+
+/** An expiry year typed wrong (2999, the audit of 22 Dec 2026, L7): no medicine lasts 15 years. */
+export const expiryTooFar = (expiresOn: string, today: string): boolean =>
+  Number(expiresOn.slice(0, 4)) > Number(today.slice(0, 4)) + 15;
+/** Who reads for whom a pack left the shelf. Everyone else reads "Packed for an order": a medicine's
+ *  last moves named every customer and patient to anyone who opened it (25 Dec 2026). */
+const READS_PACKED_FOR: ReadonlySet<string> = new Set(["ceo", "admin", "management", "finance", "dispatch", "inventory"]);
+export const moveNote = (role: string, note: string | null): string | null =>
+  note && !READS_PACKED_FOR.has(role) ? note.replace(/^Packed for [\s\S]+$/, "Packed for an order") : note;
+
+export const EXPIRY_TOO_FAR = "That expiry date is more than 15 years away. Check the year on the box.";

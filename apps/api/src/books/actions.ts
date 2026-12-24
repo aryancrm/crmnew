@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { logMove, putIn, type Runner } from "../inventory/service";
-import { todayManila } from "../inventory/rules";
+import { EXPIRY_TOO_FAR, expiryTooFar, todayManila } from "../inventory/rules";
 import type { Role } from "../people/roles";
 import type { BirTaxInput, BookChoices, Me } from "../types";
 import { saveDocBirTaxMeta } from "../bir/doc-tax";
@@ -548,6 +548,7 @@ export async function receiveOrder(db: Database, me: Me, id: number, input: Rece
         if (!batchNo) throw new Refusal(400, "invalid", "Type the batch number on the box.", `lines.${at}.batchNo`);
         if (!entry.expiresOn) throw new Refusal(400, "invalid", "Pick the expiry date.", `lines.${at}.expiresOn`);
         if (entry.expiresOn < today) throw new Refusal(400, "invalid", "This batch has already expired. Expired stock isn't received.", `lines.${at}.expiresOn`);
+        if (expiryTooFar(entry.expiresOn, today)) throw new Refusal(400, "invalid", EXPIRY_TOO_FAR, `lines.${at}.expiresOn`);
         const unitCost = Math.round(line.rate * order.fxRate * 100);
         const [batch] = await rows<{ id: number; expiresOn: string; unitCost: number | null; onShelf: number }>(
           tx,

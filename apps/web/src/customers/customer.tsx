@@ -178,7 +178,7 @@ export function Customer() {
     queryKey: ["customers", "prices", id],
     queryFn: () => api<CustomerPrices>(`/api/customers/${id}/prices`),
     // Not asked for a seat the page says is not shown the customer's money (Dispatch).
-    enabled: query.data?.can.money !== false,
+    enabled: me?.role !== "dispatch" && query.data?.can.money !== false,
   }).data?.past;
 
   // What this seller does with them, on this page (medrep branch, 25 Nov): the buttons, What's

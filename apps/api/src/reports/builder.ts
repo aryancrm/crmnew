@@ -874,7 +874,11 @@ const sourceOf = (me: Me, key: unknown): Source => {
   allow(me, found.roles, `report on ${found.label.toLowerCase()}`);
   return found;
 };
-const mayLink = (me: Me, field: Field) => Boolean(field.link) && (!field.linkRoles || field.linkRoles.includes(me.role));
+// Inventory reads who a batch reached (a recall), but a customer's page isn't theirs: no dead link.
+const mayLink = (me: Me, field: Field) =>
+  Boolean(field.link) &&
+  (!field.linkRoles || field.linkRoles.includes(me.role)) &&
+  !(me.role === "inventory" && field.link?.startsWith("'/customers/'"));
 
 
 /** Everything the report maker's screen offers this person. */

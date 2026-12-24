@@ -452,10 +452,14 @@ export function Tile({
           />
         )}
       </div>
-      <div
-        className={`mt-3 text-2xl leading-none font-bold tracking-tight ${tone === "plain" ? "text-foreground" : TEXT_TONES[tone]}`}
-      >
-        {value}
+      {/* A long amount (₱141,922,574.40) gets smaller to stay in its box, never cut nor over the edge. */}
+      <div className="@container mt-3">
+        <div
+          className={`text-2xl leading-none font-bold tracking-tight ${tone === "plain" ? "text-foreground" : TEXT_TONES[tone]}`}
+          style={typeof value === "string" && value.length > 9 ? { fontSize: `min(1.5rem, calc(100cqw / ${(value.length * 0.58).toFixed(1)}))` } : undefined}
+        >
+          {value}
+        </div>
       </div>
       <div className="mt-1.5 min-h-[1.2em] text-xs text-muted-foreground">{sub}</div>
     </>

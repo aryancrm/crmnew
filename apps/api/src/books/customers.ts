@@ -5,6 +5,7 @@
 // their orders), every field Zoho kept, its people, and every document with it — Zoho's and the
 // CRM's own.
 
+import { customerPageOpen } from "../customers/service";
 import { type SQL, sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
@@ -31,6 +32,8 @@ const rowSelect = sql`select c.id::int as id, c.name, c.kind, c.zoho_fields->>'C
 
 export async function customerList(db: Database, me: Me, asked: { view?: string; page?: number; perPage?: number; q?: string; sort?: string; dir?: string }): Promise<BookCustomerList> {
   allow(me, COST_ROLES, "see the customers' books");
+  // Inventory's Books are the purchases: a customer's own page isn't theirs (22 Dec 2026, H3).
+  customerPageOpen(me);
   const counts = await rows<{ key: string; count: number }>(db, sql`select kind as key, count(*)::int as count from customer group by kind`);
   const view = asked.view && (KINDS.includes(asked.view) || ["owing", "inactive"].includes(asked.view)) ? asked.view : "all";
   const perPage = [10, 25, 50, 100, 200].includes(asked.perPage ?? 0) ? (asked.perPage as number) : 25;
@@ -83,6 +86,8 @@ const PATIENT_FIELDS: [string, string][] = [
 
 export async function customerDetail(db: Database, me: Me, id: number): Promise<BookCustomer> {
   allow(me, COST_ROLES, "see the customers' books");
+  // Inventory's Books are the purchases: a customer's own page isn't theirs (22 Dec 2026, H3).
+  customerPageOpen(me);
   const today = todayManila();
   const [customer] = await rows<BookCustomer & { worksAtId: number | null }>(
     db,

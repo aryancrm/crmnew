@@ -296,7 +296,7 @@ describe("purchases", () => {
         .status,
     ).toBe(200);
     expect((await purchase(id)).purchase.state).toBe("cancelled");
-    expect((await purchase(id)).purchase.note).toContain("Cancelled: Supplier raised the price");
+    expect((await purchase(id)).purchase.note).toMatch(/Cancelled by .+: Supplier raised the price/);
     expect((await inventory()).medicines.find((row) => row.id === imatinib)?.coming?.qty ?? 0).toBe(
       coming,
     );
