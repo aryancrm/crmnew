@@ -10,6 +10,7 @@ import { otherSessionCount } from "../auth/sessions";
 import { type Database, rows } from "../db/index";
 import { bytesOf, keepFile } from "../files/store";
 import { ensureRecords } from "../hr/people";
+import { approversOf } from "../hr/leave";
 import { Refusal } from "../http";
 import { todayManila } from "../inventory/rules";
 import { notify, peopleIn } from "../notify/service";
@@ -102,6 +103,8 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
   );
   // Two words are a first and a last name; more could be split several ways, so aren't guessed.
   const words = me.name.trim().split(/\s+/);
+  const approvers = await approversOf(db, me.id);
+  const reportsTo = [...(approvers.first ? [approvers.first] : []), ...approvers.others].map((one) => one.name).join(", ");
   return {
     name: me.name,
     personal: {
@@ -126,7 +129,8 @@ export async function profileOf(db: Database, me: Me, token: string): Promise<Pr
       mailbox: one.mailbox,
       position: one.position,
       team: one.team,
-      reportsTo: me.reportsTo?.name ?? null,
+      // Their Reports To (HR's pick, else the company chart), all of them.
+      reportsTo: reportsTo || (me.reportsTo?.name ?? null),
       employeeCode: one.employeeCode,
       hireDate: one.hireDate,
     },

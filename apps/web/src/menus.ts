@@ -2610,7 +2610,7 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && inPortal(pathname)) {
+  if (hasPortal(me) && (inPortal(pathname) || inTeamPortal(me, pathname))) {
     // HR's own pages keep HR's sidebar, with its My Workspace on top, as in the HR Portal (12 Dec).
     if (me.role === "hr" && me.workspace !== "bidding") return withPortalBack(me, deskFor(me));
     return portalSpace(me);
@@ -2627,6 +2627,11 @@ export const PORTAL = "/me";
 const PORTAL_PATHS = ["/me/leave", "/me/payslips", "/me/documents", "/profile"];
 export const inPortal = (path: string): boolean =>
   path === PORTAL || PORTAL_PATHS.some((one) => path === one || path.startsWith(`${one}/`));
+/** A supervisor's team pages (Attendance Today, Leave Requests, Form Requests) open in the Employee
+ *  portal, where their My Team is, not in the app they work in (the user, 22 Dec: a Head clicking
+ *  Leave Requests found herself in Sales Hub). HR and the CEO keep them in HR's own menu. */
+export const inTeamPortal = (me: Pick<Me, "role">, path: string): boolean =>
+  me.role !== "hr" && me.role !== "ceo" && underAny(path, TEAM_PORTAL_PATHS);
 
 /** Who has no portal (5 Dec 2026): the Admin, the system's keeper, isn't an employee with leave
  *  and pay here; it opens Administration straight away. */
@@ -2734,11 +2739,22 @@ export function portalSpace(me: Me): Space {
   // A lead's or head's team leave and attendance approvals sit here, not in Sales Hub or CRM
   // (PLAN 47, step 5): the links their seller menu had, once each.
   const seller = SELLER_ROLES.includes(me.role) && me.role !== "medrep";
-  const teamLinks = seller
+  const sellerTeam = seller
     ? allItems(deskFor(me).groups.flatMap((group) => group.items))
         .filter((item) => !item.children && sellerSectionOf(me, item.to) === "portal")
         .filter((item, at, every) => every.findIndex((other) => other.to === item.to) === at)
     : [];
+  // Anyone named in someone's Reports to (or as their second approver) is their supervisor, whatever
+  // their role (the HR Portal's rule; the user, 21 Dec: "visible to all supervisors added to the
+  // employee as reports to"): Leave Requests and Form Requests, each with its own count. HR and the
+  // CEO have them in their own menus already.
+  const teamLinks: MenuItem[] =
+    sellerTeam.length || !me.supervises || me.role === "hr" || me.role === "ceo"
+      ? sellerTeam
+      : [
+          { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests", short: "Requests" },
+          { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests", short: "Forms" },
+        ];
   return {
     key: "portal",
     label: "Employee portal",

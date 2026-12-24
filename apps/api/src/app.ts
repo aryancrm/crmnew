@@ -641,11 +641,28 @@ export function createApp(db: Database, options: AppOptions) {
     const me = c.get("me");
     const others = await keptWithWho(c, me);
     keepMore(c, others.map((one) => one.kept));
+    // The login ID each signs in with (their seat's, hos1…), so Sign in on a remembered account fills it
+    // (22 Dec 2026). This company's accounts only; another company's is filled with its email.
+    const ids = [me, ...others.filter((one) => mine(one.kept)).map((one) => one.who)].map((one) => one.id);
+    const logins = new Map(
+      (
+        await rows<{ id: number; login: string }>(
+          db,
+          sql`select distinct on (h.person_id) h.person_id::int as id, s.login
+            from seat_holder h join seat s on s.id = h.seat_id and s.active and s.login is not null
+            where h.person_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) and h.kind = 'holder'
+              and h.starts_on <= (now() at time zone 'Asia/Manila')::date
+              and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
+            order by h.person_id, h.starts_on, h.id`,
+        )
+      ).map((one) => [one.id, one.login]),
+    );
     const row = (who: Me, org: string | null, current: boolean) => ({
       key: keyOf(org, who.id),
       id: who.id,
       name: who.name,
       email: who.email,
+      login: org === null || mine({ org, token: "" }) ? (logins.get(who.id) ?? null) : null,
       title: who.title,
       roleLabel: who.roleLabel,
       photo: who.photo ?? null,

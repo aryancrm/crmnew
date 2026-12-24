@@ -359,7 +359,7 @@ function MappingForm({ page, onDone }: { page: PayRegisterPage; onDone: () => Pr
           ? "The mapping in force fits this file. A new one is kept and used for the next files."
           : inForce
             ? "This file's headings aren't where the mapping in force expects them: map them again."
-            : "Say once which heading holds what. It is kept and used for the next months' files."}
+            : "Match each column heading to its field once. This setting is saved and used for the following months' files."}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">

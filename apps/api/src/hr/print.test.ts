@@ -135,7 +135,7 @@ describe("printouts", () => {
     expect(paper.title).toBe("Overtime Requisition Form");
     expect(paper.fields).toEqual(
       expect.arrayContaining([
-        { label: "Type of overtime", value: "Regular day" },
+        { label: "Type of overtime", value: "Regular Day" },
         { label: "Total hours", value: "5h (4h regular, 1h night differential)" },
         { label: "Filed by (Head Requisition)", value: "Daniel" },
       ]),

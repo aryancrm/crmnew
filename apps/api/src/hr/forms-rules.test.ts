@@ -11,6 +11,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
+import { obStops, signEveryone } from "./sign-for-tests";
 import type {
   AttendanceMonth,
   Decisions,
@@ -60,6 +61,7 @@ beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
   await migrate(db);
   await seedDemo(db, PASSWORD);
+  await signEveryone(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of ["ryan", "daniel", "naresh", "helen", "admin", "jane", "irene"]) {
     const response = await app.request("/api/auth/login", {
@@ -103,7 +105,7 @@ describe("overtime", () => {
   });
 
   it("refuses overtime on a day with official business filed", async () => {
-    const ob = await file("ryan", { kind: "ob", day: soon[1], from: "09:00", to: "12:00", place: "Pasay General", reason: "Meeting" });
+    const ob = await file("ryan", { kind: "ob", day: soon[1], reason: "", stops: obStops() });
     expect(ob.status).toBe(200);
     const clash = await send("ryan", "/api/hr/forms", ot(soon[1] as string, "16:00", "18:00"));
     expect(clash.status).toBe(409);
@@ -124,7 +126,7 @@ describe("Head Requisition", () => {
     expect((await file("daniel", ot(soon[3] as string, "16:00", "18:00", { forPersonId: ids.jane }))).status).toBe(403);
     expect((await file("jane", ot(soon[3] as string, "16:00", "18:00", { forPersonId: ids.irene }))).status).toBe(403);
     expect(
-      (await file("daniel", { kind: "ob", day: soon[3], from: "09:00", to: "10:00", place: "x", reason: "x", forPersonId: ids.ryan }))
+      (await file("daniel", { kind: "ob", day: soon[3], reason: "", stops: obStops(), forPersonId: ids.ryan }))
         .status,
     ).toBe(400);
     const made = await file("daniel", ot(soon[3] as string, "16:00", "18:00", { forPersonId: ids.ryan }));
@@ -196,13 +198,13 @@ describe("revoking and returning forms", () => {
     expect(decisions.forMe.find((one) => one.key === "forms:returned")?.count).toBe(1);
     // Another form of the kind that day waits until this one is sent again or revoked.
     expect(
-      (await file("ryan", { kind: "ob", day: soon[1], from: "13:00", to: "15:00", place: "x", reason: "x" })).status,
+      (await file("ryan", { kind: "ob", day: soon[1], reason: "", stops: obStops("x", "x", "13:00", "15:00") })).status,
     ).toBe(409);
-    const fixed = { kind: "ob", day: soon[1], from: "09:00", to: "12:00", reason: "Meeting" };
-    expect((await send("daniel", `/api/hr/forms/${ob.id}/resend`, { ...fixed, place: "x" })).status).toBe(403);
+    const fixed = { kind: "ob", day: soon[1], reason: "" };
+    expect((await send("daniel", `/api/hr/forms/${ob.id}/resend`, { ...fixed, stops: obStops("x") })).status).toBe(403);
     expect((await send("ryan", `/api/hr/forms/${ob.id}/resend`, fixed)).status).toBe(400);
     expect(
-      (await send("ryan", `/api/hr/forms/${ob.id}/resend`, { ...fixed, place: "Pasay General Hospital" })).status,
+      (await send("ryan", `/api/hr/forms/${ob.id}/resend`, { ...fixed, stops: obStops("Pasay General Hospital") })).status,
     ).toBe(200);
     expect(await mine("ryan", ob.id)).toMatchObject({ status: "asked", place: "Pasay General Hospital", canDecide: false });
     expect((await read<FormList>("daniel", "/api/hr/forms/list?view=waiting")).lines.map((one) => one.id)).toContain(ob.id);

@@ -15,7 +15,7 @@ import type { Role } from "../people/roles";
 import type { FixInput, FixLine, FixList, Me } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, checkDay, setDay } from "./attendance";
 import { hrEvent } from "./events";
-import { approverOf } from "./leave";
+import { approverOf, hasReports, isSecondApprover, pickedBy } from "./leave";
 
 const LEAD_ROLES: Role[] = ["team_lead", "manager"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -242,20 +242,26 @@ export async function fixesOf(db: Runner, me: Me, personId: number, month: strin
   );
 }
 
-/** Requests for HR (everyone), the CEO and Management (to read) and a team lead (their team). */
+/** Requests for HR (everyone), the CEO and Management (to read) and a supervisor (their team: a
+ *  team lead or head, or anyone someone reports to, whatever their role). A second approver opens
+ *  the same page for leave and forms, and finds none of these here (they go to whom one reports to). */
 export async function fixList(
   db: Database,
   me: Me,
   asked: { view?: string | null; month?: string | null },
 ): Promise<FixList> {
   const everyone = ATTENDANCE_ALL_ROLES.includes(me.role) || me.role === "management";
-  if (!everyone && !LEAD_ROLES.includes(me.role))
-    throw new Refusal(403, "not_allowed", "Attendance requests are for HR, team leads and the CEO.");
+  const lead = !everyone && (LEAD_ROLES.includes(me.role) || (await hasReports(db, me)));
+  if (!everyone && !lead && !(await isSecondApprover(db, me)))
+    throw new Refusal(403, "not_allowed", "Attendance requests are for HR, supervisors and the CEO.");
   const today = todayManila();
   const scope = everyone
     ? sql`true`
-    : sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`;
+    : !lead
+      ? sql`false`
+      : sql`(f.person_id in (with recursive team as (select id from person where id = ${me.id}
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})
+        or f.person_id in ${pickedBy(me.id)})`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month ? sql`and to_char(f.day, 'YYYY-MM') = ${month}` : sql``;
   const lines = toLines(

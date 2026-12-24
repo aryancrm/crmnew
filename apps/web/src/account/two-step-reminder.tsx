@@ -92,7 +92,7 @@ export function EmailReminder({ me }: { me: Me }) {
     <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-blue-100 bg-[#e8f1fd] px-4 py-2 text-[12px] text-slate-700 sm:py-1.5 print:hidden">
       <NoticeMark icon={Mail} small />
       <span className="min-w-0 flex-1 leading-snug max-sm:basis-[calc(100%-2.75rem)]">
-        <span className="font-medium text-slate-900">Add another email you read.</span> The email you sign in with has no mailbox yet; add your personal or other work email on your profile.
+        <span className="font-medium text-slate-900">Add another email address.</span> The email you sign in with has no inbox of its own yet. Add your personal or other work email address on your profile.
       </span>
       <div className="flex items-center gap-2 max-sm:pl-11">
         <Link to="/profile" className="rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700">

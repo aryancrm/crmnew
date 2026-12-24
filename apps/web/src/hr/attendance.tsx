@@ -17,7 +17,7 @@ import { clock, hourOf, hours, IN_FROM, OUT_FROM } from "./parts";
 import { Button, CARD, Dialog, Field, INPUT, PageHead, PageState, Problem, useAction, useOpenOnPress } from "../ui";
 import { counted } from "../ceo";
 import { useHqNames } from "../team/hq-name";
-import { LEAVE_WORDS } from "./attendance-report";
+import { LEAVE_NAMES, LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow, fixable } from "./corrections";
 import { BiometricDialog, sheetWords } from "./timekeeping";
 import { EmptyState, NoResults } from "../no-results";
@@ -51,7 +51,7 @@ function statusOf(day: AttendanceDay): { word: string; tone: string } {
     };
   if (day.working)
     return { word: "Working", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" };
-  if (day.timeIn) return { word: "Done", tone: "bg-sky-50 text-sky-800 ring-sky-200" };
+  if (day.timeIn) return { word: "Clocked out", tone: "bg-sky-50 text-sky-800 ring-sky-200" };
   if (day.kind === "holiday")
     return { word: "Holiday", tone: "bg-slate-50 text-slate-600 ring-slate-200" };
   if (day.kind === "rest")
@@ -118,8 +118,8 @@ export function AttendancePage() {
     return true;
   });
   const tiles: { key: Filter; label: string; value: number; tone: string }[] = [
-    { key: "working", label: "Working now", value: data.counts.working, tone: "text-emerald-700" },
-    { key: "done", label: "Done for the day", value: data.counts.done, tone: "text-sky-700" },
+    { key: "working", label: "Clocked in", value: data.counts.working, tone: "text-emerald-700" },
+    { key: "done", label: "Clocked out", value: data.counts.done, tone: "text-sky-700" },
     {
       key: "notIn",
       label: day === today ? "Not in yet" : "Didn't come",
@@ -290,7 +290,7 @@ export function AttendancePage() {
                     {words || filter !== "all" ? (
                       <NoResults title="Nobody here.">Try another tile, or clear the search.</NoResults>
                     ) : (
-                      <EmptyState title="Nobody here.">The day's people show here with when they came in and left.</EmptyState>
+                      <EmptyState title="Nobody here.">Each employee's time in and time out for the day appears here.</EmptyState>
                     )}
                   </td>
                 </tr>
@@ -588,7 +588,7 @@ export function AttendanceMonthPage() {
       {data.fixes.length > 0 && (
         <section className={`${CARD} overflow-hidden`}>
           <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-            Days asked to put right
+            Attendance Corrections
           </h2>
           <ul className="divide-y divide-slate-100 text-sm">
             {data.fixes.map((one) => (
@@ -762,7 +762,7 @@ function LeaveLine({
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
       <div className="min-w-0">
-        <span className="font-semibold text-violet-800">{LEAVE_WORDS[leave.kind]} leave</span>
+        <span className="font-semibold text-violet-800">{LEAVE_NAMES[leave.kind]}</span>
         <span className="text-slate-700">
           {" · "}
           {leave.from === leave.to

@@ -28,11 +28,12 @@ import type {
   IncidentDetails,
   IncidentType,
   Me,
+  ObStop,
   OtType,
 } from "../types";
 import { ATTENDANCE_ALL_ROLES, ATTENDANCE_WRITE_ROLES, formSpan, schedulesOf } from "./attendance";
-import { approverOf, inTeamOf, LEAD_ROLES } from "./leave";
-import { dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
+import { approverOf, approversOf, hasReports, inTeamOf, isSecondApprover, LEAD_ROLES, pickedBy } from "./leave";
+import { type DayKind, dayKindOf, OT_TYPES, onHalfHour, otTypesFor, overtimeOf } from "./leave-rules";
 import { DEFAULT_SCHEDULE } from "./work-time";
 import { holidaysOf } from "./holidays";
 
@@ -53,8 +54,12 @@ export const INCIDENT_TYPES: IncidentType[] = [
 ];
 /** Incidents are reported within this many days, never ahead (Automated-Excel). */
 export const INCIDENT_DAYS_BACK = 30;
-/** Activities on one daily report, at most. */
-const EOD_MAX = 30;
+/** Activities on one daily report or work from home, and stops on one official business, at most
+ *  (HR Portal). */
+const EOD_MAX = 200;
+const OB_STOPS_MAX = 15;
+/** Overtime may be filed this many days after it happened (an emergency), never more (HR Portal). */
+const OT_DAYS_BACK = 7;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const dayWords = (day: string) =>
@@ -81,6 +86,8 @@ type Row = Omit<
   personName: string;
   team: string | null;
   approverId: number | null;
+  secondApproverId: number | null;
+  moreIds: number[];
   headById: number | null;
   decidedById: number | null;
   otMinutes: number | null;
@@ -91,9 +98,24 @@ type Row = Omit<
   revokedStage: "approver" | "hr" | null;
 };
 
+/** The others in the person's Reports To, as it is now, in order (a form that goes to a supervisor
+ *  goes to them too; one that goes straight to HR never does; never the person, never the first
+ *  approver again): the people HR picked, else the second approver named on the record. */
+const othersOf = sql`(select coalesce(array_agg(o.id order by o.place), '{}') from (
+    select b.id::int as id, a.place from hr_approver a join person b on b.id = a.approver_id
+      where a.person_id = f.person_id and b.active and b.role not in ('ceo', 'admin')
+    union all select s.id::int, 2 from employee e join person s on s.id = e.second_approver_id
+      where e.person_id = f.person_id and s.active
+        and not exists (select 1 from hr_approver x where x.person_id = f.person_id)
+  ) o where o.id <> f.person_id and o.id <> f.approver_id)`;
+/** The second of them. */
+export const secondOf = sql`(case when f.approver_id is not null then (${othersOf})[1] end)`;
+/** The ones after the second (Reports To's places 3 to 5). */
+export const moreOf = sql`(case when f.approver_id is not null then (${othersOf})[2:] else '{}'::int[] end)`;
+
 const columns = (
   today: string,
-) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName",
+) => sql`f.id::int as id, f.person_id::int as "personId", p.name as "personName", ${secondOf} as "secondApproverId", ${moreOf} as "moreIds",
   (select u.name from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
     where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= ${today}::date
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
@@ -108,7 +130,16 @@ const fromForms = sql`from hr_form f join person p on p.id = f.person_id left jo
   left join person d on d.id = f.decided_by left join person hb on hb.id = f.head_by
   left join person rv on rv.id = f.revoked_by`;
 
-type Who = { personId: number; approverId: number | null; headById: number | null };
+type Who = {
+  personId: number;
+  approverId: number | null;
+  secondApproverId: number | null;
+  moreIds: number[];
+  headById: number | null;
+};
+/** Whether this person is one of whom a form went to (any of its approvers). */
+const named = (row: Who, id: number) =>
+  row.approverId === id || row.secondApproverId === id || (row.moreIds ?? []).includes(id);
 /** Who files and manages a form: the person, or the head who filed overtime for them. */
 const ownerOf = (row: Who) => row.headById ?? row.personId;
 
@@ -117,7 +148,7 @@ const mayDecide = (me: Me, row: Who & { status: string }) =>
   !lookingOnly(me) &&
   me.id !== row.personId &&
   me.id !== row.headById &&
-  (row.approverId === me.id || ATTENDANCE_WRITE_ROLES.includes(me.role));
+  (named(row, me.id) || ATTENDANCE_WRITE_ROLES.includes(me.role));
 const mayCancel = (me: Me, row: Who & { status: string; day: string }, today: string) =>
   !lookingOnly(me) &&
   (ATTENDANCE_WRITE_ROLES.includes(me.role)
@@ -145,14 +176,15 @@ export async function mayReadForm(
   row: Who & { decidedById: number | null },
 ): Promise<boolean> {
   if (
-    [row.personId, row.headById, row.approverId, row.decidedById].includes(me.id) ||
+    [row.personId, row.headById, row.decidedById].includes(me.id) ||
+    named(row, me.id) ||
     ATTENDANCE_ALL_ROLES.includes(me.role)
   )
     return true;
-  return LEAD_ROLES.includes(me.role) && inTeamOf(db, me.id, row.personId);
+  return inTeamOf(db, me.id, row.personId);
 }
 
-function toLines(me: Me, found: Row[]): FormLine[] {
+function toLines(me: Me, found: Row[], teamView = false): FormLine[] {
   const today = todayManila();
   return found.map(
     ({
@@ -160,6 +192,8 @@ function toLines(me: Me, found: Row[]): FormLine[] {
       personName,
       team,
       approverId,
+      secondApproverId,
+      moreIds,
       headById,
       decidedById,
       otMinutes,
@@ -170,7 +204,7 @@ function toLines(me: Me, found: Row[]): FormLine[] {
       revokedStage,
       ...one
     }) => {
-      const who = { personId, approverId, headById };
+      const who = { personId, approverId, secondApproverId, moreIds, headById };
       return {
         ...one,
         person: { id: personId, name: personName, team },
@@ -190,12 +224,13 @@ function toLines(me: Me, found: Row[]): FormLine[] {
         canRevoke: mayRevoke(me, { ...who, status: one.status }),
         canReturn: mayReturn(me, { ...who, status: one.status, kind: one.kind }),
         canResend: mayResend(me, { ...who, status: one.status }),
-        // Lists already hold only what this person may read (a lead's team, everyone for HR).
+        // Lists already hold only what this person may read (a supervisor's team, everyone for HR).
         canPrint:
           one.status === "approved" &&
-          ([personId, headById, approverId, decidedById].includes(me.id) ||
+          ([personId, headById, decidedById].includes(me.id) ||
+            named(who, me.id) ||
             ATTENDANCE_ALL_ROLES.includes(me.role) ||
-            LEAD_ROLES.includes(me.role)),
+            teamView),
       };
     },
   );
@@ -232,10 +267,10 @@ function activitiesOf(raw: FormInput["activities"]): EodActivity[] {
   if (list.length > EOD_MAX)
     throw new Refusal(400, "invalid", `Put at most ${EOD_MAX} activities on a day.`, "activities");
   return list.map((one) => {
-    const details = text(one.details, 2000);
-    if (!details) throw new Refusal(400, "invalid", "Every activity needs what was done.", "activities");
+    const details = text(one.details, 50000);
+    if (!details) throw new Refusal(400, "invalid", "Every activity needs its details.", "activities");
     if (!CLOCK.test(one.timeIn ?? "") || !CLOCK.test(one.timeOut ?? ""))
-      throw new Refusal(400, "invalid", "Type the time in and out of every activity.", "activities");
+      throw new Refusal(400, "invalid", "Enter the time in and time out of every activity.", "activities");
     return {
       timeIn: one.timeIn,
       timeOut: one.timeOut,
@@ -245,6 +280,38 @@ function activitiesOf(raw: FormInput["activities"]): EodActivity[] {
       remarks: text(one.remarks, 500),
     };
   });
+}
+
+/** An official business's itinerary, checked (the HR Portal's Step 2: every stop has where to
+ *  and why, and when it leaves; where from and the return are optional). */
+function stopsOf(raw: FormInput["stops"]): ObStop[] {
+  const list = (raw ?? []).filter(
+    (one) => clean(one.from) || clean(one.to) || clean(one.purpose) || one.departure || one.return,
+  );
+  if (!list.length)
+    throw new Refusal(400, "invalid", "Add at least one stop: where you are going and why.", "stops");
+  if (list.length > OB_STOPS_MAX)
+    throw new Refusal(400, "invalid", `Put at most ${OB_STOPS_MAX} stops on one official business.`, "stops");
+  return list.map((one) => {
+    const to = text(one.to, 120);
+    const purpose = text(one.purpose, 300);
+    if (!to || !purpose) throw new Refusal(400, "invalid", "Every stop needs a destination and a purpose.", "stops");
+    if (!CLOCK.test(one.departure ?? ""))
+      throw new Refusal(400, "invalid", "Enter the departure time of every stop.", "stops");
+    const back = one.return || null;
+    if (back !== null && (!CLOCK.test(back) || back <= one.departure))
+      throw new Refusal(400, "invalid", "Check the return time.", "stops");
+    return { from: text(one.from, 120), to, purpose, departure: one.departure, return: back };
+  });
+}
+
+/** Everyone at work but the person, by name only: the Incident Report's Persons involved. */
+export async function coworkers(db: Runner, me: Me): Promise<{ id: number; name: string }[]> {
+  return rows<{ id: number; name: string }>(
+    db,
+    sql`select id::int as id, name from person
+      where active and id <> ${me.id} and role not in ('admin') order by name`,
+  );
 }
 
 /** The incident report's fields, checked (Automated-Excel's readFormDetails). */
@@ -259,17 +326,37 @@ function incidentOf(raw: FormInput["incident"]): IncidentDetails {
   if (raw.type === "Other" && !otherText)
     throw new Refusal(400, "invalid", "Say what kind of incident it was.", "otherText");
   const persons = text(raw.persons, 5000);
-  if (!persons)
-    throw new Refusal(400, "invalid", 'List who was involved (write "None" if no one else).', "persons");
+  if (!persons) throw new Refusal(400, "invalid", "Choose the persons involved, or No one else.", "persons");
   const action = text(raw.action, 5000);
   if (!action)
     throw new Refusal(400, "invalid", 'Say what was done at once (write "None" if nothing).', "action");
   return { time: raw.time, location, type: raw.type, otherText, persons, action };
 }
 
+/** What kind of day a date is for the person's overtime (the HR Portal's Type of OT filling
+ *  itself), with their working hours; a lead may ask for someone under them (Head Requisition). */
+export async function overtimeDay(
+  db: Runner,
+  me: Me,
+  day: string,
+  forId: number | null,
+): Promise<{ dayKind: DayKind; label: string; workStart: string; workEnd: string }> {
+  if (!DAY.test(day)) throw new Refusal(400, "invalid", "Pick the date of the overtime.", "day");
+  let personId = me.id;
+  if (forId !== null && forId !== me.id) {
+    if (!LEAD_ROLES.includes(me.role) || !(await inTeamOf(db, me.id, forId)))
+      throw new Refusal(403, "not_allowed", "A team lead or manager files overtime for someone under them.");
+    personId = forId;
+  }
+  const schedule = (await schedulesOf(db, [personId])).get(personId) ?? DEFAULT_SCHEDULE;
+  const holiday = (await holidaysOf(db, [personId], day, day)).get(personId)?.get(day);
+  const dayKind = dayKindOf(day, schedule.days, holiday?.kind ?? null);
+  return { dayKind, label: OT_TYPES[dayKind], workStart: schedule.start, workEnd: schedule.end };
+}
+
 /** Checks a form and works out whom it goes to; `fixed` keeps the kind and the person of a
  *  returned form sent again. */
-async function readForm(
+export async function readForm(
   db: Runner,
   me: Me,
   input: FormInput,
@@ -300,47 +387,88 @@ async function readForm(
     headBy = me.id;
   } else if (me.role === "ceo" || me.role === "admin")
     throw new Refusal(403, "not_allowed", "The CEO's and the Admin's forms are kept by HR.");
+  // Every form carries the filer's e-signature above their name: none saved, nothing is sent or
+  // previewed (HR Portal; the user, 23 Dec: "Where is the signatures?").
+  const [signed] = await rows<{ id: number }>(
+    db,
+    sql`select id::int as id from person_signature where person_id = ${me.id} and archived_at is null limit 1`,
+  );
+  if (!signed)
+    throw new Refusal(
+      400,
+      "no_signature",
+      "Please add your e-signature first. Every form carries it above your name.",
+      "signature",
+    );
   const today = todayManila();
-  if (kind === "incident") {
-    if (!DAY.test(input.day) || input.day > today || input.day < addDays(today, -INCIDENT_DAYS_BACK))
-      throw new Refusal(
-        400,
-        "invalid",
-        `Report an incident within ${INCIDENT_DAYS_BACK} days, never ahead.`,
-        "day",
-      );
-  } else if (!DAY.test(input.day) || input.day < addDays(today, -30) || input.day > addDays(today, 60))
-    throw new Refusal(400, "invalid", "Pick a day from a month back to two months ahead.", "day");
-  const reason = text(input.reason, 5000);
+  // The HR Portal's date rules. A returned form sent again may keep its own date.
+  if (!DAY.test(input.day)) throw new Refusal(400, "invalid", "Pick the date.", "day");
+  const keptDay = fixed
+    ? (
+        await rows<{ day: string }>(db, sql`select to_char(day, 'YYYY-MM-DD') as day from hr_form where id = ${fixed.id}`)
+      )[0]?.day
+    : undefined;
+  if (input.day !== keptDay) {
+    if (kind === "incident") {
+      if (input.day > today)
+        throw new Refusal(400, "invalid", "The incident date cannot be in the future.", "day");
+      if (input.day < addDays(today, -INCIDENT_DAYS_BACK))
+        throw new Refusal(
+          400,
+          "invalid",
+          `Incidents are reported within ${INCIDENT_DAYS_BACK} days. Talk to HR about anything older.`,
+          "day",
+        );
+    } else if (kind === "ot") {
+      if (input.day < addDays(today, -OT_DAYS_BACK))
+        throw new Refusal(
+          400,
+          "invalid",
+          "Overtime is filed before it happens. An emergency can be filed within the week after it.",
+          "day",
+        );
+    } else {
+      // Official business, work from home and the daily report: today or later, never a Sunday.
+      if (input.day < today) throw new Refusal(400, "invalid", "File it for today or a later date.", "day");
+      if (new Date(`${input.day}T00:00:00Z`).getUTCDay() === 0)
+        throw new Refusal(400, "invalid", "That date is a Sunday.", "day");
+    }
+  }
+  // Official business: its stops; the purposes are its reason, the destinations its place.
+  const stops = kind === "ob" ? stopsOf(input.stops) : null;
+  const reason = stops ? stops.map((one) => one.purpose).join("; ").slice(0, 5000) : text(input.reason, 5000);
   if (!reason)
     throw new Refusal(
       400,
       "invalid",
-      kind === "eod"
-        ? "Say the day's purpose or project."
+      kind === "eod" || kind === "wfh"
+        ? "State the general purpose or project."
         : kind === "incident"
-          ? "Describe what happened."
-          : "Say what it was for.",
+          ? "Please describe what happened."
+          : "Please enter the reason for the overtime.",
       "reason",
     );
   let fromTime: string | null = null;
   let toTime: string | null = null;
-  if (kind === "ob" || kind === "ot") {
+  if (kind === "ot") {
     if (!input.from || !CLOCK.test(input.from) || !input.to || !CLOCK.test(input.to))
-      throw new Refusal(400, "invalid", "Pick when it started and when it ended.", "to");
-    if (kind === "ob" && input.to <= input.from)
-      throw new Refusal(400, "invalid", "Pick when it started and when it ended.", "to");
+      throw new Refusal(400, "invalid", "Enter the time of the overtime: from and to.", "to");
     fromTime = input.from;
     toTime = input.to;
   }
-  const place = kind === "ob" ? text(input.place, 200) : null;
-  if (kind === "ob" && !place) throw new Refusal(400, "invalid", "Say where you were.", "place");
+  // Official business: away from the first departure to the last return (or departure).
+  if (stops) {
+    fromTime = stops.map((one) => one.departure).sort()[0] ?? null;
+    toTime = stops.map((one) => one.return ?? one.departure).sort().at(-1) ?? null;
+  }
+  const place = stops ? stops.map((one) => one.to).join("; ").slice(0, 200) : null;
+  const dayWeight: 1 | 0.5 = input.dayWeight === 0.5 ? 0.5 : 1;
   let otType: OtType | null = null;
   let otMinutes: number | null = null;
   let otNight: number | null = null;
   if (kind === "ot" && fromTime && toTime) {
     if (!onHalfHour(fromTime) || !onHalfHour(toTime))
-      throw new Refusal(400, "invalid", "Overtime starts and ends on the hour or the half hour.", "to");
+      throw new Refusal(400, "invalid", "Use the hour or half hour for the time in and time out.", "to");
     const schedule = (await schedulesOf(db, [person.id])).get(person.id) ?? DEFAULT_SCHEDULE;
     // The person's own holiday: a national one, or their town's or province's.
     const holiday = (await holidaysOf(db, [person.id], input.day, input.day)).get(person.id)?.get(input.day);
@@ -350,9 +478,22 @@ async function readForm(
       throw new Refusal(
         400,
         "invalid",
-        `That day is a ${OT_TYPES[dayKind].toLowerCase()}: pick ${OT_TYPES[dayKind].toLowerCase()} or broken time.`,
+        `Pick the Type of OT: ${OT_TYPES[dayKind]} or Broken Time on that date.`,
         "otType",
       );
+    // A regular day's overtime is morning (ends by the time work starts) or afternoon (starts once
+    // work ends); both, or across work hours, is broken time (HR Portal's Step 3).
+    if (otType === "regular") {
+      const morning = fromTime < toTime && toTime <= schedule.start;
+      const afternoon = fromTime >= schedule.end;
+      if (!morning && !afternoon)
+        throw new Refusal(
+          400,
+          "invalid",
+          "Choose before work (morning) or after work (afternoon). For both, pick Broken Time.",
+          "to",
+        );
+    }
     const worked = overtimeOf({
       from: fromTime,
       to: toTime,
@@ -378,7 +519,8 @@ async function readForm(
       );
   }
   let details: FormDetails | null = null;
-  if (kind === "eod") details = { activities: activitiesOf(input.activities) };
+  if (kind === "eod" || kind === "wfh") details = { activities: activitiesOf(input.activities) };
+  if (stops) details = { stops, dayWeight };
   if (kind === "incident") details = incidentOf(input.incident);
   // Head Requisition, the daily report and the incident report go straight to HR.
   const approver =
@@ -431,8 +573,15 @@ export async function requestForm(db: Database, me: Me, input: FormInput): Promi
         returning id::int as id`,
     );
     const id = made?.id as number;
+    // Whom it goes to, and the others in the person's Reports To (never on a form that goes
+    // straight to HR); the first of them to decide closes it.
+    const others = form.approverId
+      ? (await approversOf(tx, form.personId)).others.filter((one) => one.id !== form.approverId && one.id !== me.id)
+      : [];
     await notify(tx, {
-      to: form.approverId ? [form.approverId] : (await peopleIn(tx, ["hr"])).filter((one) => one !== me.id),
+      to: form.approverId
+        ? [form.approverId, ...others.map((one) => one.id)]
+        : (await peopleIn(tx, ["hr"])).filter((one) => one !== me.id),
       kind: "form_request",
       title: form.headBy
         ? `${me.name} files overtime for ${form.personName}: ${whenWords(form)}`
@@ -460,8 +609,8 @@ type Held = Who & {
   day: string;
   decidedById: number | null;
 };
-const heldColumns = sql`person_id::int as "personId", approver_id::int as "approverId", head_by::int as "headById",
-  decided_by::int as "decidedById", status, kind, to_char(day, 'YYYY-MM-DD') as day`;
+const heldColumns = sql`f.person_id::int as "personId", f.approver_id::int as "approverId", ${secondOf} as "secondApproverId", ${moreOf} as "moreIds",
+  f.head_by::int as "headById", f.decided_by::int as "decidedById", f.status, f.kind, to_char(f.day, 'YYYY-MM-DD') as day`;
 
 export async function decideForm(
   db: Database,
@@ -471,7 +620,7 @@ export async function decideForm(
 ): Promise<void> {
   const note = clean(input.note) ?? null;
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (row.status !== "asked")
       throw new Refusal(409, "invalid", "That form isn't waiting for a decision.");
@@ -479,7 +628,7 @@ export async function decideForm(
       throw new Refusal(
         403,
         "not_allowed",
-        "Forms are decided by whom the person reports to, or HR.",
+        "Forms are decided by the people in the person's Reports To, or HR.",
       );
     if (row.kind === "incident" && !input.approve)
       throw new Refusal(400, "invalid", "An incident report is taken in, not refused: mark it handled.", "note");
@@ -505,7 +654,7 @@ export async function decideForm(
 
 export async function cancelForm(db: Database, me: Me, formId: number): Promise<void> {
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (!mayCancel(me, row, todayManila()))
       throw new Refusal(
@@ -526,8 +675,8 @@ export async function revokeForm(db: Database, me: Me, formId: number): Promise<
   await db.transaction(async (tx) => {
     const [row] = await rows<Held & { name: string }>(
       tx,
-      sql`select ${heldColumns}, (select name from person where id = hr_form.person_id) as name
-        from hr_form where id = ${formId} for update`,
+      sql`select ${heldColumns}, (select name from person where id = f.person_id) as name
+        from hr_form f where f.id = ${formId} for update of f`,
     );
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (row.status !== "asked" && row.status !== "returned")
@@ -560,7 +709,7 @@ export async function returnForm(
   const note = clean(input.note) ?? null;
   if (!note) throw new Refusal(400, "invalid", "Say what to fix.", "note");
   await db.transaction(async (tx) => {
-    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form where id = ${formId} for update`);
+    const [row] = await rows<Held>(tx, sql`select ${heldColumns} from hr_form f where f.id = ${formId} for update of f`);
     if (!row) throw new Refusal(404, "not_found", "No such form.");
     if (!mayReturn(me, row))
       throw new Refusal(
@@ -591,7 +740,7 @@ export async function resendForm(
   input: FormInput,
 ): Promise<void> {
   if (lookingOnly(me)) throw new Refusal(403, "not_allowed", "Look-only: nothing changes.");
-  const [row] = await rows<Held>(db, sql`select ${heldColumns} from hr_form where id = ${formId}`);
+  const [row] = await rows<Held>(db, sql`select ${heldColumns} from hr_form f where f.id = ${formId}`);
   if (!row) throw new Refusal(404, "not_found", "No such form.");
   if (!mayResend(me, row))
     throw new Refusal(row.status === "returned" ? 403 : 409, "not_allowed", "Only a returned form is sent again, by who filed it.");
@@ -643,20 +792,28 @@ export async function myForms(db: Database, me: Me): Promise<FormLine[]> {
   );
 }
 
-/** Forms for HR (everyone), the CEO and Management (to read) and a team lead (their team). */
+/** Forms for HR (everyone), the CEO and Management (to read), a supervisor (their team: a team
+ *  lead or head, or anyone someone reports to, whatever their role) and a second approver (the
+ *  people who name them). */
 export async function formList(
   db: Database,
   me: Me,
   asked: { view?: string | null; month?: string | null },
 ): Promise<FormList> {
   const everyone = ATTENDANCE_ALL_ROLES.includes(me.role) || me.role === "management";
-  if (!everyone && !LEAD_ROLES.includes(me.role))
-    throw new Refusal(403, "not_allowed", "Forms are for HR, team leads and the CEO.");
+  const lead = !everyone && (LEAD_ROLES.includes(me.role) || (await hasReports(db, me)));
+  const second = !everyone && (await isSecondApprover(db, me));
+  if (!everyone && !lead && !second)
+    throw new Refusal(403, "not_allowed", "Forms are for HR, supervisors and the CEO.");
   const today = todayManila();
+  const team = lead
+    ? sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})
+        or f.person_id in ${pickedBy(me.id)}`
+    : sql`false`;
   const scope = everyone
     ? sql`true`
-    : sql`f.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`;
+    : sql`(${team} or f.approver_id = ${me.id} or ${secondOf} = ${me.id} or ${me.id} = any(${moreOf}))`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month ? sql`and to_char(f.day, 'YYYY-MM') = ${month}` : sql``;
   const lines = toLines(
@@ -665,6 +822,7 @@ export async function formList(
       db,
       sql`select ${columns(today)} ${fromForms} where ${scope} ${inMonth} order by f.day desc, f.id desc limit 500`,
     ),
+    lead,
   );
   const view = asked.view ?? "waiting";
   const statuses = ["asked", "approved", "refused", "cancelled", "returned", "revoked"];

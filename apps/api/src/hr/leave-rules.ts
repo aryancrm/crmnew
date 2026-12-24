@@ -84,13 +84,13 @@ export function vlConversion(unusedDays: number, monthlySalary: number | null) {
 
 /** The kinds of day overtime is filed on (Automated-Excel's OT_TYPES); "broken" is broken time. */
 export const OT_TYPES = {
-  regular: "Regular day",
-  rest: "Rest day",
-  legal: "Regular holiday",
-  special: "Special non-working day",
-  rest_legal: "Rest day on a regular holiday",
-  rest_special: "Rest day on a special day",
-  broken: "Broken time",
+  regular: "Regular Day",
+  rest: "Rest Day",
+  legal: "Legal Holiday",
+  special: "Special Non-Working Holiday",
+  rest_legal: "Rest Day Falling on Legal Holiday",
+  rest_special: "Rest Day Falling on Special Holiday",
+  broken: "Broken Time",
 } as const;
 export type OtType = keyof typeof OT_TYPES;
 export type DayKind = Exclude<OtType, "broken">;

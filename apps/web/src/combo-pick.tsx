@@ -1,6 +1,8 @@
 // One search-and-pick box for the whole app (15 Dec, "component wise"): type in one box, its list
 // slides open under it, tap a row to pick it (several when `many`), and what is picked stays as tags
-// under the box with x to take it off. A tap outside closes the list; arrow keys and Enter work too.
+// under the box with x to take it off. A tap outside (the box, its list and its tags) closes the list;
+// arrow keys and Enter work too. A tap on a tag's x keeps the list as it is, or the tags would jump
+// up under the pointer and the tap miss (22 Dec).
 // The rows shown are the caller's (a server search, a list on the device), so a long list is never
 // all on the page: the caller sends the first page and says how to find the rest (`footer`).
 
@@ -63,8 +65,8 @@ export function ComboPick({
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div ref={box} className="flex flex-col">
+    <div ref={box} className="flex flex-col gap-2">
+      <div className="flex flex-col">
         <input
           className={FIELD}
           role="combobox"

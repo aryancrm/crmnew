@@ -13,10 +13,10 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction, useOpenOnPress } from "../ui";
-import { LEAVE_WORDS } from "./attendance-report";
+import { Button, CARD, PagedList, PageHead, PageState, Problem, Tabs, useAction } from "../ui";
+import { LEAVE_NAMES } from "./attendance-report";
 import { FixLineRow } from "./corrections";
-import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeavePapers, PrintLink, spanWords } from "./my-leave";
+import { datesWords, daysWords, FormLineRow, LEAVE_STATUS, LeaveDetails, LeavePapers, PrintLink, spanWords } from "./my-leave";
 import { EmptyState } from "../no-results";
 
 type View = "waiting" | "asked" | "approved" | "refused" | "cancelled" | "returned" | "revoked";
@@ -81,18 +81,18 @@ export function LeaveListPage() {
     counts[key] !== undefined ? [{ key, label, count: counts[key] as number }] : [];
   const tabs: { key: View; label: string; count: number }[] = [
     ...(counts.waiting || view === "waiting"
-      ? [{ key: "waiting" as View, label: "Waiting for you", count: counts.waiting }]
+      ? [{ key: "waiting" as View, label: "For Your Approval", count: counts.waiting }]
       : []),
-    ...tab("asked", "Asked"),
+    ...tab("asked", "Pending"),
     ...tab("approved", "Approved"),
-    ...(forms ? tab("returned", "Returned to fix") : []),
-    ...tab("refused", "Not approved"),
+    ...(forms ? tab("returned", "Returned for Revision") : []),
+    ...tab("refused", "Rejected"),
     ...tab("cancelled", "Cancelled"),
     ...(fixes ? [] : tab("revoked", "Revoked")),
   ];
   const q = queue.data;
   const switches = [
-    ...(q && q.total > 0 ? [{ key: "all", label: "All waiting", count: q.total }] : []),
+    ...(q && q.total > 0 ? [{ key: "all", label: "All Pending", count: q.total }] : []),
     { key: null, label: "Leave", count: q?.leave ?? 0 },
     { key: "forms", label: "Forms", count: q?.forms ?? 0 },
     { key: "fixes", label: "Attendance", count: q?.fixes ?? 0 },
@@ -103,9 +103,9 @@ export function LeaveListPage() {
   const empty = (
     <li>
       {view === "waiting" ? (
-        <EmptyState title="Nothing waiting for you.">Requests that need your decision show here.</EmptyState>
+        <EmptyState title="No requests for your approval.">Requests that need your decision appear here.</EmptyState>
       ) : (
-        <EmptyState title="Nothing here.">Requests in this tab show here. Try another tab or month.</EmptyState>
+        <EmptyState title="No requests found.">There are no requests under this tab. Try another tab or month.</EmptyState>
       )}
     </li>
   );
@@ -121,7 +121,7 @@ export function LeaveListPage() {
   return (
     <div className={`flex flex-col gap-4 ${query.isPlaceholderData ? "opacity-60" : ""}`}>
       <PageHead
-        title={all ? "Waiting for you" : forms ? "Form Requests" : fixes ? "Attendance days to put right" : "Leave Requests"}
+        title={all ? "For Your Approval" : forms ? "Form Requests" : fixes ? "Attendance Corrections" : "Leave Requests"}
         sub={
           all && q?.atHr
             ? `${q.atHr.total} came to HR itself; the rest wait for a lead first (HR may decide them too).`
@@ -158,7 +158,7 @@ export function LeaveListPage() {
             )}
             {month && (
               <Button small variant="quiet" onClick={() => set("month", null)}>
-                Every month
+                All months
               </Button>
             )}
             <Button
@@ -170,7 +170,7 @@ export function LeaveListPage() {
               <ChevronLeft size={16} />
             </Button>
             <span className="min-w-28 text-center text-sm font-semibold text-slate-800">
-              {month ? monthName(month) : "Every month"}
+              {month ? monthName(month) : "All months"}
             </span>
             <Button
               small
@@ -196,7 +196,7 @@ export function LeaveListPage() {
             (formsQuery.data?.lines ?? []).map((line) => <FormLineRow key={line.id} line={line} showPerson />),
           )}
           {section(
-            "Attendance days to put right",
+            "Attendance Corrections",
             (fixesQuery.data?.lines ?? []).map((line) => <FixLineRow key={line.id} line={line} showPerson />),
           )}
         </>
@@ -225,9 +225,10 @@ function Line({ line }: { line: LeaveLine }) {
   const action = useAction();
   const [refusing, setRefusing] = useState(false);
   const [note, setNote] = useState("");
-  // The person after their HQ, "TAFT · Marwin Dy"; the whole line opens their month (28 Nov).
+  const [details, setDetails] = useState(false);
+  // The person after their HQ, "TAFT · Marwin Dy"; the name opens their month (28 Nov), the line
+  // its details, as the HR Portal's Leave Requests (the user, 22 Dec: Vanessa couldn't view it).
   const { named } = useHqNames();
-  const open = useOpenOnPress();
   const month = `/hr/attendance/${line.person.id}?month=${line.from.slice(0, 7)}`;
   const status = LEAVE_STATUS[line.status];
   const done = () => queries.invalidateQueries({ queryKey: ["leave"] });
@@ -238,15 +239,15 @@ function Line({ line }: { line: LeaveLine }) {
     });
   return (
     <li
-      onClick={open(month)}
+      onClick={() => setDetails(true)}
       className="flex cursor-pointer flex-col gap-2 px-4 py-3 hover:bg-slate-50/70 lg:flex-row lg:items-start lg:justify-between"
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <Link to={month} className="font-semibold text-slate-900 hover:text-emerald-700">
+          <Link to={month} onClick={(event) => event.stopPropagation()} className="font-semibold text-slate-900 hover:text-emerald-700">
             {named(line.person.id, line.person.name)}
           </Link>
-          <span className="text-slate-700">{LEAVE_WORDS[line.kind]} leave</span>
+          <span className="text-slate-700">{LEAVE_NAMES[line.kind]}</span>
           <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
           <span
@@ -260,20 +261,31 @@ function Line({ line }: { line: LeaveLine }) {
             line.person.team,
             line.reason,
             line.status === "asked"
-              ? `with ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
+              ? `Approver: ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
               : null,
-            line.decidedBy && line.status !== "asked" ? `by ${line.decidedBy}` : null,
-            line.revokedBy ? `revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
-            line.madeBy !== line.person.name ? `recorded by ${line.madeBy}` : null,
+            line.decidedBy && line.status !== "asked" ? `${line.status === "approved" ? "Approved" : line.status === "refused" ? "Rejected" : "Decided"} by ${line.decidedBy}` : null,
+            line.revokedBy ? `Revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
+            line.madeBy !== line.person.name ? `Filed by ${line.madeBy}` : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </div>
         {line.decisionNote && <div className="mt-1 text-xs text-rose-700">{line.decisionNote}</div>}
-        <LeavePapers line={line} />
+        <div onClick={(event) => event.stopPropagation()}>
+          <LeavePapers line={line} />
+        </div>
         <Problem message={action.problem?.message} />
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {details && (
+        <div onClick={(event) => event.stopPropagation()}>
+          <LeaveDetails
+            line={line}
+            who={{ name: named(line.person.id, line.person.name), team: line.person.team, month }}
+            onClose={() => setDetails(false)}
+          />
+        </div>
+      )}
+      <div className="flex shrink-0 flex-wrap items-center gap-2" onClick={(event) => event.stopPropagation()}>
         {line.canDecide &&
           (refusing ? (
             <form
@@ -288,11 +300,11 @@ function Line({ line }: { line: LeaveLine }) {
               <input
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="Why not"
+                placeholder="Reason for rejection"
                 className="h-8 w-48 rounded-lg border border-slate-300 px-2 text-sm"
               />
               <Button small type="submit" disabled={action.busy}>
-                Not approved
+                Reject
               </Button>
             </form>
           ) : (
@@ -306,10 +318,13 @@ function Line({ line }: { line: LeaveLine }) {
                 <Check size={14} /> Approve
               </Button>
               <Button small onClick={() => setRefusing(true)}>
-                <Undo2 size={14} /> Not approved
+                <Undo2 size={14} /> Reject
               </Button>
             </>
           ))}
+        <Button small variant="quiet" onClick={() => setDetails(true)}>
+          Details
+        </Button>
         {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
         {line.canRevoke ? (
           <Button

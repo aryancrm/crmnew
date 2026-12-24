@@ -21,8 +21,8 @@ import type {
   OtType,
 } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, Plus, Printer, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { BriefcaseBusiness, CalendarPlus, Camera, Clock, FileText, ImageUp, PenLine, Plus, Printer, Sunrise, Sunset, X } from "lucide-react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiFailure, api } from "../api";
 import { useMe } from "../auth";
@@ -33,26 +33,29 @@ import { TickRing } from "../sellers/my-score";
 import { Ring } from "../team/charts";
 import { useHqNames } from "../team/hq-name";
 import { manilaToday } from "../team/range";
-import { Button, CARD, Dialog, Label, PageHead, PageState, Pager, Problem, useAction, usePaged } from "../ui";
+import { Button, CARD, Dialog, Label, PageHead, PageState, Pager, Problem, Tabs, useAction, usePaged } from "../ui";
 import { LEAVE_WORDS } from "./attendance-report";
 import { FixDialog, FixLineRow } from "./corrections";
+import { WordForm, formFile, previewForm } from "./form-preview";
 import { LeaveDayPicker, type PickedDay, totalOf } from "./leave-day-picker";
-import { MySignatureCard } from "./signature";
+import { DateInput, TimeInput } from "../pickers";
+import { type DayKind, overtimeOf } from "@2mg/api/leave-rules";
+import { SignatureDialog } from "./signature";
 import { EmptyState } from "../no-results";
 
 /** A second action beside the blue one: outlined, on white. */
 const OUTLINED = "border border-slate-200 bg-white";
 
 export const LEAVE_STATUS: Record<LeaveLine["status"], { word: string; tone: string }> = {
-  asked: { word: "Waiting", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
+  asked: { word: "Pending", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
   approved: { word: "Approved", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  refused: { word: "Not approved", tone: "bg-rose-50 text-rose-700 ring-rose-200" },
+  refused: { word: "Rejected", tone: "bg-rose-50 text-rose-700 ring-rose-200" },
   cancelled: { word: "Cancelled", tone: "bg-slate-100 text-slate-600 ring-slate-200" },
   revoked: { word: "Revoked", tone: "bg-slate-100 text-slate-600 ring-slate-200" },
 };
 export const FORM_STATUS: Record<FormStatus, { word: string; tone: string }> = {
   ...LEAVE_STATUS,
-  returned: { word: "Returned to fix", tone: "bg-orange-50 text-orange-800 ring-orange-200" },
+  returned: { word: "Returned for Revision", tone: "bg-orange-50 text-orange-800 ring-orange-200" },
 };
 export const spanWords = (from: string, to: string) => {
   const one = (day: string) =>
@@ -129,7 +132,13 @@ export function PrintLink({ to }: { to: string }) {
   );
 }
 
+/** My Leave › History's chips, in the HR Portal's order (All, Waiting, Approved, Denied), with our
+ *  pills' words; then the two the HR Portal folds into All: cancelled and revoked. */
+const HISTORY_VIEWS = ["all", "asked", "approved", "refused", "cancelled", "revoked"] as const;
+type HistoryView = (typeof HISTORY_VIEWS)[number];
+
 export function MyLeavePage() {
+  const me = useMe().data;
   const [params] = useSearchParams();
   const query = useQuery({
     queryKey: ["leave", "mine"],
@@ -139,7 +148,8 @@ export function MyLeavePage() {
   // Request a Form (/me/leave?of=forms: forms and days to fix).
   const formsOnly = params.get("of") === "forms";
   const [asking, setAsking] = useState(params.get("new") === "1");
-  const [filing, setFiling] = useState(false);
+  const [filing, setFiling] = useState<{ kind: FormKind; head: boolean } | null>(null);
+  const [formsView, setFormsView] = useState<FormsView>("forms");
   const [fixing, setFixing] = useState(false);
   const fixes = useQuery({
     queryKey: ["leave", "fixes", "mine"],
@@ -150,10 +160,24 @@ export function MyLeavePage() {
     queryFn: () => api<{ lines: FormLine[] }>("/api/hr/forms/mine"),
   });
   const data = query.data;
+  // The HR Portal's two tabs (the user, 22 Dec: "copy the HR portal on their different tab for the
+  // status of the leave"): My Leave (the credits and what still waits) and History (every leave,
+  // with a chip for each status). The chips say what the pills say (15 Dec: Pending, Rejected).
+  const [tab, setTab] = useState<"leave" | "history">(params.get("tab") === "history" ? "history" : "leave");
+  const [view, setView] = useState<HistoryView>("all");
+  const lines = data?.lines ?? [];
+  const waiting = lines.filter((line) => line.status === "asked");
+  const history = view === "all" ? lines : lines.filter((line) => line.status === view);
   // Ten at a time, as the HR Portal's My Leave (the user, 12 Dec: no long lists).
   const creditsPaged = usePaged(data?.credits ?? [], "", 10);
-  const leavePaged = usePaged(data?.lines ?? [], "", 10);
-  const formsPaged = usePaged(forms.data?.lines ?? [], "", 10);
+  const leavePaged = usePaged(waiting, "", 10);
+  const historyPaged = usePaged(history, view, 10);
+  const formLines = forms.data?.lines ?? [];
+  const inView = (key: FormsView) =>
+    key === "incident"
+      ? formLines.filter((line) => line.kind === "incident")
+      : formLines.filter((line) => line.kind !== "incident" && line.status === key);
+  const formsPaged = usePaged(formsView === "forms" ? [] : inView(formsView), formsView, 20);
   const fixesPaged = usePaged(fixes.data?.lines ?? [], "", 10);
   if (!data) return <PageState query={query} what="your leave" />;
   const b = data.balances;
@@ -185,7 +209,11 @@ export function MyLeavePage() {
     <div className="flex flex-col gap-4">
       <PageHead
         title={formsOnly ? "Request a Form" : "My Leave"}
-        sub={`${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`}
+        sub={
+          formsOnly
+            ? "Pick a form, fill it in, and it goes straight to your supervisor. You'll be told here and in the bell once it's decided."
+            : `${data.year} · your requests go to ${data.approver}${data.secondApprover ? ` and ${data.secondApprover}` : ""}`
+        }
         actions={
           // Actions, not tabs (5 Dec: a tab changes the page, a button does something): each page's
           // usual one is the blue button (File a leave; File a form, Ask to fix a day beside it).
@@ -193,9 +221,6 @@ export function MyLeavePage() {
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => setFixing(true)} className={OUTLINED}>
                 <Clock size={15} aria-hidden="true" /> Ask to fix a day
-              </Button>
-              <Button variant="primary" onClick={() => setFiling(true)}>
-                <BriefcaseBusiness size={15} aria-hidden="true" /> File a form
               </Button>
             </div>
           ) : (
@@ -206,6 +231,16 @@ export function MyLeavePage() {
         }
       />
       {!formsOnly && (
+        <Tabs<"leave" | "history">
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: "leave", label: "My Leave" },
+            { key: "history", label: lines.length ? `History (${lines.length})` : "History" },
+          ]}
+        />
+      )}
+      {!formsOnly && tab === "leave" && (
         <>
       <div className="grid overflow-hidden rounded-2xl md:grid-cols-3 md:rounded-none">
         {card("Vacation leave", b.vl, STRIP[0] ?? "")}
@@ -244,13 +279,18 @@ export function MyLeavePage() {
         </section>
       )}
       <section className={`${CARD} overflow-hidden`}>
+        <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">Waiting for a decision</h2>
         <ul className="divide-y divide-slate-100">
           {leavePaged.shown.map((line) => (
             <MyLine key={line.id} line={line} />
           ))}
-          {data.lines.length === 0 && (
+          {waiting.length === 0 && (
             <li>
-              <EmptyState title="No leave asked for this year.">Leave you file with File a leave shows here with where it stands.</EmptyState>
+              <EmptyState title="No pending requests.">
+                {lines.length
+                  ? "Every leave you filed has its answer: see History."
+                  : "Leave you file with File a leave shows here until it is decided, then under History."}
+              </EmptyState>
             </li>
           )}
         </ul>
@@ -258,27 +298,87 @@ export function MyLeavePage() {
       </section>
         </>
       )}
+      {!formsOnly && tab === "history" && (
+        <section className={`${CARD} overflow-hidden`}>
+          <div className="border-b border-slate-100 px-3 py-2.5">
+            <Tabs<HistoryView>
+              wrap
+              value={view}
+              onChange={setView}
+              tabs={HISTORY_VIEWS.map((key) => ({
+                key,
+                label: key === "all" ? "All" : LEAVE_STATUS[key].word,
+                count: key === "all" ? lines.length : lines.filter((line) => line.status === key).length,
+              }))}
+            />
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {historyPaged.shown.map((line) => (
+              <MyLine key={line.id} line={line} />
+            ))}
+            {history.length === 0 && (
+              <li>
+                <EmptyState title={lines.length ? "No records found." : "No leave filed yet."}>
+                  {lines.length ? null : "Press File a leave: it takes under a minute, and you'll see the decision here."}
+                </EmptyState>
+              </li>
+            )}
+          </ul>
+          <Pager paged={historyPaged} />
+        </section>
+      )}
       {formsOnly && (
         <>
+      <Tabs<FormsView>
+        value={formsView}
+        onChange={setFormsView}
+        wrap
+        tabs={FORMS_VIEWS.filter((one) => one.key !== "cancelled" || inView("cancelled").length).map((one) => ({
+          key: one.key,
+          label: one.label,
+          count: one.key === "forms" ? undefined : inView(one.key).length,
+        }))}
+      />
+      {formsView === "forms" ? (
+        <section className={`${CARD} overflow-hidden`}>
+          <ul className="divide-y divide-slate-100">
+            {FORM_CARDS.filter((card) => !card.head || LEAD_ROLES.includes(me?.role ?? "")).map((card) => (
+              <li key={card.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-50 text-sky-700" aria-hidden="true">
+                  <card.icon size={16} />
+                </span>
+                <div className="min-w-40 flex-1">
+                  <div className="font-semibold text-slate-900">{card.label}</div>
+                  <div className="text-sm text-slate-600">{card.about}</div>
+                  <div className="text-xs text-slate-500">
+                    No form to download: fill in the details, preview the filled-in form, then send. The system writes and signs it for you.
+                  </div>
+                </div>
+                <Button variant="primary" onClick={() => setFiling({ kind: card.kind, head: Boolean(card.head) })}>
+                  Send
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <section className={`${CARD} overflow-hidden`}>
+          <ul className="divide-y divide-slate-100">
+            {formsPaged.shown.map((line) => (
+              <FormLineRow key={line.id} line={line} approver={data.approver} />
+            ))}
+            {forms.data && formsPaged.shown.length === 0 && (
+              <li>
+                <EmptyState title="No records found.">Forms you send from the Forms tab appear here.</EmptyState>
+              </li>
+            )}
+          </ul>
+          <Pager paged={formsPaged} />
+        </section>
+      )}
       <section className={`${CARD} overflow-hidden`}>
         <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-          Forms: official business, work from home, overtime, reports
-        </h2>
-        <ul className="divide-y divide-slate-100">
-          {formsPaged.shown.map((line) => (
-            <FormLineRow key={line.id} line={line} approver={data.approver} />
-          ))}
-          {forms.data && forms.data.lines.length === 0 && (
-            <li>
-              <EmptyState title="No forms filed this year.">Forms you file with File a form show here.</EmptyState>
-            </li>
-          )}
-        </ul>
-        <Pager paged={formsPaged} />
-      </section>
-      <section className={`${CARD} overflow-hidden`}>
-        <h2 className="border-b border-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-900">
-          Attendance days to put right
+          Attendance Corrections
         </h2>
         <ul className="divide-y divide-slate-100">
           {fixesPaged.shown.map((line) => (
@@ -292,77 +392,240 @@ export function MyLeavePage() {
         </ul>
         <Pager paged={fixesPaged} />
       </section>
-      <MySignatureCard />
         </>
       )}
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
       {fixing && <FixDialog approver={data.approver} onClose={() => setFixing(false)} />}
-      {filing && <FormDialog approver={data.approver} onClose={() => setFiling(false)} />}
+      {filing && (
+        <FormDialog approver={data.approver} start={filing.kind} head={filing.head} onClose={() => setFiling(null)} />
+      )}
     </div>
   );
 }
 
+/** When something happened, as a day (Manila). */
+const onDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
+
+/** One leave as the HR Portal's card (the user, 22 Dec: "it has a view details"): what, when, how
+ *  long and where it stands, filed when and with whom; Details opens the whole of it. */
 function MyLine({ line }: { line: LeaveLine }) {
-  const queries = useQueryClient();
-  const action = useAction();
+  const [open, setOpen] = useState(false);
   const status = LEAVE_STATUS[line.status];
-  const act = (path: string, body: unknown = {}) =>
-    action.run(async () => {
-      await api(`/api/hr/leave/${line.id}/${path}`, { body });
-      await queries.invalidateQueries({ queryKey: ["leave"] });
-    });
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-slate-900">{LEAVE_WORDS[line.kind]} leave</span>
           <span className="text-slate-700">{datesWords(line)}</span>
           <span className="text-xs text-slate-500">{daysWords(line)}</span>
-          <span
-            className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}
-          >
-            {status.word}
-          </span>
+          <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone}`}>{status.word}</span>
         </div>
         <div className="text-xs text-slate-500">
           {[
-            line.reason,
+            `filed ${onDay(line.madeAt)}`,
             line.status === "asked"
               ? `with ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}`
-              : null,
-            line.decidedBy && line.status !== "asked" ? `by ${line.decidedBy}` : null,
-            line.revokedBy ? `revoked by ${line.revokedBy}${line.revokeReason ? `: ${line.revokeReason}` : ""}` : null,
+              : line.decidedAt
+                ? `${status.word.toLowerCase()} ${onDay(line.decidedAt)}`
+                : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </div>
-        {line.decisionNote && <div className="mt-1 text-xs text-rose-700">{line.decisionNote}</div>}
-        <LeavePapers line={line} />
-        <Problem message={action.problem?.message} />
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
-        {line.canRevoke ? (
-          <Button
-            small
-            variant="quiet"
-            disabled={action.busy}
-            onClick={() => {
-              const reason = window.prompt("Why take it back? (optional)") ?? null;
-              void act("revoke", { reason });
-            }}
-          >
-            Revoke
-          </Button>
-        ) : (
-          line.canCancel && (
-            <Button small variant="quiet" disabled={action.busy} onClick={() => act("cancel")}>
-              Cancel it
+      <Button small className={OUTLINED} onClick={() => setOpen(true)}>
+        Details
+      </Button>
+      {open && <LeaveDetails line={line} onClose={() => setOpen(false)} />}
+    </li>
+  );
+}
+
+/** The whole leave, as the HR Portal's details window: its days, pay, reason, papers, when it was
+ *  filed, whom it went to and the decision; the buttons under it (cancel while it waits, take back
+ *  approved leave before it starts, print), each asking first. With `who` it is a supervisor's or
+ *  HR's look at someone's leave (Leave Requests): the person on top, Approve and Reject with a
+ *  reason when it is theirs to decide (the user, 22 Dec: Vanessa couldn't view the leave). */
+export function LeaveDetails({
+  line,
+  onClose,
+  who,
+}: {
+  line: LeaveLine;
+  onClose: () => void;
+  who?: { name: string; team: string | null; month: string };
+}) {
+  const queries = useQueryClient();
+  const action = useAction();
+  const [asking, setAsking] = useState<"cancel" | "revoke" | "reject" | null>(null);
+  const [reason, setReason] = useState("");
+  const status = LEAVE_STATUS[line.status];
+  const act = (path: string, body: unknown = {}) =>
+    action.run(async () => {
+      await api(`/api/hr/leave/${line.id}/${path}`, { body });
+      await queries.invalidateQueries({ queryKey: ["leave"] });
+      onClose();
+    });
+  const paid = Math.max(0, line.days - line.unpaidDays);
+  const row = (label: string, value: ReactNode) => (
+    <div className="grid gap-1 py-2 sm:grid-cols-[9rem_1fr] sm:gap-3">
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="text-sm text-slate-800">{value}</dd>
+    </div>
+  );
+  return (
+    <Dialog title={`${ASK_WORDS[line.kind]}`} onClose={onClose} busy={action.busy}>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {who && (
+          <span className="min-w-0 text-sm text-slate-800">
+            <strong>{who.name}</strong>
+            {who.team ? <span className="text-slate-500"> · {who.team}</span> : null}{" "}
+            <Link to={who.month} className="text-xs font-semibold text-emerald-700 hover:underline">
+              Attendance month
+            </Link>
+          </span>
+        )}
+        <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${status.tone} ${who ? "ml-auto" : ""}`}>
+          {status.word}
+        </span>
+      </div>
+      <dl className="divide-y divide-slate-100">
+        {row(
+          "Dates",
+          <>
+            {datesWords(line)} · {daysWords(line)}
+            {line.dates.length > 1 && (
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {line.dates.map((one) => (
+                  <li key={one.day} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700">
+                    {dayWords(one.day)}
+                    {one.half ? " · half" : ""}
+                    {one.unpaid ? " · without pay" : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>,
+        )}
+        {line.unpaidDays > 0 &&
+          row(
+            "Pay",
+            <>
+              <strong>{line.unpaidDays} without pay</strong>
+              {line.kind === "vl" || line.kind === "sl" ? ` · ${paid} charged to ${LEAVE_WORDS[line.kind].toLowerCase()} leave credits` : ""}
+              <div className="text-xs text-slate-500">
+                The credits did not cover the whole request; the rest was agreed as leave without pay when it was filed.
+              </div>
+            </>,
+          )}
+        {row("Reason", line.reason ? `“${line.reason}”` : "—")}
+        {row(
+          line.files.length > 1 ? "Documents" : "Document",
+          line.files.length || line.file ? <LeavePapers line={line} /> : <span className="text-slate-500">none attached</span>,
+        )}
+        {row("Filed", `${onDay(line.madeAt)}${line.madeBy ? ` by ${line.madeBy}` : ""}`)}
+        {row("Routed to", `${line.approver ?? "HR"}${line.secondApprover ? `, also ${line.secondApprover}` : ""}`)}
+        {line.decidedAt &&
+          row(
+            "Decision",
+            <>
+              <strong>{status.word}</strong>
+              {line.decidedBy ? ` by ${line.decidedBy}` : ""} on {onDay(line.decidedAt)}
+              {line.decisionNote ? ` — “${line.decisionNote}”` : ""}
+            </>,
+          )}
+        {line.revokedAt &&
+          row(
+            "Revoked",
+            `${line.revokedBy ? `by ${line.revokedBy} ` : ""}on ${onDay(line.revokedAt)}${line.revokeReason ? ` — “${line.revokeReason}”` : ""}`,
+          )}
+      </dl>
+
+      {asking === "cancel" && (
+        <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Cancel this leave request?</strong> It is kept as cancelled and its days are free again; to take them
+          off after all, file again.
+        </div>
+      )}
+      {asking === "reject" && (
+        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-900">
+          <strong>Reject this leave?</strong>
+          <span>{who?.name ?? "The person"} is told, with your reason.</span>
+          <Label text="Reason for rejection">
+            <textarea className={FIELD} rows={2} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+          </Label>
+        </div>
+      )}
+      {asking === "revoke" && (
+        <div className="mt-3 flex flex-col gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Revoke this approved leave?</strong>
+          <span>
+            It is kept as revoked, its days go back to {who ? "the person's" : "your"} credits, and whom it went to is told.
+          </span>
+          <Label text="Why (optional)">
+            <textarea
+              className={FIELD}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Label>
+        </div>
+      )}
+      <Problem message={action.problem?.message} />
+
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        {asking ? (
+          <>
+            <Button className={OUTLINED} disabled={action.busy} onClick={() => setAsking(null)}>
+              Keep it
             </Button>
-          )
+            <Button
+              variant="primary"
+              disabled={action.busy || (asking === "reject" && !reason.trim())}
+              onClick={() =>
+                asking === "cancel"
+                  ? act("cancel")
+                  : asking === "reject"
+                    ? act("decide", { approve: false, note: reason.trim() })
+                    : act("revoke", { reason: reason.trim() || null })
+              }
+            >
+              {asking === "cancel" ? "Cancel request" : asking === "reject" ? "Reject" : "Revoke leave"}
+            </Button>
+          </>
+        ) : (
+          <>
+            {line.canPrint && <PrintLink to={`/hr/print/leave/${line.id}`} />}
+            {line.canDecide && (
+              <>
+                <Button className={OUTLINED} onClick={() => setAsking("reject")}>
+                  Reject
+                </Button>
+                <Button variant="primary" disabled={action.busy} onClick={() => act("decide", { approve: true, note: null })}>
+                  Approve
+                </Button>
+              </>
+            )}
+            {line.canRevoke && (
+              <Button className={OUTLINED} onClick={() => setAsking("revoke")}>
+                Revoke leave
+              </Button>
+            )}
+            {!line.canRevoke && line.canCancel && !line.canDecide && (
+              <Button className={OUTLINED} onClick={() => setAsking("cancel")}>
+                Cancel request
+              </Button>
+            )}
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
+          </>
         )}
       </div>
-    </li>
+    </Dialog>
   );
 }
 
@@ -399,7 +662,7 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
     event.preventDefault();
     const done = await action.run(async () => {
       if (!picked.length) throw new ApiFailure(400, "invalid", "Pick at least one date.", "dates");
-      if (!reason.trim()) throw new ApiFailure(400, "invalid", "Say the reason for the leave.", "reason");
+      if (!reason.trim()) throw new ApiFailure(400, "invalid", "Please enter the reason for your leave.", "reason");
       if (needProof && !files.length)
         throw new ApiFailure(400, "invalid", `Sick leave of ${mine.rules.slProofFromDays} days or more needs a medical certificate.`, "file");
       const body = new FormData();
@@ -582,20 +845,48 @@ function AskDialog({ mine, onClose }: { mine: MyLeave; onClose: () => void }) {
 }
 
 export const FORM_WORDS: Record<FormKind, string> = {
-  ob: "Official business",
-  wfh: "Work from home",
-  ot: "Overtime",
-  eod: "Daily accomplishment report",
-  incident: "Incident report",
+  ob: "Official Business",
+  wfh: "Work From Home",
+  ot: "Overtime Form",
+  eod: "Daily Accomplishment Report",
+  incident: "Incident Report",
 };
+/** The HR Portal's Request a Form cards, in its order, with its words. */
+const FORM_CARDS: { key: string; kind: FormKind; head?: boolean; label: string; about: string; icon: typeof FileText }[] = [
+  { key: "ob", kind: "ob", label: "Official Business", about: "For official business outside the office — client visits, errands, fieldwork.", icon: BriefcaseBusiness },
+  { key: "ot", kind: "ot", label: "Overtime Form", about: "File your overtime before you render it. Your supervisor signs it, then HR.", icon: Clock },
+  {
+    key: "ot_head",
+    kind: "ot",
+    head: true,
+    label: "Overtime Form (Head Requisition)",
+    about: "For heads: file overtime for someone you are borrowing. You sign for the employee and as head, then it goes to HR.",
+    icon: Clock,
+  },
+  { key: "wfh", kind: "wfh", label: "Work From Home", about: "A daily accomplishment report for a day worked from home or in the field.", icon: BriefcaseBusiness },
+  { key: "eod", kind: "eod", label: "Daily Accomplishment Report", about: "What you worked on today, sent to HR and the reviewers at the end of the day.", icon: BriefcaseBusiness },
+  { key: "incident", kind: "incident", label: "Incident Report", about: "Report a workplace incident (safety, conduct, or property) to your supervisor and HR.", icon: FileText },
+];
+/** The HR Portal's chips on Request a Form. */
+type FormsView = "forms" | "asked" | "approved" | "refused" | "returned" | "revoked" | "cancelled" | "incident";
+const FORMS_VIEWS: { key: FormsView; label: string }[] = [
+  { key: "forms", label: "Forms" },
+  { key: "asked", label: "Waiting" },
+  { key: "approved", label: "Approved" },
+  { key: "refused", label: "Denied" },
+  { key: "returned", label: "Returned" },
+  { key: "revoked", label: "Revoked" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "incident", label: "Incident reports" },
+];
 export const OT_WORDS: Record<OtType, string> = {
-  regular: "Regular day",
-  rest: "Rest day",
-  legal: "Regular holiday",
-  special: "Special non-working day",
-  rest_legal: "Rest day on a regular holiday",
-  rest_special: "Rest day on a special day",
-  broken: "Broken time",
+  regular: "Regular Day",
+  rest: "Rest Day",
+  legal: "Legal Holiday",
+  special: "Special Non-Working Holiday",
+  rest_legal: "Rest Day Falling on Legal Holiday",
+  rest_special: "Rest Day Falling on Special Holiday",
+  broken: "Broken Time",
 };
 const INCIDENT_TYPES: IncidentType[] = ["Safety / Accident", "Misconduct", "Property Damage", "Security", "Other"];
 const hoursWords = (minutes: number) =>
@@ -618,6 +909,7 @@ export function FormLineRow({
   const action = useAction();
   const [refusing, setRefusing] = useState<"refuse" | "return" | null>(null);
   const [resending, setResending] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [note, setNote] = useState("");
   // On Leave & forms the person shows after their HQ, "TAFT · Marwin Dy" (28 Nov).
   const { named } = useHqNames();
@@ -676,6 +968,19 @@ export function FormLineRow({
             ))}
           </ul>
         )}
+        {line.details && "stops" in line.details && (
+          <ul className="mt-1 text-xs text-slate-600">
+            {line.details.dayWeight === 0.5 && <li>Half day</li>}
+            {line.details.stops.map((one, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the stops are fixed as filed.
+              <li key={index}>
+                Stop {index + 1}: {one.from ? `${one.from} → ` : ""}
+                {one.to} · {one.purpose} · leaves {one.departure}
+                {one.return ? `, back ${one.return}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
         {line.details && "persons" in line.details && (
           <div className="mt-1 text-xs text-slate-600">
             {line.details.type}
@@ -703,11 +1008,11 @@ export function FormLineRow({
             <input
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder={refusing === "return" ? "What to fix" : "Why not"}
+              placeholder={refusing === "return" ? "What to revise" : "Reason for rejection"}
               className="h-8 w-48 rounded-lg border border-slate-300 px-2 text-sm"
             />
             <Button small type="submit" disabled={action.busy}>
-              {refusing === "return" ? "Return it" : "Not approved"}
+              {refusing === "return" ? "Return for revision" : "Reject"}
             </Button>
             <Button small variant="quiet" onClick={() => setRefusing(null)}>
               <X size={14} />
@@ -727,7 +1032,7 @@ export function FormLineRow({
                 </Button>
                 {line.kind !== "incident" && (
                   <Button small onClick={() => setRefusing("refuse")}>
-                    Not approved
+                    Reject
                   </Button>
                 )}
               </>
@@ -738,6 +1043,11 @@ export function FormLineRow({
               </Button>
             )}
           </>
+        )}
+        {line.status !== "cancelled" && (
+          <Button small variant="quiet" onClick={() => setViewing(true)}>
+            <FileText size={14} /> View form
+          </Button>
         )}
         {line.canPrint && <PrintLink to={`/hr/print/form/${line.id}`} />}
         {line.canResend && (
@@ -759,144 +1069,539 @@ export function FormLineRow({
       {resending && (
         <FormDialog approver={approver ?? line.approver ?? "HR"} line={line} onClose={() => setResending(false)} />
       )}
+      {viewing && (
+        <WordForm
+          title={FORM_WORDS[line.kind]}
+          load={formFile(line.id)}
+          onClose={() => setViewing(false)}
+          downloadable
+        />
+      )}
     </li>
   );
 }
 
 const blankActivity = (): EodActivity => ({
-  timeIn: "08:00",
-  timeOut: "10:00",
+  timeIn: "",
+  timeOut: "",
   location: null,
   details: "",
   deadline: null,
   remarks: null,
 });
+type StopRow = { from: string; to: string; purpose: string; departure: string; return: string };
+const blankStop = (): StopRow => ({ from: "", to: "", purpose: "", departure: "", return: "" });
+const OB_STOPS_MAX = 15;
+const ACTIVITIES_MAX = 200;
+const NO_ONE = "No one else";
+const plusDays = (day: string, days: number) => {
+  const at = new Date(`${day}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + days);
+  return at.toISOString().slice(0, 10);
+};
+const isSunday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
+const clockOf = (time: string) => {
+  const [h, m] = time.split(":").map(Number) as [number, number];
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+const hoursOf = (minutes: number) => {
+  const h = minutes / 60;
+  return `${Number.isInteger(h) ? h : h.toFixed(1)}h`;
+};
 
-/** Filing a form, or sending a returned one again fixed (its kind and person stay). */
+/** The HR Portal's words at the top of each form. */
+const FORM_INTRO: Record<Exclude<FormKind, "ot">, string> = {
+  ob: "One OB form covers one day: list every stop. Send it before the payroll cut-off (the 10th or the 25th) so the day is not counted as an absence. The system writes the form with your e-signature; your supervisor signs it when they approve.",
+  wfh: "List what you worked on that day. The system writes the Daily Accomplishment Report with your e-signature; your superior signs it when they approve.",
+  eod: "List what you worked on today. The system writes the Daily Accomplishment Report with your e-signature and sends it to HR; whoever reviews it signs it when they approve. It does not change your attendance.",
+  incident:
+    "Describe what happened. The system writes the Incident Report with your e-signature and sends it straight to HR. It does not affect your attendance.",
+};
+/** The Overtime Form's words, with the person's own working hours. */
+const otIntro = (workStart: string, workEnd: string) =>
+  `Fill in the details below. The system writes the Overtime Form with your e-signature; your supervisor signs it, then HR. ${clockOf(workEnd)} to 10 PM and 6 AM to ${clockOf(workStart)} count as regular overtime, 10 PM to 6 AM as night differential. The minimum is 1 hour, then 30-minute steps. 9 hours or more is less 1 hour for lunch.`;
+const HEAD_INTRO =
+  "For overtime by someone you are borrowing. Choose the employee, then fill in the details. The form carries their name; your e-signature goes on the Employee and Superior lines, and it goes straight to HR. The same overtime rules apply.";
+
+/** One step of a form, as the HR Portal: "Step N · Label *"; the step to answer next is boxed,
+ *  with what it needs. */
+function Step({
+  n,
+  label,
+  hint,
+  current,
+  children,
+}: {
+  n: number | null;
+  label: string;
+  hint: string;
+  current: number;
+  children: ReactNode;
+}) {
+  const open = n !== null && current === n;
+  return (
+    <div
+      className={`flex flex-col gap-1.5 ${open ? "rounded-xl border border-slate-200 border-l-[3px] border-l-brand bg-white p-3.5" : ""}`}
+    >
+      <span className={`text-xs font-semibold ${open ? "text-brand" : "text-slate-600"}`}>
+        {n !== null ? `Step ${n} · ` : ""}
+        {label}
+        <span className="text-rose-600"> *</span>
+      </span>
+      {open && <span className="text-xs font-semibold text-brand">Required: {hint}</span>}
+      {children}
+    </div>
+  );
+}
+const Helper = ({ children }: { children: ReactNode }) => <span className="text-xs text-slate-500">{children}</span>;
+/** A field inside a stop or an activity card: its name, a red * when required. */
+const Cell = ({ label, need = false, wide = false, children }: { label: string; need?: boolean; wide?: boolean; children: ReactNode }) => (
+  <label className={`flex min-w-0 flex-col gap-1 ${wide ? "sm:col-span-2" : ""}`}>
+    <span className="text-xs font-semibold text-slate-600">
+      {label}
+      {need && <span className="text-rose-600"> *</span>}
+    </span>
+    {children}
+  </label>
+);
+/** A card of a repeating list (Stop N, Activity N), with Remove when there is more than one. */
+function RowCard({ title, onRemove, children }: { title: string; onRemove: (() => void) | null; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold text-slate-900">{title}</span>
+        {onRemove && (
+          <Button small variant="quiet" onClick={onRemove}>
+            Remove
+          </Button>
+        )}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">{children}</div>
+    </div>
+  );
+}
+
+/** The Incident Report's Persons involved: coworkers picked by name, or No one else. */
+function PersonsPicker({
+  picked,
+  onChange,
+}: {
+  picked: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const people = useQuery({
+    queryKey: ["forms", "coworkers"],
+    queryFn: () => api<{ id: number; name: string }[]>("/api/hr/forms/coworkers"),
+  });
+  const [typed, setTyped] = useState("");
+  const [open, setOpen] = useState(false);
+  const none = picked.includes(NO_ONE);
+  const words = typed.trim().toLowerCase();
+  const choices = [
+    ...(picked.length ? [] : [NO_ONE]),
+    ...(people.data ?? []).map((one) => one.name).filter((name) => !picked.includes(name)),
+  ]
+    .filter((name) => !words || name.toLowerCase().includes(words))
+    .slice(0, 50);
+  const pick = (name: string) => {
+    onChange(name === NO_ONE ? [NO_ONE] : [...picked.filter((one) => one !== NO_ONE), name]);
+    setTyped("");
+    setOpen(false);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {picked.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picked.map((name) => (
+            <span key={name} className="inline-flex items-center gap-1 rounded-full bg-brand/10 px-2.5 py-1 text-xs font-semibold text-brand">
+              {name}
+              <button
+                type="button"
+                aria-label={`Take ${name} off`}
+                onClick={() => onChange(picked.filter((one) => one !== name))}
+                className="rounded-full hover:bg-brand/15"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {!none && (
+        <div className="relative">
+          <input
+            value={typed}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 150)}
+            className={FIELD}
+            placeholder={picked.length ? "Add another person…" : "Type a name or choose…"}
+          />
+          {open && choices.length > 0 && (
+            <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+              {choices.map((name) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => pick(name)}
+                    className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50 ${name === NO_ONE ? "font-semibold text-slate-900" : "text-slate-700"}`}
+                  >
+                    {name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <Helper>
+        {none
+          ? "No one else was involved."
+          : picked.length
+            ? `${picked.length} chosen. Add as many as needed.`
+            : "You can choose more than one person."}
+      </Helper>
+    </div>
+  );
+}
+
+/** Filing a form, or sending a returned one again fixed (its kind and person stay): the HR
+ *  Portal's steps, questions and words, form by form. */
 function FormDialog({
   approver,
   line,
+  start,
+  head: headCard = false,
   onClose,
 }: {
   approver: string;
   line?: FormLine;
+  /** The card it was opened from (Request a Form): that form. */
+  start?: FormKind;
+  /** Head Requisition: overtime for someone the lead borrows. */
+  head?: boolean;
   onClose: () => void;
 }) {
   const queries = useQueryClient();
   const action = useAction();
   const me = useMe().data;
-  const lead = Boolean(me && LEAD_ROLES.includes(me.role));
-  const incidentWas = line?.details && "persons" in line.details ? line.details : null;
-  const [kind, setKind] = useState<FormKind>(line?.kind ?? "ob");
-  const [day, setDay] = useState(line?.day ?? manilaToday());
-  const [from, setFrom] = useState(line?.from ?? "09:00");
-  const [to, setTo] = useState(line?.to ?? "12:00");
-  const [place, setPlace] = useState(line?.place ?? "");
-  const [reason, setReason] = useState(line?.reason ?? "");
-  const [otType, setOtType] = useState<OtType | "">(line?.otType ?? "");
-  const [forPerson, setForPerson] = useState("");
+  const today = manilaToday();
+  // Head Requisition: from its card, or a returned one the head sends again.
+  const head = headCard || Boolean(line?.headBy);
+  const kind: FormKind = line?.kind ?? start ?? "ob";
+  const details = line?.details ?? null;
+  const incidentWas = details && "persons" in details ? details : null;
+  const obWas = details && "stops" in details ? details : null;
+  const [day, setDay] = useState(line?.day ?? "");
+  const [from, setFrom] = useState(line?.from ?? "");
+  const [to, setTo] = useState(line?.to ?? "");
+  const [reason, setReason] = useState(kind === "ob" ? "" : (line?.reason ?? ""));
+  // "" = the date's own type of overtime (Regular Day, Rest Day, a holiday…); the only other
+  // choice is Broken Time, as on the HR Portal.
+  const [otType, setOtType] = useState<"" | "broken">(line?.otType === "broken" ? "broken" : "");
+  const [forPerson, setForPerson] = useState(head && line ? String(line.person.id) : "");
+  const [dayWeight, setDayWeight] = useState<1 | 0.5>(obWas?.dayWeight ?? 1);
+  const [stops, setStops] = useState<StopRow[]>(
+    obWas
+      ? obWas.stops.map((one) => ({ from: one.from ?? "", to: one.to, purpose: one.purpose, departure: one.departure, return: one.return ?? "" }))
+      : [blankStop()],
+  );
   const [activities, setActivities] = useState<EodActivity[]>(
-    line?.details && "activities" in line.details ? line.details.activities : [blankActivity()],
+    details && "activities" in details ? details.activities : [blankActivity()],
   );
   const [incident, setIncident] = useState({
-    time: incidentWas?.time ?? "09:00",
+    time: incidentWas?.time ?? "",
     location: incidentWas?.location ?? "",
-    type: (incidentWas?.type ?? "Safety / Accident") as IncidentType,
+    type: (incidentWas?.type ?? "") as IncidentType | "",
     otherText: incidentWas?.otherText ?? "",
-    persons: incidentWas?.persons ?? "",
     action: incidentWas?.action ?? "",
   });
+  const [persons, setPersons] = useState<string[]>(
+    incidentWas ? (incidentWas.persons === NO_ONE || incidentWas.persons === "None" ? [NO_ONE] : incidentWas.persons.split(", ").filter(Boolean)) : [],
+  );
   const team = useQuery({
     queryKey: ["attendance", "today", "team"],
     queryFn: () => api<AttendanceToday>("/api/hr/attendance"),
-    enabled: lead && !line && kind === "ot",
+    enabled: head && !line,
   });
-  const timed = kind === "ob" || kind === "ot";
+  const otDay = useQuery({
+    queryKey: ["leave", "overtime-day", day, forPerson],
+    queryFn: () =>
+      api<{ dayKind: OtType; label: string; workStart: string; workEnd: string }>(
+        `/api/hr/forms/overtime-day?day=${day}${forPerson ? `&for=${forPerson}` : ""}`,
+      ),
+    enabled: kind === "ot" && /^\d{4}-\d{2}-\d{2}$/.test(day) && (!head || Boolean(forPerson)),
+  });
+  // A regular day's overtime is before work (morning: it ends when the schedule starts) or after
+  // it (afternoon: it starts when the schedule ends), as the HR Portal's Step 3; chosen, not assumed.
+  const [half, setHalf] = useState<"" | "am" | "pm">(
+    line?.kind === "ot" && line.otType === "regular" && line.from && line.to ? (line.from < line.to && line.to <= "12:00" ? "am" : "pm") : "",
+  );
+  const regular = kind === "ot" && otType === "" && otDay.data?.dayKind === "regular";
+  useEffect(() => {
+    if (!regular || !otDay.data || !half) return;
+    const { workStart, workEnd } = otDay.data;
+    if (half === "pm") {
+      setFrom(workEnd);
+      setTo((now) => (now > workEnd ? now : ""));
+    } else {
+      setTo(workStart);
+      setFrom((now) => (now && now < workStart ? now : ""));
+    }
+  }, [regular, half, otDay.data]);
+  // Every form carries the filer's e-signature: none saved yet, it is added here first (HR Portal).
+  const signature = useQuery({
+    queryKey: ["signature"],
+    queryFn: () => api<{ signature: { image: string } | null }>("/api/hr/signature"),
+  });
+  const unsigned = Boolean(signature.data && !signature.data.signature);
+  const [drawing, setDrawing] = useState<"draw" | "upload" | null>(null);
+  // As the HR Portal: Confirm, check the answers, preview the filled-in form, then send.
+  const [checked, setChecked] = useState(false);
+  const [previewing, setPreviewing] = useState<FormInput | null>(null);
+  const usedStops = stops.filter((one) => Object.values(one).some((value) => value.trim()));
+  const usedActivities = activities.filter(
+    (one) => one.timeIn || one.timeOut || one.details.trim() || one.location || one.deadline || one.remarks,
+  );
+  const personsText = persons.join(", ");
+  const input = (): FormInput => ({
+    kind,
+    day,
+    from: kind === "ot" ? from : null,
+    to: kind === "ot" ? to : null,
+    reason: kind === "incident" ? reason : kind === "ob" ? "" : reason,
+    otType: kind === "ot" && otType ? otType : null,
+    forPersonId: kind === "ot" && head && forPerson ? Number(forPerson) : null,
+    stops:
+      kind === "ob"
+        ? usedStops.map((one) => ({
+            from: one.from.trim() || null,
+            to: one.to,
+            purpose: one.purpose,
+            departure: one.departure,
+            return: one.return || null,
+          }))
+        : null,
+    dayWeight: kind === "ob" ? dayWeight : null,
+    activities: kind === "eod" || kind === "wfh" ? usedActivities : null,
+    incident:
+      kind === "incident"
+        ? {
+            time: incident.time,
+            location: incident.location,
+            type: incident.type as IncidentType,
+            otherText: incident.otherText,
+            persons: personsText,
+            action: incident.action,
+          }
+        : null,
+  });
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const body: FormInput = {
-      kind,
-      day,
-      from: timed ? from : null,
-      to: timed ? to : null,
-      place: kind === "ob" ? place : null,
-      reason,
-      otType: kind === "ot" && otType ? otType : null,
-      forPersonId: kind === "ot" && forPerson ? Number(forPerson) : null,
-      activities: kind === "eod" ? activities : null,
-      incident: kind === "incident" ? incident : null,
-    };
-    const done = await action.run(() =>
-      api(line ? `/api/hr/forms/${line.id}/resend` : "/api/hr/forms", { body }),
-    );
+    if (!checked) {
+      setChecked(true);
+      return;
+    }
+    const done = await action.run(() => api(line ? `/api/hr/forms/${line.id}/resend` : "/api/hr/forms", { body: input() }));
     if (done) {
       await queries.invalidateQueries({ queryKey: ["leave"] });
       onClose();
-    }
+    } else setChecked(false);
   }
-  const toHr = kind === "eod" || kind === "incident" || (kind === "ot" && forPerson);
+  const toHr = kind === "eod" || kind === "incident" || head;
+
+  // ── The date rules (HR Portal) ──
+  const keptDay = line?.day;
+  const minDay =
+    kind === "incident" ? plusDays(today, -30) : kind === "ot" ? plusDays(today, -7) : today;
+  const dateOk =
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    (day === keptDay ||
+      (day >= minDay && (kind !== "incident" || day <= today) && (kind === "ot" || kind === "incident" || !isSunday(day))));
+  const dateProblem =
+    !day || dateOk
+      ? null
+      : kind === "incident"
+        ? day > today
+          ? "The incident date cannot be in the future."
+          : "Incidents are reported within 30 days. Talk to HR about anything older."
+        : kind === "ot"
+          ? "Overtime is filed before it happens. An emergency can be filed within the week after it."
+          : day < today
+            ? "File it for today or a later date."
+            : "That date is a Sunday.";
+
+  // ── Overtime: its hours, worked out as the server will ──
+  const worked =
+    kind === "ot" && otDay.data && /^\d\d:\d\d$/.test(from) && /^\d\d:\d\d$/.test(to)
+      ? overtimeOf({ from, to, dayKind: otDay.data.dayKind as DayKind, workStart: otDay.data.workStart, workEnd: otDay.data.workEnd })
+      : null;
+  const timesOk = Boolean(worked && !("error" in worked));
+
+  // ── Each step answered or not, in order: the first unanswered is the one boxed ──
+  const stopReady = (one: StopRow) => Boolean(one.to.trim() && one.purpose.trim() && one.departure && (!one.return || one.return > one.departure));
+  const activityReady = (one: EodActivity) => Boolean(one.timeIn && one.timeOut && one.details.trim());
+  const steps: [string, boolean][] =
+    kind === "ob"
+      ? [
+          ["Date of OB", dateOk],
+          ["Itinerary", usedStops.length > 0 && usedStops.every(stopReady)],
+        ]
+      : kind === "wfh" || kind === "eod"
+        ? [
+            ["Date", dateOk],
+            ["General purpose / project", Boolean(reason.trim())],
+            ["Activities", usedActivities.length > 0 && usedActivities.every(activityReady)],
+          ]
+        : kind === "incident"
+          ? [
+              ["Date of incident", dateOk],
+              ["Time of incident", Boolean(incident.time)],
+              ["Location of incident", Boolean(incident.location.trim())],
+              ["Type of incident", Boolean(incident.type) && (incident.type !== "Other" || Boolean(incident.otherText.trim()))],
+              ["Description of incident", Boolean(reason.trim())],
+              ["Persons involved", persons.length > 0],
+              ["Immediate action taken", Boolean(incident.action.trim())],
+            ]
+          : [
+              ["Date of overtime", dateOk],
+              ["Type of OT", Boolean(otDay.data)],
+              ...(regular ? ([["Before or after work", Boolean(half)]] as [string, boolean][]) : []),
+              ["Time of overtime", timesOk],
+              ["Reason for overtime", Boolean(reason.trim())],
+            ];
+  const current = steps.findIndex(([, ok]) => !ok) + 1;
+  const missing = [
+    ...(unsigned ? ["Your e-signature"] : []),
+    ...(head && !forPerson ? ["Employee you are borrowing"] : []),
+    ...steps.filter(([, ok]) => !ok).map(([label]) => label),
+  ];
+
+  /** What was typed, as the HR Portal's "Check your answers". */
+  const answers = (): [string, string][] => {
+    const list: [string, string][] = [];
+    if (head) list.push(["Employee", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? line?.person.name ?? ""]);
+    if (kind === "ob") {
+      list.push(["Date of OB", `${day} (${dayWeight === 0.5 ? "half day" : "whole day"})`]);
+      usedStops.forEach((one, at) =>
+        list.push([
+          `Stop ${at + 1}`,
+          `${one.from ? `${one.from} → ` : ""}${one.to} · ${one.purpose} · leaves ${one.departure ? clockOf(one.departure) : ""}${one.return ? `, back ${clockOf(one.return)}` : ""}`,
+        ]),
+      );
+    }
+    if (kind === "wfh" || kind === "eod") {
+      list.push(["Date", day], ["Purpose / project", reason]);
+      usedActivities.forEach((one, at) =>
+        list.push([
+          `Activity ${at + 1}`,
+          [
+            `${one.timeIn ? clockOf(one.timeIn) : ""} – ${one.timeOut ? clockOf(one.timeOut) : ""}`,
+            one.details,
+            one.location,
+            one.deadline ? `deadline ${one.deadline}` : null,
+            one.remarks,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]),
+      );
+    }
+    if (kind === "incident")
+      list.push(
+        ["Date of incident", day],
+        ["Time of incident", incident.time ? clockOf(incident.time) : ""],
+        ["Location of incident", incident.location],
+        ["Type of incident", incident.type === "Other" ? `Other: ${incident.otherText}` : incident.type],
+        ["Description of incident", reason],
+        ["Persons involved", personsText],
+        ["Immediate action taken", incident.action],
+      );
+    if (kind === "ot") {
+      list.push(["Date of overtime", day], ["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
+      if (regular) list.push(["Before or after work", half === "am" ? "Morning (before work)" : "Afternoon (after work)"]);
+      list.push(["From – To", from && to ? `${clockOf(from)} – ${clockOf(to)}` : ""]);
+      if (worked && !("error" in worked)) list.push(["Total hours", hoursOf(worked.minutes)]);
+      list.push(["Reason for overtime", reason]);
+    }
+    return list;
+  };
   const setActivity = (index: number, patch: Partial<EodActivity>) =>
     setActivities((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
+  const setStop = (index: number, patch: Partial<StopRow>) =>
+    setStops((now) => now.map((one, at) => (at === index ? { ...one, ...patch } : one)));
+  const intro = line
+    ? `Change your answers, then send it again. The form is written again with your e-signature and goes to ${toHr ? "HR" : approver}.`
+    : head
+      ? HEAD_INTRO
+      : kind === "ot"
+        ? otIntro(otDay.data?.workStart ?? "07:00", otDay.data?.workEnd ?? "16:00")
+        : FORM_INTRO[kind];
+  const dayStart = otDay.data?.workStart ?? "07:00";
+  // The overtime time boxes: on a regular day one end is the edge of the schedule.
+  const sTime = regular ? 4 : 3;
+
   return (
     <Dialog
-      title={line ? "Fix and send again" : "File a form"}
+      title={line ? `Edit — ${head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}` : head ? "Overtime Form (Head Requisition)" : FORM_WORDS[kind]}
       sub={`It goes to ${toHr ? "HR" : approver}.`}
       onClose={onClose}
       busy={action.busy}
-      wide={kind === "eod"}
+      wide={kind === "eod" || kind === "wfh" || kind === "ob"}
     >
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Label text="Form *" error={action.at("kind")}>
-            <select
-              value={kind}
-              disabled={Boolean(line)}
-              onChange={(event) => {
-                const next = event.target.value as FormKind;
-                setKind(next);
-                if (next === "ot") {
-                  setFrom("16:00");
-                  setTo("18:00");
-                }
-              }}
-              className={FIELD}
-            >
-              {(Object.keys(FORM_WORDS) as FormKind[]).map((key) => (
-                <option key={key} value={key}>
-                  {FORM_WORDS[key]}
-                </option>
+        {checked && (
+          <div className="flex flex-col gap-2">
+            <div className="text-sm font-semibold text-slate-900">Check your answers</div>
+            <dl className="grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-slate-200 p-3 text-sm">
+              {answers().map(([label, value]) => (
+                <Fragment key={label}>
+                  <dt className="text-slate-500">{label}</dt>
+                  <dd className="whitespace-pre-wrap text-slate-900">{value || "—"}</dd>
+                </Fragment>
               ))}
-            </select>
-          </Label>
-          <Label text="Day *" error={action.at("day")}>
-            <input
-              type="date"
-              value={day}
-              onChange={(event) => setDay(event.target.value)}
-              className={FIELD}
-            />
-          </Label>
-        </div>
-        {kind === "ot" && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="Type of overtime" error={action.at("otType")}>
-              <select
-                value={otType}
-                onChange={(event) => setOtType(event.target.value as OtType | "")}
-                className={FIELD}
-              >
-                <option value="">The day's own kind</option>
-                {(Object.keys(OT_WORDS) as OtType[]).map((key) => (
-                  <option key={key} value={key}>
-                    {OT_WORDS[key]}
-                  </option>
-                ))}
-              </select>
-            </Label>
-            {lead && !line && (
-              <Label text="For (Head Requisition: straight to HR)" error={action.at("forPersonId")}>
+            </dl>
+          </div>
+        )}
+        {unsigned && !checked && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-amber-900">Add your e-signature first</div>
+              <div className="text-xs text-amber-800">
+                Every form carries it above your name. Draw it or upload a photo of it once here; it is
+                kept in{" "}
+                <Link to="/profile" className="font-semibold underline">
+                  My Profile
+                </Link>{" "}
+                for all your forms.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button small variant="primary" onClick={() => setDrawing("draw")}>
+                <PenLine size={14} /> Draw my signature
+              </Button>
+              <Button small onClick={() => setDrawing("upload")}>
+                <ImageUp size={14} /> Upload a photo
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className={checked ? "hidden" : "flex flex-col gap-4"}>
+          <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">{intro}</p>
+
+          {head && (
+            <Step n={null} label="Employee you are borrowing" hint="" current={current}>
+              {line ? (
+                <div className={`${FIELD} bg-slate-50`}>{line.person.name}</div>
+              ) : (
                 <select value={forPerson} onChange={(event) => setForPerson(event.target.value)} className={FIELD}>
-                  <option value="">Myself</option>
+                  <option value="" disabled>
+                    {team.isLoading ? "Loading…" : "Choose the employee…"}
+                  </option>
                   {(team.data?.people ?? [])
                     .filter((one) => one.personId !== me?.id)
                     .map((one) => (
@@ -905,212 +1610,305 @@ function FormDialog({
                       </option>
                     ))}
                 </select>
-              </Label>
+              )}
+              {action.at("forPersonId") && <span className="text-xs text-rose-700">{action.at("forPersonId")}</span>}
+            </Step>
+          )}
+
+          {/* Step 1: the date, on every form. */}
+          <Step
+            n={1}
+            label={kind === "ob" ? "Date of OB" : kind === "incident" ? "Date of incident" : kind === "ot" ? "Date of overtime" : "Date"}
+            hint={kind === "incident" ? "pick the date of the incident." : "pick the date."}
+            current={current}
+          >
+            <DateInput value={day} onChange={setDay} min={keptDay && keptDay < minDay ? keptDay : minDay} max={kind === "incident" ? today : undefined} />
+            <Helper>
+              {kind === "incident"
+                ? "Today or up to 30 days back."
+                : kind === "ot"
+                  ? "File it before the overtime. An emergency can be filed within the week after it."
+                  : "Today or a later date."}
+            </Helper>
+            {(dateProblem ?? action.at("day")) && <span className="text-xs text-rose-700">{dateProblem ?? action.at("day")}</span>}
+            {kind === "ob" && (
+              <select
+                aria-label="How long"
+                value={String(dayWeight)}
+                onChange={(event) => setDayWeight(event.target.value === "0.5" ? 0.5 : 1)}
+                className={`${FIELD} mt-1`}
+              >
+                <option value="1">Whole day</option>
+                <option value="0.5">Half day</option>
+              </select>
             )}
-          </div>
-        )}
-        {timed && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text="From *" error={action.at("from")}>
-              <input
-                type="time"
-                step={kind === "ot" ? 1800 : undefined}
-                value={from}
-                onChange={(event) => setFrom(event.target.value)}
-                className={FIELD}
-              />
-            </Label>
-            <Label text="To *" error={action.at("to")}>
-              <input
-                type="time"
-                step={kind === "ot" ? 1800 : undefined}
-                value={to}
-                onChange={(event) => setTo(event.target.value)}
-                className={FIELD}
-              />
-            </Label>
-          </div>
-        )}
-        {kind === "ot" && (
-          <p className="-mt-2 text-xs text-slate-500">
-            On the hour or half hour; past midnight is fine. Working hours don't count on a regular day; 10 PM to 6 AM is
-            night differential.
-          </p>
-        )}
-        {kind === "ob" && (
-          <Label text="Where *" error={action.at("place")}>
-            <input
-              value={place}
-              onChange={(event) => setPlace(event.target.value)}
-              className={FIELD}
-              placeholder="Pasay General Hospital"
-            />
-          </Label>
-        )}
-        {kind === "incident" && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Label text="Time *" error={action.at("time")}>
-                <input
-                  type="time"
-                  value={incident.time}
-                  onChange={(event) => setIncident({ ...incident, time: event.target.value })}
-                  className={FIELD}
-                />
-              </Label>
-              <Label text="Where *" error={action.at("location")}>
+          </Step>
+
+          {kind === "ob" && (
+            <Step n={2} label="Itinerary" hint="add each stop: where you are going, why, and when you leave." current={current}>
+              {stops.map((one, index) => (
+                <RowCard
+                  // biome-ignore lint/suspicious/noArrayIndexKey: stops are edited in place.
+                  key={index}
+                  title={`Stop ${index + 1}`}
+                  onRemove={stops.length > 1 ? () => setStops((now) => now.filter((_, at) => at !== index)) : null}
+                >
+                  <Cell label="From">
+                    <input value={one.from} maxLength={300} onChange={(event) => setStop(index, { from: event.target.value })} className={FIELD} placeholder="e.g. Office" />
+                  </Cell>
+                  <Cell label="To (destination)" need>
+                    <input value={one.to} maxLength={300} onChange={(event) => setStop(index, { to: event.target.value })} className={FIELD} placeholder="e.g. BIR Makati" />
+                  </Cell>
+                  <Cell label="Purpose" need wide>
+                    <input value={one.purpose} maxLength={300} onChange={(event) => setStop(index, { purpose: event.target.value })} className={FIELD} placeholder="e.g. Submit the monthly report" />
+                  </Cell>
+                  <Cell label="Departure" need>
+                    <TimeInput value={one.departure} startAt={dayStart} onChange={(departure) => setStop(index, { departure })} />
+                  </Cell>
+                  <Cell label="Return">
+                    <TimeInput value={one.return} startAt={one.departure || dayStart} onChange={(back) => setStop(index, { return: back })} />
+                  </Cell>
+                </RowCard>
+              ))}
+              {stops.length < OB_STOPS_MAX && (
+                <div>
+                  <Button small onClick={() => setStops((now) => [...now, blankStop()])}>
+                    <Plus size={14} /> Add another stop
+                  </Button>
+                </div>
+              )}
+              {action.at("stops") && <span className="text-xs text-rose-700">{action.at("stops")}</span>}
+            </Step>
+          )}
+
+          {(kind === "wfh" || kind === "eod") && (
+            <>
+              <Step n={2} label="General purpose / project" hint="what the day was for." current={current}>
+                <input value={reason} onChange={(event) => setReason(event.target.value)} className={FIELD} placeholder="e.g. HR portal improvements" />
+                {action.at("reason") && <span className="text-xs text-rose-700">{action.at("reason")}</span>}
+              </Step>
+              <Step n={3} label="Activities" hint="add what you worked on, with the time in and time out." current={current}>
+                {activities.map((one, index) => (
+                  <RowCard
+                    // biome-ignore lint/suspicious/noArrayIndexKey: activities are edited in place.
+                    key={index}
+                    title={`Activity ${index + 1}`}
+                    onRemove={activities.length > 1 ? () => setActivities((now) => now.filter((_, at) => at !== index)) : null}
+                  >
+                    <Cell label="Time in" need>
+                      <TimeInput value={one.timeIn} startAt={dayStart} onChange={(timeIn) => setActivity(index, { timeIn })} />
+                    </Cell>
+                    <Cell label="Time out" need>
+                      <TimeInput value={one.timeOut} startAt={one.timeIn || dayStart} onChange={(timeOut) => setActivity(index, { timeOut })} />
+                    </Cell>
+                    <Cell label="Details of project / activities" need wide>
+                      <textarea rows={2} value={one.details} onChange={(event) => setActivity(index, { details: event.target.value })} className={`${FIELD} h-auto py-2`} placeholder="What you worked on" />
+                    </Cell>
+                    <Cell label="Location">
+                      <input value={one.location ?? ""} onChange={(event) => setActivity(index, { location: event.target.value || null })} className={FIELD} placeholder="e.g. Home" />
+                    </Cell>
+                    <Cell label="Deadline">
+                      <input value={one.deadline ?? ""} onChange={(event) => setActivity(index, { deadline: event.target.value || null })} className={FIELD} placeholder="e.g. Oct 10" />
+                    </Cell>
+                    <Cell label="Remarks" wide>
+                      <input value={one.remarks ?? ""} onChange={(event) => setActivity(index, { remarks: event.target.value || null })} className={FIELD} placeholder="e.g. Done" />
+                    </Cell>
+                  </RowCard>
+                ))}
+                {activities.length < ACTIVITIES_MAX && (
+                  <div>
+                    <Button small onClick={() => setActivities((now) => [...now, blankActivity()])}>
+                      <Plus size={14} /> Add another activity
+                    </Button>
+                  </div>
+                )}
+                {action.at("activities") && <span className="text-xs text-rose-700">{action.at("activities")}</span>}
+              </Step>
+            </>
+          )}
+
+          {kind === "incident" && (
+            <>
+              <Step n={2} label="Time of incident" hint="enter the time it happened." current={current}>
+                <TimeInput value={incident.time} startAt="07:00" onChange={(time) => setIncident({ ...incident, time })} />
+              </Step>
+              <Step n={3} label="Location of incident" hint="where it happened." current={current}>
                 <input
                   value={incident.location}
+                  maxLength={200}
                   onChange={(event) => setIncident({ ...incident, location: event.target.value })}
                   className={FIELD}
+                  placeholder="e.g. Warehouse, 2nd floor"
                 />
-              </Label>
-              <Label text="Kind *" error={action.at("type")}>
+              </Step>
+              <Step n={4} label="Type of incident" hint="choose the type." current={current}>
                 <select
                   value={incident.type}
                   onChange={(event) => setIncident({ ...incident, type: event.target.value as IncidentType })}
                   className={FIELD}
                 >
+                  <option value="" disabled>
+                    Select here…
+                  </option>
                   {INCIDENT_TYPES.map((one) => (
                     <option key={one}>{one}</option>
                   ))}
                 </select>
-              </Label>
-            </div>
-            {incident.type === "Other" && (
-              <Label text="What kind *" error={action.at("otherText")}>
-                <input
-                  value={incident.otherText}
-                  onChange={(event) => setIncident({ ...incident, otherText: event.target.value })}
+                {incident.type === "Other" && (
+                  <input
+                    value={incident.otherText}
+                    maxLength={120}
+                    onChange={(event) => setIncident({ ...incident, otherText: event.target.value })}
+                    className={`${FIELD} mt-1`}
+                    placeholder="What kind of incident?"
+                  />
+                )}
+              </Step>
+              <Step n={5} label="Description of incident" hint="describe what happened." current={current}>
+                <textarea rows={4} value={reason} onChange={(event) => setReason(event.target.value)} className={`${FIELD} h-auto py-2`} placeholder="What happened, in order" />
+              </Step>
+              <Step n={6} label="Persons involved" hint="choose everyone involved, or No one else." current={current}>
+                <PersonsPicker picked={persons} onChange={setPersons} />
+                {action.at("persons") && <span className="text-xs text-rose-700">{action.at("persons")}</span>}
+              </Step>
+              <Step n={7} label="Immediate action taken" hint={'what was done right away (write "None" if nothing).'} current={current}>
+                <textarea rows={2} value={incident.action} onChange={(event) => setIncident({ ...incident, action: event.target.value })} className={`${FIELD} h-auto py-2`} />
+              </Step>
+            </>
+          )}
+
+          {kind === "ot" && (
+            <>
+              <Step n={2} label="Type of OT" hint="choose the type of overtime." current={current}>
+                <select
+                  value={otDay.data ? otType : "none"}
+                  disabled={!otDay.data}
+                  onChange={(event) => {
+                    setOtType(event.target.value as "" | "broken");
+                    setHalf("");
+                    setFrom("");
+                    setTo("");
+                  }}
                   className={FIELD}
-                />
-              </Label>
-            )}
-          </>
-        )}
-        <Label
-          text={kind === "eod" ? "Purpose or project *" : kind === "incident" ? "What happened *" : "What it was for *"}
-          error={action.at("reason")}
-        >
-          <textarea
-            rows={kind === "incident" ? 3 : 1}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            className={FIELD}
-            placeholder={
-              kind === "ot"
-                ? "Stock count"
-                : kind === "wfh"
-                  ? "Monthly reports"
-                  : kind === "eod"
-                    ? "Hospital accounts in Pasay"
-                    : kind === "incident"
-                      ? "Describe the incident"
-                      : "Meeting with the pharmacy head"
-            }
-          />
-        </Label>
-        {kind === "incident" && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label text='Who was involved * ("None" if no one else)' error={action.at("persons")}>
-              <textarea
-                rows={2}
-                value={incident.persons}
-                onChange={(event) => setIncident({ ...incident, persons: event.target.value })}
-                className={FIELD}
-              />
-            </Label>
-            <Label text='What was done at once * ("None" if nothing)' error={action.at("action")}>
-              <textarea
-                rows={2}
-                value={incident.action}
-                onChange={(event) => setIncident({ ...incident, action: event.target.value })}
-                className={FIELD}
-              />
-            </Label>
-          </div>
-        )}
-        {kind === "eod" && (
-          <div className="flex flex-col gap-2">
-            <div className="text-xs font-semibold text-slate-600">Activities *</div>
-            {activities.map((one, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited in place.
-              <div key={index} className="grid gap-2 sm:grid-cols-[6rem_6rem_1fr_8rem_auto]">
-                <input
-                  type="time"
-                  aria-label="Time in"
-                  value={one.timeIn}
-                  onChange={(event) => setActivity(index, { timeIn: event.target.value })}
-                  className={FIELD}
-                />
-                <input
-                  type="time"
-                  aria-label="Time out"
-                  value={one.timeOut}
-                  onChange={(event) => setActivity(index, { timeOut: event.target.value })}
-                  className={FIELD}
-                />
-                <input
-                  aria-label="What was done"
-                  placeholder="What was done"
-                  value={one.details}
-                  onChange={(event) => setActivity(index, { details: event.target.value })}
-                  className={FIELD}
-                />
-                <input
-                  aria-label="Where"
-                  placeholder="Where"
-                  value={one.location ?? ""}
-                  onChange={(event) => setActivity(index, { location: event.target.value || null })}
-                  className={FIELD}
-                />
-                <Button
-                  small
-                  variant="quiet"
-                  aria-label="Take this activity off"
-                  disabled={activities.length === 1}
-                  onClick={() => setActivities((now) => now.filter((_, at) => at !== index))}
                 >
-                  <X size={14} />
-                </Button>
-              </div>
-            ))}
-            <div>
-              <Button small onClick={() => setActivities((now) => [...now, blankActivity()])}>
-                <Plus size={14} /> Another activity
-              </Button>
-            </div>
-            {action.at("activities") && <span className="text-xs text-rose-700">{action.at("activities")}</span>}
-          </div>
-        )}
+                  {!otDay.data && <option value="none">{day ? "Checking the date…" : "Choose the date first…"}</option>}
+                  {otDay.data && <option value="">{otDay.data.label}</option>}
+                  {otDay.data && <option value="broken">{OT_WORDS.broken}</option>}
+                </select>
+                {otType === "broken" && <Helper>Broken Time: enter your own From and To. The same rules apply.</Helper>}
+                {action.at("otType") && <span className="text-xs text-rose-700">{action.at("otType")}</span>}
+              </Step>
+              {regular && otDay.data && (
+                <Step n={3} label="Before or after work" hint="choose morning or afternoon." current={current}>
+                  <div role="radiogroup" aria-label="Before or after work" className="grid grid-cols-2 gap-3">
+                    {(
+                      [
+                        ["am", Sunrise, "Morning", `Before work, ends at ${clockOf(otDay.data.workStart)}`],
+                        ["pm", Sunset, "Afternoon", `After work, starts at ${clockOf(otDay.data.workEnd)}`],
+                      ] as const
+                    ).map(([key, Icon, title, note]) => {
+                      const picked = half === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="radio"
+                          aria-checked={picked}
+                          onClick={() => setHalf(key)}
+                          className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition ${
+                            picked ? "border-brand bg-brand/5 ring-2 ring-brand/15" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className={`grid size-8 shrink-0 place-items-center rounded-full ${picked ? "bg-brand text-white" : "bg-slate-100 text-slate-500"}`}>
+                            <Icon className="size-4" />
+                          </span>
+                          <span className="flex min-w-0 flex-col">
+                            <span className={`text-sm font-semibold ${picked ? "text-slate-900" : "text-slate-700"}`}>{title}</span>
+                            <span className="text-xs text-slate-500">{note}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Step>
+              )}
+              <Step n={sTime} label="Time of overtime" hint="enter the time." current={current}>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1">
+                    <TimeInput
+                      value={from}
+                      step={30}
+                      startAt={regular && half === "am" ? "00:00" : otDay.data?.workEnd}
+                      disabled={!otDay.data || (regular && half !== "am")}
+                      onChange={setFrom}
+                    />
+                    <Helper>from</Helper>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <TimeInput
+                      value={to}
+                      step={30}
+                      startAt={from || otDay.data?.workEnd}
+                      disabled={!otDay.data || (regular && half !== "pm")}
+                      onChange={setTo}
+                    />
+                    <Helper>to</Helper>
+                  </label>
+                </div>
+                {worked && "error" in worked && (
+                  <span className="text-xs text-rose-700">{worked.error} After the first hour, overtime counts in 30-minute steps.</span>
+                )}
+                {worked && !("error" in worked) && (
+                  <span className="text-sm text-slate-700">
+                    Total: <strong>{hoursOf(worked.minutes)}</strong>
+                    {worked.nightMinutes ? ` (${hoursOf(worked.minutes - worked.nightMinutes)} regular, ${hoursOf(worked.nightMinutes)} night differential)` : ""}
+                    {worked.lunchMinutes ? ". Less 1 hour for lunch." : ""}
+                  </span>
+                )}
+                {(action.at("to") ?? action.at("from")) && <span className="text-xs text-rose-700">{action.at("to") ?? action.at("from")}</span>}
+              </Step>
+              <Step n={sTime + 1} label="Reason for overtime" hint="state the specific operational necessity." current={current}>
+                <textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} className={`${FIELD} h-auto py-2`} placeholder="e.g. Month-end inventory count" />
+                {action.at("reason") && <span className="text-xs text-rose-700">{action.at("reason")}</span>}
+              </Step>
+            </>
+          )}
+        </div>
         <Problem
-          message={action.general([
-            "kind",
-            "day",
-            "from",
-            "to",
-            "place",
-            "reason",
-            "otType",
-            "forPersonId",
-            "activities",
-            "time",
-            "location",
-            "type",
-            "otherText",
-            "persons",
-            "action",
-          ])}
+          message={action.general(["day", "from", "to", "reason", "otType", "forPersonId", "stops", "activities", "persons"])}
         />
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Sending…" : line ? "Send again" : "File the form"}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
+          {!checked && missing.length > 0 && (
+            <span className="mr-auto text-xs text-slate-500">
+              Still needed: <span className="font-medium text-slate-700">{missing.join(", ")}</span>
+            </span>
+          )}
+          {checked ? (
+            <>
+              <Button onClick={() => setChecked(false)} disabled={action.busy}>
+                Edit answers
+              </Button>
+              <Button onClick={() => setPreviewing(input())} disabled={action.busy}>
+                Preview form
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose} disabled={action.busy}>
+              Cancel
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={action.busy || (!checked && missing.length > 0)}
+            title={!checked && missing.length ? "Answer every step first" : undefined}
+          >
+            {!checked ? "Confirm" : action.busy ? "Sending…" : line ? "Send again" : "Send"}
           </Button>
         </div>
       </form>
+      {drawing && <SignatureDialog start={drawing} onClose={() => setDrawing(null)} />}
+      {previewing && <WordForm title="Preview — not sent yet" load={() => previewForm(previewing)} onClose={() => setPreviewing(null)} />}
     </Dialog>
   );
 }

@@ -267,10 +267,14 @@ function dayOf(
   // An approved official business or work from home covers the day; overtime adds its hours.
   const covering = forms.find((one) => one.day === day && one.kind !== "ot") ?? null;
   const form = covering?.kind === "ob" || covering?.kind === "wfh" ? covering.kind : null;
+  // Work from home, and official business filed by the day (whole or half, HR Portal), count the
+  // working day; an older official business counts its hours.
   const formMinutes = covering
     ? covering.kind === "wfh"
       ? dayMinutes(schedule) - schedule.breakMinutes
-      : formSpan(covering)
+      : covering.weight
+        ? Math.round((dayMinutes(schedule) - schedule.breakMinutes) * covering.weight)
+        : formSpan(covering)
     : 0;
   const overtime = forms
     .filter((one) => one.day === day && one.kind === "ot")
@@ -363,6 +367,8 @@ type FormRow = {
   /** Overtime: its type and its night part (10 PM to 6 AM), null on rows from before them. */
   otType?: OtType | null;
   night?: number | null;
+  /** Official business: the day it takes (1 whole, 0.5 half); null on rows from before it. */
+  weight?: number | null;
 };
 
 /** The minutes from a form's start to its end ("HH:MM"). */
@@ -388,7 +394,7 @@ async function formsOf(
     db,
     sql`select person_id::int as "personId", kind, to_char(day, 'YYYY-MM-DD') as day,
         to_char(from_time, 'HH24:MI') as "from", to_char(to_time, 'HH24:MI') as "to", ot_minutes as minutes,
-        ot_type as "otType", ot_night_minutes as night
+        ot_type as "otType", ot_night_minutes as night, (details->>'dayWeight')::float8 as weight
       from hr_form where status = 'approved' and kind in ('ob', 'wfh', 'ot') and day between ${from}::date and ${to}::date
         and person_id in (${sql.join(
           ids.map((id) => sql`${id}`),

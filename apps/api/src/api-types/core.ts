@@ -113,6 +113,9 @@ export type Me = {
   works?: SeatWorks | null;
   /** They open Field (PLAN 50): a field MedRep, or a lead or head with field people under them. */
   field?: boolean;
+  /** Someone at work reports to them, or names them their second approver: a supervisor whatever
+   *  their role, with My Team (Leave Requests, Form Requests) as in the HR Portal. */
+  supervises?: boolean;
   /** The CEO or Admin looking as this person (read only), when it is that. */
   viewedBy?: { id: number; name: string; role: string } | null;
   /** The Admin acting through this account after typing its own password again (docs/PLAN.md 34):

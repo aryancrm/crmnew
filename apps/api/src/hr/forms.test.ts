@@ -9,6 +9,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
+import { aheadDay, moveForm, obStops, oneActivity, signEveryone } from "./sign-for-tests";
 import type { AttendanceMonth, AttendanceReport, FormLine, FormList, Me } from "../types";
 import { DEFAULT_SCHEDULE, isWorkDay } from "./work-time";
 
@@ -37,6 +38,7 @@ beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
   await migrate(db);
   await seedDemo(db, PASSWORD);
+  await signEveryone(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of ["ryan", "daniel", "naresh", "fiona", "helen"]) {
     const response = await app.request("/api/auth/login", {
@@ -60,20 +62,32 @@ beforeAll(async () => {
 });
 
 describe("HR forms", () => {
-  it("asks for the hours and the place of official business; one of a kind a day", async () => {
-    const ob = { kind: "ob", day: past[0], from: "09:00", to: "12:00", reason: "Hospital meeting" };
+  it("asks for the itinerary of official business, today or later; one of a kind a day", async () => {
+    const ob = { kind: "ob", day: aheadDay(), reason: "" };
     expect((await send("ryan", "/api/hr/forms", ob)).status).toBe(400);
     expect(
-      (await send("ryan", "/api/hr/forms", { ...ob, place: "Pasay General", to: "08:00" })).status,
-    ).toBe(400);
-    expect((await send("ryan", "/api/hr/forms", { ...ob, place: "Pasay General" })).status).toBe(
-      200,
-    );
-    expect((await send("ryan", "/api/hr/forms", { ...ob, place: "Elsewhere" })).status).toBe(409);
-    expect(
-      (await send("ryan", "/api/hr/forms", { kind: "wfh", day: past[1], reason: "Reports" }))
+      (await send("ryan", "/api/hr/forms", { ...ob, stops: obStops("Pasay General", "Meeting", "09:00", "08:00") }))
         .status,
-    ).toBe(200);
+    ).toBe(400);
+    expect((await send("ryan", "/api/hr/forms", { ...ob, stops: [{ to: "Pasay General", purpose: "", departure: "09:00" }] })).status).toBe(400);
+    // A past day is refused: official business is filed for today or later.
+    expect((await send("ryan", "/api/hr/forms", { ...ob, day: past[0], stops: obStops() })).status).toBe(400);
+    const filed = await send("ryan", "/api/hr/forms", { ...ob, stops: obStops() });
+    expect(filed.status).toBe(200);
+    expect((await send("ryan", "/api/hr/forms", { ...ob, stops: obStops("Elsewhere") })).status).toBe(409);
+    // Attendance is checked on past days: moved there once filed.
+    await moveForm(db, ((await filed.json()) as { id: number }).id, past[0] as string);
+    expect(
+      (await send("ryan", "/api/hr/forms", { kind: "wfh", day: aheadDay(), reason: "Reports" })).status,
+    ).toBe(400);
+    const wfh = await send("ryan", "/api/hr/forms", {
+      kind: "wfh",
+      day: aheadDay(),
+      reason: "Reports",
+      activities: oneActivity(),
+    });
+    expect(wfh.status).toBe(200);
+    await moveForm(db, ((await wfh.json()) as { id: number }).id, past[1] as string);
     expect(
       (
         await send("ryan", "/api/hr/forms", {
@@ -111,10 +125,11 @@ describe("HR forms", () => {
       "helen",
       `/api/hr/attendance/${ids.ryan}?month=${(past[0] as string).slice(0, 7)}`,
     );
+    // Official business filed for the whole day counts the working day, like work from home.
     expect(month.days.find((one) => one.day === past[0])).toMatchObject({
       form: "ob",
       absent: false,
-      workedMinutes: 180,
+      workedMinutes: 8 * 60,
     });
     if ((past[1] as string).slice(0, 7) === (past[0] as string).slice(0, 7))
       expect(month.days.find((one) => one.day === past[1])).toMatchObject({
@@ -136,8 +151,14 @@ describe("HR forms", () => {
 
   it("sends a form from someone under the CEO to HR; refusing needs a word; cancelling", async () => {
     expect(
-      (await send("fiona", "/api/hr/forms", { kind: "wfh", day: past[2], reason: "Closing books" }))
-        .status,
+      (
+        await send("fiona", "/api/hr/forms", {
+          kind: "wfh",
+          day: aheadDay(),
+          reason: "Closing books",
+          activities: oneActivity("Closing books"),
+        })
+      ).status,
     ).toBe(200);
     expect((await read<FormList>("daniel", "/api/hr/forms/list?view=waiting")).lines).toEqual([]);
     expect((await decideFirst("helen", false)).status).toBe(400);

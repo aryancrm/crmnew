@@ -413,6 +413,44 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       leave has its days". Kept from our own rules where PLAN 12.13 says more than the HR Portal:
       leave up to a month back (the HR Portal: sick leave two days back). HR's own recording of
       leave stays a first and a last day. Still to come with Date Openings: HR opening past dates.
+  12. *Supervisors by Reports to, whatever their role* (the user, 21 Dec: "make it visible to all
+      supervisors that are added to the employee as reports to"; the HR Portal's rule; **done**):
+      whoever someone at work reports to sees and decides their leave, forms and attendance requests
+      on Leave Requests and Form Requests, not only a team lead or head (an Office staff, Finance or
+      HR person with people under them was refused the lists, though the requests went to them). The
+      second approver HR names on a record now gets the person's forms too, with the bell (they had
+      only their leave); the first of the two to decide closes it; never on a form that goes straight
+      to HR. Such supervisors get My Team (Leave Requests, Form Requests) in their Employee portal.
+      Test: `hr/supervisors.test.ts`. Up to five approvers on one record: step 13.
+  13. *The employee record as the HR Portal's View details* (the user, 22 Dec: "copy that exact one
+      first and what needed to be answered"; **done**): the person's page on HR's desk has the HR
+      Portal's four tabs (Employment, Personal & Contact, Credits, Compensation & IDs) with its cards,
+      fields and names in its order, edited in place (Edit, then Save or Cancel on top). It asks what
+      the HR Portal asked: the employee ID, the first and the last name; the name is kept in parts
+      (the profile's), so the person's profile opens filled in. The HR Portal's fields the record
+      lacked are added (migration 0221): training date, new designation, position category, the
+      onboarding papers done or pending, Zoho / work / personal email (up to three each), contact
+      number, current address, a third gender, the reasons for leaving. **Reports To** is picked by
+      HR as in the HR Portal (the user chose "pick by hand"): a supervisor and up to four more
+      approvers (`hr_approver`), never the CEO or the Admin; each gets the person's leave and forms
+      with the bell and sees them on Leave Requests and Form Requests, the first to decide closes it;
+      a leave keeps the approvers past the second it was filed with (`person_leave.more_approver_ids`),
+      a form reads them as they are now. Nobody picked: the company chart's supervisor and the second
+      approver, as before. Kept as our own page (the user's choice), with job history, papers and the
+      trail below. Not yet: each look at pay and IDs recorded (step 8); the Time In / Time Out stay
+      the person's work schedule (Change schedule). Test: `hr/reports-to.test.ts`.
+  14. *My Leave in the HR Portal's two tabs* (the user, 22 Dec; **done**): **My Leave** (the credits,
+      HR's changes, and the leave still waiting) and **History (N)** (every leave, ten a page, with a
+      chip per status: All, Pending, Approved, Rejected, Cancelled, Revoked; our pills' words). The HR
+      Portal's Returned chip waits for returning a leave to the person. A supervisor's team pages
+      (Attendance Today, Leave Requests, Form Requests) now open in the Employee portal, where their
+      My Team is: a Head clicking Leave Requests was taken into Sales Hub.
+      Each leave is the HR Portal's card with **Details** (the user, 22 Dec: "it has a view details"):
+      the window lists its days (each whole or half, and without pay), pay, reason, documents, filed,
+      routed to, the decision and a revoke; Cancel request and Revoke leave sit there and ask first
+      (the revoke's reason typed in the window, no more browser prompt); Print for approved leave.
+      Leave Requests has the same Details for every supervisor and HR (the HR Portal's Approve ·
+      Reject · Details): the person on top with their attendance month, Approve, or Reject with a reason.
 
    Waiting for Aryan's or HR's yes: overtime decided by the supervisor and then HR; HR's own payslip
    PDFs or the CRM's payslips; recruitment and interns; emails; where Getmeds Philippines' staff go.
@@ -435,6 +473,10 @@ Step 1 needs none of these; step 2 onward does.
    rates, the clearance desks and the forms HR still uses.
 4. **People across the two systems:** matched by employee ID (`2MG-228`), never by name. Who fills in
    the IDs the CRM has not got yet (PEOPLE-2026: none were found on 17 Nov)?
+   *Local copy, 22 Dec:* the HR Portal's records (12 Dec export) brought into 112 matched people's HR
+   records on this computer with `scripts/import-hr-portal.ts` (the match list, three wrong matches
+   left out or put right, saved through Edit record as HR); pay, position, schedule and leave left as
+   they were. Not yet on the live site.
 
 ## Later, after HR's desk
 

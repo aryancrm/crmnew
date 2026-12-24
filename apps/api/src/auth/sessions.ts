@@ -169,6 +169,11 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
       // Office or field (docs/PLAN.md 29): their main seat's, else their channel's.
       works: sql<SeatWorks | null>`person_works(${person.id})`,
       field: sql<boolean>`coalesce(in_field_team(${person.id}), false)`,
+      // A supervisor by the HR Portal's rule: someone at work reports to them, or names them second
+      // approver (their requests come to them, whatever their role).
+      supervises: sql<boolean>`(exists (select 1 from person q where q.reports_to = ${person.id} and q.active and q.id <> ${person.id})
+        or exists (select 1 from employee e join person q on q.id = e.person_id where e.second_approver_id = ${person.id} and q.active)
+        or exists (select 1 from hr_approver a join person q on q.id = a.person_id where a.approver_id = ${person.id} and q.active))`,
       // The Divisions their orders carry: their seats' own (migration 0114), the main seat's first.
       seatDivisions: sql<string[] | null>`(select array_agg(seat_division(h.seat_id) order by (h.kind = 'holder') desc, s.lead desc, h.starts_on, h.id)
         from seat_holder h join seat s on s.id = h.seat_id and s.active
@@ -242,6 +247,7 @@ export async function whoIs(db: Database, token: string): Promise<Me | null> {
     business: row.businessCode ?? null,
     works: row.works ?? null,
     field: row.field === true,
+    supervises: row.supervises === true,
     divisions: divisionsOf(row.seatDivisions, row.channelDivision ?? CHANNEL_DIVISION[row.channelCode ?? ""] ?? null),
     // An old seller door's session reads as Sales Hub (PLAN 47).
     workspace: row.workspace ? doorKey(row.workspace) : null,

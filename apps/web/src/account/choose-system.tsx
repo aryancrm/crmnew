@@ -193,7 +193,7 @@ export function ChooseSystem() {
                   <li key={one.key} className="flex items-center hover:bg-[#f7f8fa]">
                     <button
                       type="button"
-                      onClick={() => setChosen(one.email ?? "")}
+                      onClick={() => setChosen(one.login ?? one.email ?? "")}
                       className="flex min-h-16 min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-left"
                     >
                       <Avatar person={{ id: one.id, name: one.name, photo: null }} />

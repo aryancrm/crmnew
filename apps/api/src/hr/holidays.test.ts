@@ -13,6 +13,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
+import { signEveryone } from "./sign-for-tests";
 import type { AttendanceMonth, HolidayYear, HrHistory, HrPerson, Me } from "../types";
 import { holidaysIn } from "../scores/service";
 import { holidaysOf, localApplies, placesOf, townFromName, townList, townOnList } from "./holidays";
@@ -55,6 +56,7 @@ beforeAll(async () => {
   db = openDatabase({ dir: "memory" });
   await migrate(db);
   await seedDemo(db, PASSWORD);
+  await signEveryone(db);
   app = createApp(db, { webUrl: "http://localhost:5180" });
   for (const name of ["ryan", "daniel", "naresh", "helen", "admin"]) {
     const response = await app.request("/api/auth/login", {

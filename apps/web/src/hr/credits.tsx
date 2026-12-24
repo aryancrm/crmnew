@@ -1,7 +1,7 @@
 // A person's leave credits on HR's page of them: the year's ledger for vacation and sick leave
 // (opening days, HR's adjustments, used, waiting, left), HR's lines (each with its reason, a wrong
-// one reversed by another, never changed), and the second approver of their leave. And the
-// year-end report: each person's unused vacation leave and the half that converts to pay.
+// one reversed by another, never changed). Who approves their leave is the record's Reports To
+// (22 Dec 2026, the HR Portal's: a supervisor and up to four more). And the year-end report: each person's unused vacation leave and the half that converts to pay.
 
 import type { LeaveBalance, LeaveCredits, VlConversion } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,7 +69,6 @@ export function LeaveCreditsBox({ personId }: { personId: number }) {
             <Ledger label="Vacation leave" balance={data.vl} />
             <Ledger label="Sick leave" balance={data.sl} />
           </div>
-          <SecondApprover data={data} />
           {data.lines.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100 text-sm">
               {data.lines.map((line) => (
@@ -102,42 +101,6 @@ export function LeaveCreditsBox({ personId }: { personId: number }) {
   );
 }
 
-function SecondApprover({ data }: { data: LeaveCredits }) {
-  const queries = useQueryClient();
-  const action = useAction();
-  const pick = (value: string) =>
-    action.run(async () => {
-      await api(`/api/hr/people/${data.personId}/second-approver`, {
-        body: { personId: value ? Number(value) : null },
-      });
-      await queries.invalidateQueries({ queryKey: ["hr", "credits", data.personId] });
-    });
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-slate-500">Second approver of leave:</span>
-      {data.can.adjust ? (
-        <select
-          value={data.secondApprover?.id ?? ""}
-          disabled={action.busy}
-          onChange={(event) => void pick(event.target.value)}
-          className={`${FIELD} max-w-64`}
-        >
-          <option value="">None</option>
-          {data.approvers.map((one) => (
-            <option key={one.id} value={one.id}>
-              {one.name}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <span className="font-medium text-slate-900">{data.secondApprover?.name ?? "None"}</span>
-      )}
-      <span className="text-xs text-slate-500">They decide this person's leave too; the first to decide closes it.</span>
-      <Problem message={action.problem?.message} />
-    </div>
-  );
-}
-
 function AdjustDialog({ data, onClose }: { data: LeaveCredits; onClose: () => void }) {
   const queries = useQueryClient();
   const action = useAction();
@@ -159,7 +122,7 @@ function AdjustDialog({ data, onClose }: { data: LeaveCredits; onClose: () => vo
   return (
     <Dialog
       title={`Adjust ${data.name}'s ${data.year} credits`}
-      sub="Add days (2) or take them off (-1); half days allowed. A wrong line is reversed, never changed."
+      sub="Enter days to add (2) or deduct (-1); half days are allowed. An incorrect entry is reversed, never edited."
       onClose={onClose}
       busy={action.busy}
     >

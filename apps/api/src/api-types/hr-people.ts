@@ -59,7 +59,17 @@ export type HrPerson = {
   } | null;
   /** Every seat they have held, newest first. */
   history: { title: string; team: string; from: string; to: string | null; why: string | null }[];
+  /** Reports To (the HR Portal's, 22 Dec 2026): whom their leave and forms go to, in order, the
+   *  first to decide closing it. `picked`: HR picked them on the record; else the company chart's
+   *  supervisor and the second approver. Empty: their requests go to HR. */
+  reportsTo: { people: { id: number; name: string }[]; picked: boolean };
+  /** Whom HR may pick in Reports To: everyone at work but the person, the CEO and the Admin. */
+  approverChoices: { id: number; name: string }[];
   record: {
+    /** Their name in parts (the profile's; a two-word name is split when none was saved). */
+    firstName: string;
+    middleName: string | null;
+    lastName: string;
     company: Company;
     employeeCode: string | null;
     classification: Classification;
@@ -67,12 +77,23 @@ export type HrPerson = {
     department: string | null;
     hireDate: string;
     regularizedOn: string | null;
+    trainingDate: string | null;
+    newDesignation: string | null;
+    positionCategory: string | null;
+    contractStatus: PaperStatus | null;
+    jobDescriptionStatus: PaperStatus | null;
+    companyRulesStatus: PaperStatus | null;
     leftOn: string | null;
     leftReason: string | null;
     mobile: string | null;
+    contactNumber: string | null;
+    /** Up to three addresses each, "first / second / third". */
+    zohoEmail: string | null;
+    workEmail: string | null;
     personalEmail: string | null;
     birthDate: string | null;
     address: string | null;
+    currentAddress: string | null;
     emergencyName: string | null;
     emergencyPhone: string | null;
     emergencyRelation: string | null;
@@ -117,7 +138,9 @@ export type HrPerson = {
   career: { at: string; what: string }[];
 };
 
-export type Gender = "female" | "male";
+export type Gender = "female" | "male" | "other";
+/** An onboarding paper (contract, job description, company rules): done or pending. */
+export type PaperStatus = "done" | "pending";
 export type CivilStatus = "single" | "married" | "widowed" | "separated";
 export type WorkArrangement = "office" | "field" | "hybrid" | "remote";
 /** The positions a record may say: HR keeps the list (archived ones stay on old records). */
@@ -167,6 +190,11 @@ export type HrHistory = {
 };
 
 export type HrRecordInput = Partial<{
+  firstName: string;
+  middleName: string | null;
+  lastName: string;
+  /** Reports To: up to five people, in order (empty: back to the company chart). */
+  reportsTo: number[];
   company: Company;
   employeeCode: string | null;
   classification: Classification;
@@ -174,10 +202,22 @@ export type HrRecordInput = Partial<{
   department: string | null;
   hireDate: string;
   regularizedOn: string | null;
+  trainingDate: string | null;
+  newDesignation: string | null;
+  positionCategory: string | null;
+  contractStatus: PaperStatus | null;
+  jobDescriptionStatus: PaperStatus | null;
+  companyRulesStatus: PaperStatus | null;
+  leftOn: string | null;
+  leftReason: string | null;
   mobile: string | null;
+  contactNumber: string | null;
+  zohoEmail: string | null;
+  workEmail: string | null;
   personalEmail: string | null;
   birthDate: string | null;
   address: string | null;
+  currentAddress: string | null;
   emergencyName: string | null;
   emergencyPhone: string | null;
   emergencyRelation: string | null;

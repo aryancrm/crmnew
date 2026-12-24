@@ -1,6 +1,6 @@
-// Leave asked for by people themselves. A request waits for whom the person reports to (HR when
-// that is the CEO, the Admin or nobody), and for the second approver HR may name on the record:
-// the first of them to decide closes it. HR may decide any (its backup). Vacation and sick leave
+// Leave asked for by people themselves. A request waits for the people in the person's Reports To
+// (picked by HR on the record, up to five; else whom the chart puts above them and the second
+// approver; HR when that is nobody, the CEO or the Admin): the first of them to decide closes it. HR may decide any (its backup). Vacation and sick leave
 // come from the year's credits: the opening days (regular employees 10 VL and 10 SL; probationary
 // staff, part-timers and interns ask for leave without pay) plus HR's adjustments (credits.ts),
 // less what was used; a request past what is left is refused with what is left. Vacation leave
@@ -93,34 +93,77 @@ const dayWords = (day: string) =>
 export const spanWords = (from: string, to: string) =>
   from === to ? dayWords(from) : `${dayWords(from)} – ${dayWords(to)}`;
 
-/** Whom a person's request waits for: whom they report to, unless that is the CEO, the Admin,
- *  or nobody at work (then HR, null). */
-export async function approverOf(
-  db: Runner,
-  personId: number,
-): Promise<{ id: number; name: string } | null> {
-  const [boss] = await rows<{ id: number; name: string }>(
+type Named = { id: number; name: string };
+
+/**
+ * Whom a person's requests go to, in order (the HR Portal's Reports To, 22 Dec 2026): the people HR
+ * picked on the record (a supervisor and up to four more), or, when nobody was picked, whom the
+ * company chart puts above them and the second approver HR named. Never the CEO or the Admin, the
+ * person themselves, or anyone not at work; `first` null: the requests go to HR. Picked people all
+ * get the request; the first of them to decide closes it.
+ */
+export async function approversOf(db: Runner, personId: number): Promise<{ first: Named | null; others: Named[]; picked: boolean }> {
+  const picked = await rows<Named & { ok: boolean }>(
+    db,
+    sql`select b.id::int as id, b.name, (b.active and b.role not in ('ceo', 'admin')) as ok
+      from hr_approver a join person b on b.id = a.approver_id
+      where a.person_id = ${personId} and b.id <> ${personId} order by a.place`,
+  );
+  if (picked.length) {
+    const fit = picked.filter((one) => one.ok).map(({ id, name }) => ({ id, name }));
+    return { first: fit[0] ?? null, others: fit.slice(1), picked: true };
+  }
+  const [boss] = await rows<Named>(
     db,
     sql`select b.id::int as id, b.name from person p join person b on b.id = p.reports_to
       where p.id = ${personId} and b.active and b.role not in ('ceo', 'admin')`,
   );
-  return boss ?? null;
-}
-
-/** The second approver HR named on a person's record, when they are at work (never the person,
- *  never the first approver again). */
-export async function secondApproverOf(
-  db: Runner,
-  personId: number,
-  firstId: number | null,
-): Promise<{ id: number; name: string } | null> {
-  const [second] = await rows<{ id: number; name: string }>(
+  const [second] = await rows<Named>(
     db,
     sql`select s.id::int as id, s.name from employee e join person s on s.id = e.second_approver_id
       where e.person_id = ${personId} and s.active and s.id <> ${personId}`,
   );
-  return second && second.id !== firstId ? second : null;
+  return {
+    first: boss ?? null,
+    others: second && second.id !== boss?.id ? [second] : [],
+    picked: false,
+  };
 }
+
+/** Whom a person's request waits for first (null: HR). */
+export async function approverOf(db: Runner, personId: number): Promise<Named | null> {
+  return (await approversOf(db, personId)).first;
+}
+
+/** The second approver: the next one in Reports To (never the person, never the first again). */
+export async function secondApproverOf(db: Runner, personId: number, firstId: number | null): Promise<Named | null> {
+  return (await approversOf(db, personId)).others.find((one) => one.id !== firstId) ?? null;
+}
+
+/** The approvers after the second (Reports To's places 3 to 5). */
+export async function moreApproversOf(db: Runner, personId: number): Promise<Named[]> {
+  return (await approversOf(db, personId)).others.slice(1);
+}
+
+/** Whether anyone at work reports to this person (on the company chart, or picked in their Reports
+ *  To): then they are a supervisor, whatever their role (the HR Portal's rule: whoever is named in
+ *  someone's Reports To decides their requests). */
+export async function hasReports(db: Runner, me: Me): Promise<boolean> {
+  return (
+    (
+      await rows<{ id: number }>(
+        db,
+        sql`select id::int as id from person where reports_to = ${me.id} and active and id <> ${me.id}
+          union all select a.person_id::int from hr_approver a join person q on q.id = a.person_id
+            where a.approver_id = ${me.id} and q.active
+          limit 1`,
+      )
+    ).length > 0
+  );
+}
+
+/** The people who picked this person in their Reports To (SQL, for the lists' scope). */
+export const pickedBy = (meId: number) => sql`(select a.person_id from hr_approver a where a.approver_id = ${meId})`;
 
 /** Whether `personId` is in `leadId`'s team, down the line. */
 export async function inTeamOf(db: Runner, leadId: number, personId: number): Promise<boolean> {
@@ -170,6 +213,7 @@ type Row = Omit<
   team: string | null;
   approverId: number | null;
   secondApproverId: number | null;
+  moreIds: number[];
   decidedById: number | null;
 };
 
@@ -181,7 +225,9 @@ const lineColumns = (
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
   l.kind, to_char(l.from_day, 'YYYY-MM-DD') as "from", to_char(l.to_day, 'YYYY-MM-DD') as "to",
   l.half_day as "halfDay", ${leaveDatesSql("l")} as dates, l.reason, l.status, l.approver_id::int as "approverId", a.name as approver,
-  l.second_approver_id::int as "secondApproverId", s2.name as "secondApprover",
+  l.second_approver_id::int as "secondApproverId", l.more_approver_ids::int[] as "moreIds",
+  nullif(concat_ws(', ', s2.name, (select string_agg(x.name, ', ' order by u.n) from unnest(l.more_approver_ids) with ordinality u(id, n)
+    join person x on x.id = u.id)), '') as "secondApprover",
   l.decided_by::int as "decidedById", d.name as "decidedBy", ${iso("l.decided_at")} as "decidedAt", l.decision_note as "decisionNote",
   m.name as "madeBy", ${iso("l.made_at")} as "madeAt",
   rv.name as "revokedBy", ${iso("l.revoked_at")} as "revokedAt", l.revoke_reason as "revokeReason",
@@ -195,15 +241,17 @@ const fromLines = sql`from person_leave l join person p on p.id = l.person_id jo
   left join person a on a.id = l.approver_id left join person d on d.id = l.decided_by
   left join person s2 on s2.id = l.second_approver_id left join person rv on rv.id = l.revoked_by`;
 
-type Deciders = { personId: number; approverId: number | null; secondApproverId: number | null };
+type Deciders = { personId: number; approverId: number | null; secondApproverId: number | null; moreIds: number[] };
+/** Whether this person is one of whom a leave went to (any of its approvers). */
+const named = (line: Deciders, id: number) =>
+  line.approverId === id || line.secondApproverId === id || (line.moreIds ?? []).includes(id);
 
 /** Whom it waits for decides it (the first approver or the second, whoever is first), never the
  *  person themselves, never while looking as someone; HR and the Admin decide any. */
 function mayDecide(me: Me, line: Deciders & { status: string }) {
   if (line.status !== "asked" || lookingOnly(me) || me.id === line.personId) return false;
   return (
-    line.approverId === me.id ||
-    line.secondApproverId === me.id ||
+    named(line, me.id) ||
     ATTENDANCE_WRITE_ROLES.includes(me.role)
   );
 }
@@ -239,33 +287,31 @@ export async function mayReadLeave(
 ): Promise<boolean> {
   if (
     me.id === line.personId ||
-    me.id === line.approverId ||
-    me.id === line.secondApproverId ||
+    named(line, me.id) ||
     me.id === line.decidedById ||
     ATTENDANCE_ALL_ROLES.includes(me.role)
   )
     return true;
-  return LEAD_ROLES.includes(me.role) && inTeamOf(db, me.id, line.personId);
+  return inTeamOf(db, me.id, line.personId);
 }
 
-async function toLines(db: Runner, me: Me, found: Row[]): Promise<LeaveLine[]> {
+async function toLines(db: Runner, me: Me, found: Row[], teamView = false): Promise<LeaveLine[]> {
   const today = todayManila();
   return (await withDays(db, found)).map(
-    ({ personId, personName, team, approverId, secondApproverId, decidedById, ...one }) => ({
+    ({ personId, personName, team, approverId, secondApproverId, moreIds, decidedById, ...one }) => ({
       ...one,
       person: { id: personId, name: personName, team },
-      canDecide: mayDecide(me, { personId, approverId, secondApproverId, status: one.status }),
+      canDecide: mayDecide(me, { personId, approverId, secondApproverId, moreIds, status: one.status }),
       canCancel: mayCancel(me, { personId, status: one.status, from: one.from }, today),
       canRevoke: mayRevoke(me, { personId, status: one.status, from: one.from }, today),
-      // The lists already hold only what this person may read (a lead's team, everyone for HR).
+      // The lists already hold only what this person may read (a supervisor's team, everyone for HR).
       canPrint:
         one.status === "approved" &&
         (me.id === personId ||
-          me.id === approverId ||
-          me.id === secondApproverId ||
+          named({ personId, approverId, secondApproverId, moreIds }, me.id) ||
           me.id === decidedById ||
           ATTENDANCE_ALL_ROLES.includes(me.role) ||
-          LEAD_ROLES.includes(me.role)),
+          teamView),
     }),
   );
 }
@@ -373,13 +419,13 @@ export async function myLeave(db: Database, me: Me, askedYear?: number | null): 
   const year =
     askedYear && askedYear > 2000 && askedYear < 2100 ? askedYear : Number(today.slice(0, 4));
   const classification = await classificationOf(db, me.id);
-  const approver = await approverOf(db, me.id);
+  const reportsTo = await approversOf(db, me.id);
+  const approver = reportsTo.first;
   // The days the calendar offers: a month back (the most any kind goes back) to six months ahead.
   const earliest = addDays(today, -Math.max(SL_DAYS_BACK, OTHER_DAYS_BACK));
   const latest = addDays(today, LATEST_AHEAD);
-  const [balances, second, credits, schedules, holidays, title, found] = await Promise.all([
+  const [balances, credits, schedules, holidays, title, found] = await Promise.all([
     balancesOf(db, me.id, year, classification),
-    secondApproverOf(db, me.id, approver?.id ?? null),
     creditLines(db, me.id, year),
     schedulesOf(db, [me.id]),
     holidaysOf(db, [me.id], earliest, latest),
@@ -399,7 +445,8 @@ export async function myLeave(db: Database, me: Me, askedYear?: number | null): 
     balances,
     approver: approver?.name ?? "HR",
     approverTitle: title[0]?.title ?? null,
-    secondApprover: second?.name ?? null,
+    // Everyone else in their Reports To, in order.
+    secondApprover: reportsTo.others.map((one) => one.name).join(", ") || null,
     credits,
     rules: {
       vlNoticeDays: VL_NOTICE_DAYS,
@@ -493,8 +540,10 @@ export async function requestLeave(
     );
   const first = dates[0]?.day as string;
   const last = dates[dates.length - 1]?.day as string;
-  const approver = await approverOf(db, me.id);
-  const second = await secondApproverOf(db, me.id, approver?.id ?? null);
+  const reportsTo = await approversOf(db, me.id);
+  const approver = reportsTo.first;
+  const second = reportsTo.others[0] ?? null;
+  const more = reportsTo.others.slice(1);
   // Kept before the transaction, so a slow upload never holds a lock.
   const kept: KeptFile[] = [];
   for (const file of files)
@@ -541,9 +590,10 @@ export async function requestLeave(
     const [line] = await rows<{ id: number }>(
       tx,
       sql`insert into person_leave (person_id, kind, from_day, to_day, half_day, reason, status, approver_id,
-          second_approver_id, made_by)
+          second_approver_id, more_approver_ids, made_by)
         values (${me.id}, ${input.kind}, ${first}::date, ${last}::date, ${halfDay}, ${reason},
-          'asked', ${approver?.id ?? null}, ${second?.id ?? null}, ${me.id})
+          'asked', ${approver?.id ?? null}, ${second?.id ?? null},
+          ${`{${more.map((one) => one.id).join(",")}}`}::bigint[], ${me.id})
         returning id::int as id`,
     );
     const id = line?.id as number;
@@ -558,6 +608,7 @@ export async function requestLeave(
       to: [
         ...(approver ? [approver.id] : await peopleIn(tx, ["hr"])),
         ...(second ? [second.id] : []),
+        ...more.map((one) => one.id),
       ],
       kind: "leave_request",
       title: `${me.name} asks for ${KIND_WORDS[input.kind]}: ${datesWords(dates)}${unpaid ? ` (${unpaid} without pay)` : ""}`,
@@ -597,7 +648,7 @@ export async function decideLeave(
     >(
       tx,
       sql`select person_id::int as "personId", approver_id::int as "approverId",
-          second_approver_id::int as "secondApproverId", status, kind,
+          second_approver_id::int as "secondApproverId", more_approver_ids::int[] as "moreIds", status, kind,
           to_char(from_day, 'YYYY-MM-DD') as "from", to_char(to_day, 'YYYY-MM-DD') as "to"
         from person_leave where id = ${leaveId} for update`,
     );
@@ -608,7 +659,7 @@ export async function decideLeave(
       throw new Refusal(
         403,
         "not_allowed",
-        "Leave is decided by whom the person reports to, the second approver, or HR.",
+        "Leave is decided by the people in the person's Reports To, or HR.",
       );
     await tx.execute(
       sql`update person_leave set status = ${input.approve ? "approved" : "refused"}, decided_by = ${me.id},
@@ -666,7 +717,7 @@ export async function revokeLeave(
     >(
       tx,
       sql`select l.person_id::int as "personId", l.approver_id::int as "approverId",
-          l.second_approver_id::int as "secondApproverId", l.status, l.kind, p.name,
+          l.second_approver_id::int as "secondApproverId", l.more_approver_ids::int[] as "moreIds", l.status, l.kind, p.name,
           to_char(l.from_day, 'YYYY-MM-DD') as "from", to_char(l.to_day, 'YYYY-MM-DD') as "to"
         from person_leave l join person p on p.id = l.person_id where l.id = ${leaveId} for update of l`,
     );
@@ -685,7 +736,7 @@ export async function revokeLeave(
       sql`update person_leave set status = 'revoked', revoked_by = ${me.id}, revoked_at = now(),
           revoke_reason = ${reason} where id = ${leaveId}`,
     );
-    const told = [line.approverId, line.secondApproverId, line.personId].filter(
+    const told = [line.approverId, line.secondApproverId, ...(line.moreIds ?? []), line.personId].filter(
       (id): id is number => id !== null && id !== me.id,
     );
     if (told.length)
@@ -701,21 +752,26 @@ export async function revokeLeave(
 }
 
 /** Whether this person is named anyone's second approver (so they see those people's leave). */
-async function isSecondApprover(db: Runner, me: Me) {
+export async function isSecondApprover(db: Runner, me: Me) {
   return (
     (
       await rows<{ id: number }>(
         db,
-        sql`select person_id::int as id from employee where second_approver_id = ${me.id} limit 1`,
+        sql`select e.person_id::int as id from employee e join person p on p.id = e.person_id
+          where e.second_approver_id = ${me.id} and p.active
+          union all select a.person_id::int from hr_approver a join person q on q.id = a.person_id
+            where a.approver_id = ${me.id} and q.active
+          limit 1`,
       )
     ).length > 0
   );
 }
 
 /**
- * Leave for HR (everyone), the CEO and Management (everyone, to read), a team lead (their team,
- * down the line) and a second approver (the people who name them). `view` waiting: what this
- * person decides; else every line of a status, newest first; `month` narrows to that month.
+ * Leave for HR (everyone), the CEO and Management (everyone, to read), a supervisor (their team,
+ * down the line: a team lead or head, or anyone someone reports to, whatever their role) and a
+ * second approver (the people who name them). `view` waiting: what this person decides; else every
+ * line of a status, newest first; `month` narrows to that month.
  */
 export async function leaveList(
   db: Database,
@@ -723,18 +779,19 @@ export async function leaveList(
   asked: { view?: string | null; month?: string | null },
 ): Promise<LeaveList> {
   const everyone = ATTENDANCE_ALL_ROLES.includes(me.role) || me.role === "management";
-  const lead = LEAD_ROLES.includes(me.role);
+  const lead = !everyone && (LEAD_ROLES.includes(me.role) || (await hasReports(db, me)));
   const second = !everyone && (await isSecondApprover(db, me));
   if (!everyone && !lead && !second)
-    throw new Refusal(403, "not_allowed", "Leave lists are for HR, team leads and the CEO.");
+    throw new Refusal(403, "not_allowed", "Leave lists are for HR, supervisors and the CEO.");
   const today = todayManila();
   const team = lead
     ? sql`l.person_id in (with recursive team as (select id from person where id = ${me.id}
-        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})`
+        union all select q.id from person q join team t on q.reports_to = t.id) select id from team where id <> ${me.id})
+        or l.person_id in ${pickedBy(me.id)}`
     : sql`false`;
   const scope = everyone
     ? sql`true`
-    : sql`(${team} or l.second_approver_id = ${me.id} or l.approver_id = ${me.id})`;
+    : sql`(${team} or l.second_approver_id = ${me.id} or l.approver_id = ${me.id} or ${me.id} = any(l.more_approver_ids))`;
   const month = asked.month && /^\d{4}-\d{2}$/.test(asked.month) ? asked.month : null;
   const inMonth = month
     ? sql`and l.from_day <= (${`${month}-01`}::date + interval '1 month' - interval '1 day') and l.to_day >= ${`${month}-01`}::date`
@@ -744,7 +801,7 @@ export async function leaveList(
     sql`select ${lineColumns(today)} ${fromLines}
       where ${scope} ${inMonth} order by l.from_day desc, l.id desc limit 500`,
   );
-  const lines = await toLines(db, me, found);
+  const lines = await toLines(db, me, found, lead);
   const view = asked.view ?? "waiting";
   const shown =
     view === "waiting"

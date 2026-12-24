@@ -77,7 +77,7 @@ describe("HR's reports", () => {
     expect(Number(count.totals?.total)).toBeGreaterThan(5);
 
     const ot = await read<HrReport>("helen", `/api/hr/reports/overtime?from=${today}&to=${today}`);
-    expect(ot.rows).toEqual([expect.objectContaining({ name: "Ryan", hours: 5, night: 1, type: "Regular day" })]);
+    expect(ot.rows).toEqual([expect.objectContaining({ name: "Ryan", hours: 5, night: 1, type: "Regular Day" })]);
 
     const due = await read<HrReport>("helen", "/api/hr/reports/due-soon?days=30");
     expect(due.rows.filter((one) => one.name === "Ryan").map((one) => one.what)).toEqual(

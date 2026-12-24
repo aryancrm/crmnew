@@ -10,7 +10,7 @@ import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { manilaToday } from "../team/range";
 import { Button, CARD, PageHead, PageState } from "../ui";
-import { LEAVE_WORDS } from "../hr/attendance-report";
+import { LEAVE_NAMES } from "../hr/attendance-report";
 
 const DOT: Record<string, string> = {
   done: "bg-emerald-500",
@@ -176,7 +176,7 @@ export function FieldCalendarPage() {
                     </span>
                     {(one.leave || one.away > 0) && (
                       <span className="truncate rounded bg-violet-50 px-1 text-[10px] font-semibold text-violet-700">
-                        {one.leave ? `${LEAVE_WORDS[one.leave]} leave` : `${one.away} out`}
+                        {one.leave ? LEAVE_NAMES[one.leave] : `${one.away} out`}
                       </span>
                     )}
                   </span>

@@ -47,11 +47,14 @@ import {
   decideForm,
   formList,
   myForms,
+  overtimeDay,
+  coworkers,
   requestForm,
   resendForm,
   returnForm,
   revokeForm,
 } from "./forms";
+import { DOCX_MIME, formDocx, previewFormDocx } from "./form-docx";
 import { formPrintout, leavePrintout, mySignature, SIGNATURE_MAX_BYTES, saveSignature } from "./print";
 import { MOVE_KINDS } from "../org/service";
 import { hrQueue } from "./queue";
@@ -135,6 +138,8 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     "/api/hr/leave/conversion",
     "/api/hr/credits/*",
     "/api/hr/print/*",
+    "/api/hr/forms/preview",
+    "/api/hr/forms/:id/docx",
     "/api/hr/documents/*",
     "/api/hr/import/*",
     "/api/hr/export/*",
@@ -320,6 +325,15 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
   app.get("/api/hr/print/leave/:id", async (c) => c.json(await leavePrintout(db, c.get("me"), idParam(c))));
   app.get("/api/hr/print/form/:id", async (c) => c.json(await formPrintout(db, c.get("me"), idParam(c))));
   app.get("/api/hr/forms/mine", async (c) => c.json({ lines: await myForms(db, c.get("me")) }));
+  // The Overtime Form's Type of OT fills itself from the date, as the HR Portal's.
+  app.get("/api/hr/forms/overtime-day", async (c) => {
+    const forId = Number(c.req.query("for") ?? "");
+    return c.json(
+      await overtimeDay(db, c.get("me"), c.req.query("day") ?? "", Number.isInteger(forId) && forId > 0 ? forId : null),
+    );
+  });
+  // The Incident Report's Persons involved: everyone at work, by name only.
+  app.get("/api/hr/forms/coworkers", async (c) => c.json(await coworkers(db, c.get("me"))));
   app.get("/api/hr/forms/list", async (c) =>
     c.json(
       await formList(db, c.get("me"), { view: c.req.query("view"), month: c.req.query("month") }),
@@ -329,7 +343,7 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     timeIn: z.string().max(5),
     timeOut: z.string().max(5),
     location: words(200),
-    details: z.string().max(2000),
+    details: z.string().max(50000),
     deadline: words(200),
     remarks: words(500),
   });
@@ -346,7 +360,20 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       })
       .nullish(),
     forPersonId: z.number().int().positive().nullish(),
-    activities: z.array(activity).max(31).nullish(),
+    stops: z
+      .array(
+        z.object({
+          from: words(300),
+          to: z.string().max(300),
+          purpose: z.string().max(300),
+          departure: z.string().max(5),
+          return: z.string().max(5).nullish(),
+        }),
+      )
+      .max(16)
+      .nullish(),
+    dayWeight: z.number().nullish(),
+    activities: z.array(activity).max(201).nullish(),
     incident: z
       .object({
         time: z.string().max(5),
@@ -364,6 +391,20 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     const input = await readBody(c, formBody);
     return c.json(await requestForm(db, c.get("me"), input));
   });
+  // The HR Portal's Word form: a preview before sending (nothing saved), and a filed form's file.
+  const docxBody = (c: Context<Env>, file: { name: string; bytes: Buffer }) =>
+    c.body(new Uint8Array(file.bytes), 200, {
+      "content-type": DOCX_MIME,
+      // A file the server writes itself, read by the preview and saved by Download: an attachment,
+      // so the file guard (files/safe-reply.ts) leaves its Word type as it is.
+      "content-disposition": `attachment; filename="${file.name.replace(/[^\w .,()-]/g, "")}"`,
+      "x-content-type-options": "nosniff",
+    });
+  app.post("/api/hr/forms/preview", async (c) => {
+    const input = await readBody(c, formBody);
+    return docxBody(c, await previewFormDocx(db, c.get("me"), input));
+  });
+  app.get("/api/hr/forms/:id/docx", async (c) => docxBody(c, await formDocx(db, c.get("me"), idParam(c))));
   app.post("/api/hr/forms/:id/decide", async (c) => {
     const input = await readBody(c, z.object({ approve: z.boolean(), note: words(300) }));
     await decideForm(db, c.get("me"), idParam(c), input);
@@ -589,11 +630,17 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
       "cache-control": "private, max-age=604800, immutable",
     });
   });
+  // An onboarding paper: done or pending (the HR Portal's Onboarding Documents).
+  const paper = z.enum(["done", "pending"], { message: "Pick done or pending." }).nullish();
   app.patch("/api/hr/people/:id", async (c) => {
     const input = await readBody(
       c,
       z
         .object({
+          firstName: z.string().max(60),
+          middleName: words(60),
+          lastName: z.string().max(60),
+          reportsTo: z.array(z.number().int().positive()).max(5, "Reports To holds up to 5 people."),
           company,
           employeeCode: words(40),
           classification,
@@ -601,14 +648,26 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
           department: words(120),
           hireDate: day,
           regularizedOn: day.nullish(),
+          trainingDate: day.nullish(),
+          newDesignation: words(120),
+          positionCategory: words(120),
+          contractStatus: paper,
+          jobDescriptionStatus: paper,
+          companyRulesStatus: paper,
+          leftOn: day.nullish(),
+          leftReason: words(200),
           mobile: words(30),
-          personalEmail: words(200),
+          contactNumber: words(30),
+          zohoEmail: words(620),
+          workEmail: words(620),
+          personalEmail: words(620),
           birthDate: day.nullish(),
           address: words(400),
+          currentAddress: words(400),
           emergencyName: words(120),
           emergencyPhone: words(30),
           emergencyRelation: words(60),
-          gender: z.enum(["female", "male"], { message: "Pick one from the list." }).nullish(),
+          gender: z.enum(["female", "male", "other"], { message: "Pick one from the list." }).nullish(),
           civilStatus: z
             .enum(["single", "married", "widowed", "separated"], { message: "Pick one from the list." })
             .nullish(),

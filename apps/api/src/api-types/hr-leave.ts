@@ -230,8 +230,19 @@ export type IncidentDetails = {
   persons: string;
   action: string;
 };
-/** What the daily accomplishment report and the incident report carry. */
-export type FormDetails = { activities: EodActivity[] } | IncidentDetails;
+/** One stop of an official business's itinerary (the HR Portal's Step 2 · Itinerary). */
+export type ObStop = {
+  from: string | null;
+  to: string;
+  purpose: string;
+  departure: string;
+  return: string | null;
+};
+/** An official business: its stops, and whether it takes the whole day or half of it. */
+export type ObDetails = { stops: ObStop[]; dayWeight: 1 | 0.5 };
+/** What official business, work from home, the daily accomplishment report and the incident
+ *  report carry (work from home and the daily report: activities). */
+export type FormDetails = { activities: EodActivity[] } | IncidentDetails | ObDetails;
 
 export type FormLine = {
   id: number;
@@ -293,7 +304,10 @@ export type FormInput = {
   otType?: OtType | null;
   /** Head Requisition: overtime a team lead or manager files for someone under them. */
   forPersonId?: number | null;
-  /** The daily report's activities. */
+  /** Official business: its itinerary (1 to 15 stops) and whole (1) or half (0.5) day. */
+  stops?: (Omit<ObStop, "from" | "return"> & { from?: string | null; return?: string | null })[] | null;
+  dayWeight?: number | null;
+  /** Work from home and the daily report: the activities. */
   activities?:
     | (Pick<EodActivity, "timeIn" | "timeOut" | "details"> & {
         location?: string | null;

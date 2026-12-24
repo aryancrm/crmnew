@@ -237,6 +237,31 @@ function StartAtTop() {
   return null;
 }
 
+/** A date, time or month box opens its calendar or list when clicked anywhere on it, not only on
+ *  the small icon (the user, 22 Dec: "The calendar should pop up when clicked the whole
+ *  placeholder"). Every such box in the app, so no screen has to remember it. */
+document.addEventListener("click", (event) => {
+  const box = event.target;
+  if (!(box instanceof HTMLInputElement)) return;
+  if (!["date", "time", "month", "datetime-local", "week"].includes(box.type)) return;
+  if (box.disabled || box.readOnly) return;
+  try {
+    box.showPicker();
+  } catch {
+    // An older browser without showPicker, or one that refuses it here: the icon still works.
+  }
+});
+
+/** A file dropped anywhere outside a box made for it does nothing. Without this the browser
+ *  opens the file in place of the app and whatever was being filled in is lost (the user,
+ *  23 Dec: a signature photo dragged onto the upload box replaced the page). Boxes that take a
+ *  dropped file handle the drop themselves and stop it before it reaches here. */
+for (const kind of ["dragover", "drop"] as const)
+  window.addEventListener(kind, (event) => {
+    const fileBox = event.target instanceof HTMLInputElement && event.target.type === "file";
+    if (!fileBox && event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+
 const root = document.getElementById("root");
 if (!root) throw new Error("No #root element.");
 
