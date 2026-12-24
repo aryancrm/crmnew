@@ -2464,9 +2464,13 @@ function HospitalPanel({
             <>
               <p className="font-semibold">
                 Our customer:{" "}
-                <Link to={`/customers/${ours.customerId}`} className="text-sky-700 hover:underline">
-                  {ours.name}
-                </Link>
+                {ours.opens ? (
+                  <Link to={`/customers/${ours.customerId}`} className="text-sky-700 hover:underline">
+                    {ours.name}
+                  </Link>
+                ) : (
+                  ours.name
+                )}
                 {ours.customerCode ? <span className="font-normal text-slate-500"> · {ours.customerCode}</span> : null}
               </p>
               <dl className="mt-1 space-y-0.5">

@@ -68,7 +68,7 @@ export function placeRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     return c.json({ place: place && (place.level === "city" || place.level === "municipality") ? placeFound(place) : null });
   });
   // Which registry hospitals are ours; one hospital's card; our customers to join to it; the join.
-  app.get("/api/places/hospital-joins", async (c) => c.json(await hospitalJoins(db)));
+  app.get("/api/places/hospital-joins", async (c) => c.json(await hospitalJoins(db, c.get("me"))));
   // The places the signed-in person works (each seat's places split on the map).
   app.get("/api/places/mine", async (c) => c.json(await myPlaces(db, c.get("me"))));
   app.get("/api/places/hospital/:code", async (c) => c.json(await hospitalCard(db, c.get("me"), c.req.param("code"))));

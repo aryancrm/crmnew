@@ -176,19 +176,19 @@ const rowColumns = (today: string) => sql`c.id::int as "customerId", c.name, c.k
     -- What they took last time: the medicines of that same last order (this CRM's or the old
     -- system's), named by the one label (lastItems below).
     case when st."lastOrigin" = 'crm'
-      then (select json_agg(json_build_object('name', md.name, 'strength', md.strength, 'qty', i.qty) order by i.id)
+      then (select json_agg(json_build_object('name', md.name, 'strength', md.strength, 'qty', i.qty, 'free', i.free) order by i.id)
          from order_item i join medicine md on md.id = i.medicine_id where i.order_id = st."lastRef")
       else (select json_agg(json_build_object('name', pi.name, 'strength', null, 'qty', pi.qty) order by pi.id)
          from past_order_item pi where pi.past_order_id = st."lastRef") end as "lastLines"`;
 
-type Line = { name: string; strength: string | null; qty: number };
+type Line = { name: string; strength: string | null; qty: number; free?: boolean };
 type RowRead = Omit<Reorders["rows"][number], "lastItems"> & { lastLines: Line[] | null };
 
 /** A row as the screens get it: its last order's medicines in words, each named once with its
  *  strength ("AnnaGet 1mg × 30", never "AnnaGet 1mg 1mg"), as every screen names a medicine. */
 const withItems = ({ lastLines, ...row }: RowRead): Reorders["rows"][number] => ({
   ...row,
-  lastItems: lastLines?.length ? lastLines.map((line) => `${medicineLabel(line.name, line.strength)} × ${line.qty}`).join(", ") : null,
+  lastItems: lastLines?.length ? lastLines.map((line) => `${medicineLabel(line.name, line.strength)} × ${line.qty}${line.free ? " (free)" : ""}`).join(", ") : null,
 });
 
 export async function reorders(

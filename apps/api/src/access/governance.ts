@@ -458,7 +458,7 @@ export function accessGovernanceRoutes(app: Hono<Env>, db: Database, signedIn: M
     return c.json({ ok: true });
   });
   app.post("/api/access/conflicts", signedIn, async (c) => {
-    const input = await readBody(c, z.object({ roleA: z.string().max(60), roleB: z.string().max(60), reason: z.string().max(300).optional(), on: z.boolean() }));
+    const input = await readBody(c, z.object({ roleA: z.string().min(1, "Pick a role.").max(60), roleB: z.string().min(1, "Pick a role.").max(60), reason: z.string().max(300).optional(), on: z.boolean() }));
     await setConflict(db, c.get("me"), input, whereFrom(c));
     return c.json({ ok: true });
   });

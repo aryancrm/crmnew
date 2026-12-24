@@ -64,7 +64,7 @@ export async function caseHistory(
       db,
       sql`select o.id::int as id, o.code, o.total::bigint::float8 as total, o.status, ${iso("o.created_at")} as at,
           o.lead_id::int as "leadId", (select p.name from person p where p.id = o.medrep_id) as seller,
-          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
+          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty || case when i.free then ' (free)' else '' end, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
           (select (v.total - v.paid)::bigint::float8 from invoice v where v.order_id = o.id and v.status <> 'cancelled'
              order by v.id desc limit 1) as "invoiceBalance",

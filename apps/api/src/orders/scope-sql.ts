@@ -131,7 +131,7 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
           o.lead_id::int as "leadId",
           -- Each medicine with its strength, by the one label (29 Nov, the re-check: "AmloGet × 30"
           -- for AmloGet 10 mg, while the case's own list kept it).
-          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
+          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty || case when i.free then ' (free)' else '' end, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
           (select (v.total - v.paid)::bigint::float8 from invoice v where v.order_id = o.id and v.status <> 'cancelled'
              order by v.id desc limit 1) as "invoiceBalance",

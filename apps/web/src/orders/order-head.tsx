@@ -18,6 +18,7 @@ import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { useMe } from "../auth";
 import { AGENCIES, ROADS } from "../online/parts";
 import { dayLabel, manilaDay, peso } from "../ui";
 import { took as spoken } from "../work-clock";
@@ -531,6 +532,7 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
     queryFn: () => api<OrderHistory>(`/api/orders/${orderId}/history`),
   });
   const [open, setOpen] = useState<boolean | null>(null);
+  const me = useMe().data;
   const history = query.data;
   if (!history) return null;
   // The customer's other orders: this one isn't one of them, and with none the bar isn't drawn (29 Nov,
@@ -587,9 +589,12 @@ export function CustomerOrders({ orderId, back }: { orderId: number; back?: { fr
               .join(" · ")}
           </span>
         </button>
-        <Link to={`/customers/${history.customerId}`} state={back} className="text-xs font-medium text-blue-700 hover:underline">
-          Customer page
-        </Link>
+        {/* Inventory reads the order, not the customer's page (22 Dec 2026, H3). */}
+        {me?.role !== "inventory" && (
+          <Link to={`/customers/${history.customerId}`} state={back} className="text-xs font-medium text-blue-700 hover:underline">
+            Customer page
+          </Link>
+        )}
       </div>
       {shown && listed.length > 0 && (
         <div className="mt-2.5 space-y-2">

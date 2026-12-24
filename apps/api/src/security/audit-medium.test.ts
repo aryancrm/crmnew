@@ -156,3 +156,14 @@ describe("signing in", () => {
     expect(stopped).toBe(true);
   });
 });
+
+describe("a form's error with no words of its own", () => {
+  it("is said plainly, never as the library writes it", async () => {
+    const empty = await send("sarla", "/api/books/purchase_order/new", { vendorId: 1, date: "2026-12-25", lines: [] });
+    expect(empty.status).toBe(400);
+    expect(empty.body.error?.message).not.toMatch(/expected|array|>=|Invalid input/i);
+    const nothing = await send("ryan", "/api/orders", {});
+    expect(nothing.status).toBe(400);
+    expect(nothing.body.error?.message).not.toMatch(/expected|undefined|Invalid input/i);
+  });
+});
