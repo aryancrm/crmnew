@@ -65,6 +65,8 @@ export function PeopleTable({
   noun?: string;
 }) {
   const navigate = useNavigate();
+  /** The day hired shows where there is room: later when the list has columns of its own. */
+  const hiredFrom = extraColumns.length ? "hidden 2xl:table-cell" : "hidden xl:table-cell";
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<Record<string, string[]>>(startWith);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -167,11 +169,15 @@ export function PeopleTable({
                   />
                 </TableHead>
                 <TableHead>Name</TableHead>
-                <TableHead>Employee ID</TableHead>
-                <TableHead>Designation</TableHead>
-                <TableHead>Date hired</TableHead>
+                {/* A narrow screen keeps the name, the status and the row's menu in sight (24 Dec: they sat off to
+                    the right on a small laptop); the designation goes under the name on a phone. */}
+                <TableHead className="hidden sm:table-cell">Employee ID</TableHead>
+                <TableHead className="hidden md:table-cell">Designation</TableHead>
+                <TableHead className={hiredFrom}>Date hired</TableHead>
                 {extraColumns.map((column) => (
-                  <TableHead key={column.head}>{column.head}</TableHead>
+                  <TableHead key={column.head} className="hidden xl:table-cell">
+                    {column.head}
+                  </TableHead>
                 ))}
                 <TableHead>Status</TableHead>
                 <TableHead className="w-14 pr-5">
@@ -192,18 +198,21 @@ export function PeopleTable({
                         <Link to={`/hr/people/${row.id}`} onClick={(event) => event.stopPropagation()} className="block font-medium hover:underline">
                           {row.name}
                         </Link>
-                        <span className="block text-xs text-muted-foreground">{row.email ?? "No user account"}</span>
+                        <span className="block text-xs whitespace-normal text-muted-foreground md:hidden">{row.designation ?? "Not assigned"}</span>
+                        <span className="hidden text-xs text-muted-foreground md:block">{row.email ?? "No user account"}</span>
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell>{row.employeeCode ? <span className="font-mono text-xs">{row.employeeCode}</span> : row.employee ? <Badge variant="warn">No ID yet</Badge> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
-                  <TableCell>
+                  <TableCell className="hidden sm:table-cell">{row.employeeCode ? <span className="font-mono text-xs">{row.employeeCode}</span> : row.employee ? <Badge variant="warn">No ID yet</Badge> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
+                  <TableCell className="hidden max-w-[15rem] whitespace-normal md:table-cell">
                     <span className="block">{row.designation ?? <span className="text-muted-foreground">Not assigned</span>}</span>
                     {row.department && <span className="block text-xs text-muted-foreground">{row.department}</span>}
                   </TableCell>
-                  <TableCell className="tabular-nums">{day(row.hireDate)}</TableCell>
+                  <TableCell className={`tabular-nums ${hiredFrom}`}>{day(row.hireDate)}</TableCell>
                   {extraColumns.map((column) => (
-                    <TableCell key={column.head}>{column.cell(row)}</TableCell>
+                    <TableCell key={column.head} className="hidden xl:table-cell">
+                      {column.cell(row)}
+                    </TableCell>
                   ))}
                   <TableCell>
                     <Badge variant={row.status.tone}>{row.status.label}</Badge>

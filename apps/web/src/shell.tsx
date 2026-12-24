@@ -564,7 +564,7 @@ const OWN_BACK = [
   /^\/books(\/|$)/,
   /^\/admin\/channels\/\d+/,
   /^\/hr\/attendance\/\d+/,
-  /^\/hr\/people\/\d+/,
+  /^\/hr\/people\/(\d+|new)/,
   /^\/my-team/,
   /^\/customers\/\d+/,
   /^\/orders\/\d+/,

@@ -27,11 +27,16 @@ export function ReassignDialog({ person, onClose }: { person: HrPerson; onClose:
   const [lastDay, setLastDay] = useState(manilaToday());
   const [successorId, setSuccessorId] = useState<number | null | undefined>(undefined);
   const [done, setDone] = useState<ReassignResult | null>(null);
+  const [find, setFind] = useState("");
   const list = useQuery({ queryKey: ["hr", "people", "all"], queryFn: () => api<HrPeople>("/api/hr/people") });
   const seat = person.seat;
   const candidates = (list.data?.rows ?? [])
     .filter((one) => one.personId !== person.personId && one.stage !== "left")
-    .sort((a, b) => Number(Boolean(a.team)) - Number(Boolean(b.team)) || a.name.localeCompare(b.name));
+    // Who can take it first (an Employee ID is needed), then those without a designation.
+    .sort((a, b) => Number(!a.employeeCode) - Number(!b.employeeCode) || Number(Boolean(a.team)) - Number(Boolean(b.team)) || a.name.localeCompare(b.name));
+  const asked = find.trim().toLowerCase();
+  const shown = asked ? candidates.filter((one) => `${one.name} ${one.employeeCode ?? ""} ${one.team ?? ""}`.toLowerCase().includes(asked)) : candidates;
+  const withoutId = candidates.filter((one) => !one.employeeCode).length;
   const successor = candidates.find((one) => one.personId === successorId) ?? null;
   const steps = ["Outgoing employee", "Successor", "Review"];
 
@@ -106,9 +111,20 @@ export function ReassignDialog({ person, onClose }: { person: HrPerson; onClose:
         )}
 
         {step === 1 && (
-          <div className="grid max-h-[50vh] gap-2 overflow-y-auto pr-1">
+          <div className="grid gap-2">
+            <input type="search" aria-label="Find an employee" placeholder="Find by name, Employee ID or team" className={FIELD} value={find} onChange={(event) => setFind(event.target.value)} />
+            {withoutId > 0 && (
+              <p className="text-[12.5px] text-slate-500">
+                {withoutId} {withoutId === 1 ? "employee has" : "employees have"} no Employee ID yet: add it on their record first.
+              </p>
+            )}
+          </div>
+        )}
+        {step === 1 && (
+          <div className="grid max-h-[42vh] gap-2 overflow-y-auto pr-1">
             {!list.data && <p className="text-slate-500">Loading employees…</p>}
-            {candidates.map((one) => {
+            {list.data && asked && !shown.length && <p className="text-[13px] text-slate-500">Nobody found.</p>}
+            {shown.map((one) => {
               const ok = Boolean(one.employeeCode);
               return (
                 <label

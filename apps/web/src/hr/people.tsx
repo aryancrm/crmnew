@@ -397,9 +397,11 @@ export function NewJoinerDialog({ onClose, seatId, page = false }: { onClose: ()
                 ))}
               </select>
             </Label>
-            <Label text="Mobile *" error={at("mobile")}>
-              <PhoneInput aria-label="Mobile" value={values.mobile} onValue={(mobile) => set({ mobile })} className={FIELD} />
-            </Label>
+            <div className="sm:col-span-2">
+              <Label text="Mobile *" error={at("mobile")}>
+                <PhoneInput aria-label="Mobile" value={values.mobile} onValue={(mobile) => set({ mobile })} className={FIELD} />
+              </Label>
+            </div>
           </div>
         </Section>
         <Section title="Employment details">
@@ -431,7 +433,7 @@ export function NewJoinerDialog({ onClose, seatId, page = false }: { onClose: ()
               ))}
             </select>
           </Label>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Label text="Date hired *" error={at("startsOn")}>
               <input
                 type="date"
@@ -475,7 +477,7 @@ export function NewJoinerDialog({ onClose, seatId, page = false }: { onClose: ()
             </Label>
           </div>
         </Section>
-        <Section title="Compensation (monthly; seen by HR, the Administrator and the CEO)">
+        <Section title="Compensation (monthly; seen by HR and the CEO)">
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text="Salary (₱)" error={at("salary")}>
               <input
@@ -600,7 +602,7 @@ export function NewJoinerDialog({ onClose, seatId, page = false }: { onClose: ()
         <h1 className="text-2xl font-bold tracking-tight">Add employee</h1>
         <p className="text-muted-foreground">Fields marked * are required. The designation brings its territory, customers and work email.</p>
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="rounded-xl border border-border bg-card p-6 shadow-sm">{formEl}</div>
         <aside className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:sticky lg:top-20">
           <div className="flex items-center gap-3 border-b border-border p-5">
@@ -807,7 +809,7 @@ export function HrPersonPage() {
     </UiButton>
   );
   const employment: [string, ReactNode, boolean?, string?][] = [
-    ["Employee ID", r.employeeCode, false, r.employeeCode ? "Permanent and never reused." : "Required: add it with Edit."],
+    ["Employee ID", r.employeeCode, false, r.employeeCode ? "Permanent and never reused." : data.can.edit ? "Required: add it with Edit." : "Required: HR adds it."],
     ["Designation", data.seat ? data.seat.title : data.stage === "left" ? "None (separated)" : "Not assigned"],
     ["Department", data.seat?.team ?? null],
     ["Territory", data.seat?.area ?? null, false, data.seat ? "Comes with the designation." : undefined],
@@ -1303,7 +1305,9 @@ function ArchivePaperDialog({ paper, onClose }: { paper: HrPapers["papers"][numb
 // ------------------------------------------------------------------ HR's trail on a person
 
 /** Who reads a person's trail (the API checks the same). */
-const TRAIL_ROLES = ["hr", "ceo", "admin"];
+// The Admin reads the record itself; its papers, leave credits and trail are HR's and the CEO's (the
+// API refuses them), so the page doesn't offer them (24 Dec: each showed an error).
+const TRAIL_ROLES = ["hr", "ceo"];
 const TRAIL_SHOWN = 8;
 const whenFull = (iso: string) =>
   new Intl.DateTimeFormat("en-PH", {
