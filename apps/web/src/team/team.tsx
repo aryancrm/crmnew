@@ -90,14 +90,8 @@ export function TeamSalesPage() {
   const whole = data.lead === null;
   // The channels with a desk of their own (a team without one gets the team at a glance).
   const worked = top ? channelsIn(top).filter((division) => hasWork(division)) : [];
-  const coach = me.role === "team_lead" && me.channel?.code === "HOSP";
   const mentor = me.role === "manager" && me.channel?.code === "HOSP";
-  const tsCoach = me.role === "team_lead" && me.channel?.code === "TS" && me.business === "RX";
   const rxMentor = me.role === "manager" && me.channel?.code === "RX";
-  const b2bHead = (me.role === "team_lead" || me.role === "manager") && me.channel?.code === "B2B";
-  const bidAdmin = me.role === "team_lead" && me.channel?.code === "BID";
-  // Modern Trade's COO has nobody under her: her own chains instead of a team.
-  const mtHead = me.role === "manager" && me.channel?.code === "MT";
   const current = data.today.slice(0, 7);
   // The month arrows keep the Home's tab (Javed's Home, 28 Nov: "?tab=team" stays as the month
   // changes); no other Home has a tab, so theirs are as they were.
@@ -183,9 +177,7 @@ export function TeamSalesPage() {
         </h1>
         {data.lead && (
           <p className="mt-1 text-[13px] text-slate-500">
-            {coach || mentor || tsCoach || rxMentor || b2bHead || bidAdmin || mtHead
-              ? `${seatWords(me).desk} · ${mentor ? "the Hospital Division" : rxMentor ? "the Prescription business" : tsCoach ? "RX Business and MD Telesales" : b2bHead ? (me.role === "manager" ? "Sales and Marketing" : "B2B Telesales") : bidAdmin ? "Government Bidding" : mtHead ? "the pharmacy chains" : "your district"}`
-              : `${[data.lead.title, data.lead.channel].filter(Boolean).join(" · ")} · your team`}
+            {[data.lead.title ?? seatWords(me).desk, ...(board.data?.lead.units.length ? [...new Set(board.data.lead.units)] : ["your team"])].join(" · ")}
           </p>
         )}
       </div>

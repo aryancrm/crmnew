@@ -51,6 +51,12 @@ const B2B: Record<string, string> = {
 };
 
 export function seatWords(me: Person | null | undefined): Words {
+  const words = wordsOf(me);
+  // A head's or a team lead's desk is their designation, as the Company chart has it (PLAN 54).
+  return me?.title && (me.role === "manager" || me.role === "team_lead") ? { ...words, desk: me.title } : words;
+}
+
+function wordsOf(me: Person | null | undefined): Words {
   const plain = { desk: me?.roleLabel ?? "", customers: "customers", myCustomers: "My area", toCall: "Customers to call" };
   if (!me) return plain;
   // The office staff (Digital Marketing, IT): their desk is their job title on the chart.

@@ -35,7 +35,8 @@ export type OrgSeat = {
   /** A MedRep seat's kind: office or field. */
   works: SeatWorks | null;
   lead: boolean;
-  area: { id: number; name: string; cities: string[] } | null;
+  /** `named`: called what the Admin called it; else by its places on the map (PLAN 54). */
+  area: { id: number; name: string; cities: string[]; named?: boolean } | null;
   reportsToSeatId: number | null;
   /** Whom the seat reports to today (a vacant boss seat is skipped). */
   boss: string | null;
@@ -55,6 +56,8 @@ export type OrgUnit = {
   channel: { id: number; code: string; name: string } | null;
   /** The business line its sales are reported under, when it is not its channel's (CLIDP). */
   reportChannel: string | null;
+  /** A division's: how its orders work (one of orders/divisions.ts), whatever it is called. */
+  sellsLike: string | null;
   sort: number;
   seats: OrgSeat[];
 };
@@ -198,7 +201,31 @@ export type ChartPerson = {
   boss: string | null;
   seats: { id: number; title: string; team: string; login: string | null }[];
 };
-export type CompanyChart = OrgTree & { me: number; people: ChartPerson[] };
+export type CompanyChart = OrgTree & { me: number; people: ChartPerson[]; map: ChartMap };
+
+/** Which places each division and each headquarter holds now (docs/PLAN.md 54): a place's code is its
+ *  PSA one; the narrowest wins (a town over its province, a province over its region). */
+export type ChartMap = {
+  divisions: { code: string; unitId: number }[];
+  hqs: { code: string; seatId: number }[];
+};
+/** One save of the Company chart's areas: what is picked is set, what is left out stays as it is. */
+export type AreaSave = {
+  division: { id: number } | { name: string; sellsLike: string };
+  /** The team it sits in; null: straight under the division's head. */
+  team?: { id: number } | { name: string } | null;
+  /** `office`: a new one that works by phone and Messenger, with no places. */
+  hq?: { seatId: number; name?: string } | { name: string; office?: boolean } | null;
+  /** Who sits in each: a person, or null for nobody. `keep`: they keep the seat they have too. */
+  head?: Sitter;
+  lead?: Sitter;
+  person?: Sitter;
+  /** Every place it holds after this, no others: the headquarter's, or with none the division's. */
+  places?: string[];
+  /** Also the places inside them that were given to others. */
+  inside?: boolean;
+};
+export type Sitter = { id: number; keep?: boolean } | null;
 
 /** The one-time clean-up before the real company comes in (docs/PLAN.md 53). */
 export type FreshStart = {

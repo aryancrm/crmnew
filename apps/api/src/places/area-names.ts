@@ -36,6 +36,8 @@ async function namesNow(db: Database): Promise<Map<string, string>> {
     sql`select a.name as area, coalesce(array_agg(ps.place_code order by ps.place_code) filter (where ps.place_code is not null), '{}') as codes
       from area a join seat s on s.area_id = a.id and s.active
         left join place_seat ps on ps.seat_id = s.id and ps.ended_at is null
+      -- An HQ given its name by hand (the Company chart, PLAN 54) keeps it.
+      where not a.named
       group by a.name`,
   );
   return new Map(

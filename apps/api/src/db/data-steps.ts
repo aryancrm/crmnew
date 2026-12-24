@@ -237,21 +237,13 @@ export const DATA_STEPS: DataStep[] = [
     // The Admin reads every employee record (change log 515): a company made before that never got
     // it, so its Users page took every employee for a "Non-employee". The only default it missed.
     name: "2026-12-25 admin-reads-records",
-    run: async (db, say) => {
-      const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
-      if (!ready?.ok) return;
-      const made = await rows<{ x: number }>(
-        db,
-        sql`insert into authz.permission_set_item (set_id, permission)
-              select s.id, 'hr.people_records.view' from authz.permission_set s
-               where s.code = 'role:admin' and exists (select 1 from authz.permission p where p.code = 'hr.people_records.view')
-            on conflict do nothing returning 1 as x`,
-      );
-      if (made.length) {
-        await db.execute(sql`update authz.state set version = version + 1`);
-        say("The Admin may read the employee records, as the Users page needs");
-      }
-    },
+    run: (db, say) => adminMay(db, "hr.people_records.view", "The Admin may read the employee records, as the Users page needs", say),
+  },
+  {
+    // The Admin gives places to the divisions too (Aryan, 25 Dec: "only the CEO can assign: that is
+    // totally wrong"; PLAN 54), in the companies made before.
+    name: "2026-12-25 admin-gives-places",
+    run: (db, say) => adminMay(db, "org.places_businesses.assign", "The Admin may give places to the divisions", say),
   },
   {
     // A fresh start offered to 2MG (Aryan, 24 Dec: "delete all the data except the online leads, and
@@ -264,6 +256,22 @@ export const DATA_STEPS: DataStep[] = [
     },
   },
 ];
+
+/** A default the Admin's role gained after this company was made: each company keeps its own copy. */
+async function adminMay(db: Database, permission: string, done: string, say: (line: string) => void): Promise<void> {
+  const [ready] = await rows<{ ok: boolean }>(db, sql`select to_regclass('authz.permission_set_item') is not null as ok`);
+  if (!ready?.ok) return;
+  const made = await rows<{ x: number }>(
+    db,
+    sql`insert into authz.permission_set_item (set_id, permission)
+          select s.id, ${permission}::text from authz.permission_set s
+           where s.code = 'role:admin' and exists (select 1 from authz.permission p where p.code = ${permission})
+        on conflict do nothing returning 1 as x`,
+  );
+  if (!made.length) return;
+  await db.execute(sql`update authz.state set version = version + 1`);
+  say(done);
+}
 
 /** Runs every step this database hasn't done; says what each did. */
 export async function runDataSteps(db: Database, say: (line: string) => void, steps: DataStep[] = DATA_STEPS): Promise<void> {

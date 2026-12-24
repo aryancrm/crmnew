@@ -199,7 +199,7 @@ export function HospitalMasterPage() {
                       <span className="font-semibold text-slate-800">{whose.person ?? "Nobody yet"}</span> · {whose.business}
                     </>
                   ) : (
-                    "Not given to a business yet"
+                    "Not given to a division yet"
                   )}
                 </span>
               )}

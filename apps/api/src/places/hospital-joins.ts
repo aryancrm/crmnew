@@ -87,7 +87,7 @@ export async function hospitalCard(db: Database, me: Me, code: string): Promise<
 /** Our hospital customers a person may join to a registry hospital: by the name they type. */
 export async function hospitalChoices(db: Database, me: Me, code: string, typed: string): Promise<HospitalChoice[]> {
   const hospital = hospitalOrRefuse(code);
-  if (!(await mayJoin(db, me, hospital.town))) throw new Refusal(403, "not_allowed", "Only the CEO, Management, the Admin or this place's business head joins hospitals.");
+  if (!(await mayJoin(db, me, hospital.town))) throw new Refusal(403, "not_allowed", "Only the CEO, Management, the Admin or this place's division head joins hospitals.");
   const words = typed.trim();
   if (words.length < 2) return [];
   return rows<HospitalChoice>(
@@ -103,7 +103,7 @@ export async function hospitalChoices(db: Database, me: Me, code: string, typed:
 /** Joins a registry hospital to our customer, or takes the join off (`customerId` null). */
 export async function joinHospital(db: Database, me: Me, code: string, customerId: number | null): Promise<void> {
   const hospital = hospitalOrRefuse(code);
-  if (!(await mayJoin(db, me, hospital.town))) throw new Refusal(403, "not_allowed", "Only the CEO, Management, the Admin or this place's business head joins hospitals.");
+  if (!(await mayJoin(db, me, hospital.town))) throw new Refusal(403, "not_allowed", "Only the CEO, Management, the Admin or this place's division head joins hospitals.");
   if (customerId !== null) {
     const [customer] = await rows<{ kind: string; joined: string | null }>(
       db,

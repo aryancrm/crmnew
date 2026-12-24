@@ -811,7 +811,7 @@ export function CustomerDialog(props: {
                       // A doctor's or hospital's HQ follows the map when its town lies in a
                       // territory (30 Nov): the head moves it there, not here.
                       disabled={now?.byMap}
-                      title={now?.byMap ? "Its town lies in a territory on the map: the business head moves it there." : undefined}
+                      title={now?.byMap ? "Its town lies in a territory on the map: the division's head or the Admin moves it there." : undefined}
                       onChange={(event) => setAreaId(event.target.value)}
                     >
                       <option value="">No area</option>

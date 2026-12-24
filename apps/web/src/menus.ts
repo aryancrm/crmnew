@@ -2498,7 +2498,7 @@ function adminPanel(me: Me): Space {
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard },
           // The one place people are added, moved and taken off, with their logins (PLAN 53, Aryan, 24 Dec).
-          { to: "/admin/company", label: "Company chart", icon: Network, hint: "Add, move and take off people; their emails and passwords", also: ["/admin/start-fresh"] },
+          { to: "/admin/company", label: "Company chart", icon: Network, hint: "People, their logins, who is under whom, and which area each one handles", also: ["/admin/start-fresh"] },
           // Users: each login and its sign-in security.
           { to: "/admin/accounts", label: "Users", icon: KeyRound, hint: "Every user account and its sign-in security" },
         ],

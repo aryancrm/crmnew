@@ -19,6 +19,7 @@ import { NoResults } from "../no-results";
 import { FIELD, WORK, WORK_ORDER } from "../org/dialogs";
 import { seatPlace } from "../team/hq-name";
 import { Button, CARD, dayLabel, Dialog, Label, PageHead, PageState, Problem, Tabs, timeLabel, useAction } from "../ui";
+import { AreasTab, SellsLike } from "./areas-tab";
 import { parsePeople } from "./parse-people";
 
 const BASE = "/api/company-chart";
@@ -28,7 +29,7 @@ type Dragged = { kind: "person"; person: ChartPerson; from: number | null } | { 
 type Pop =
   | { kind: "person"; id: number }
   | { kind: "seat"; seat: OrgSeat | null; unit: OrgUnit }
-  | { kind: "add"; seat?: OrgSeat; unit?: OrgUnit }
+  | { kind: "add"; seat?: OrgSeat; unit?: OrgUnit; then?: (personId: number) => void }
   | { kind: "many" }
   | { kind: "unit"; unit: OrgUnit | null; parent: OrgUnit | null }
   | { kind: "taken"; person: ChartPerson; seat: OrgSeat; from: number | null }
@@ -75,7 +76,8 @@ export function CompanyChartPage() {
 
 function Chart({ data }: { data: CompanyChart }) {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "people" ? "people" : params.get("tab") === "off" ? "off" : "chart";
+  const asked = params.get("tab");
+  const tab = asked === "people" || asked === "off" || asked === "areas" ? asked : "chart";
   const [q, setQ] = useState("");
   const [drag, setDrag] = useState<Dragged | null>(null);
   const held = useRef<Dragged | null>(null);
@@ -195,6 +197,7 @@ function Chart({ data }: { data: CompanyChart }) {
       const next = new URLSearchParams(now);
       if (key === "chart") next.delete("tab");
       else next.set("tab", key);
+      next.delete("hq");
       return next;
     });
   const teams = data.units.filter((unit) => unit.id !== root?.id);
@@ -228,6 +231,7 @@ function Chart({ data }: { data: CompanyChart }) {
             onChange={setTab}
             tabs={[
               { key: "chart", label: "Chart" },
+              { key: "areas", label: "Divisions & areas" },
               { key: "people", label: "People & logins", count: working.length },
               { key: "off", label: "Taken off", count: off.length },
             ]}
@@ -302,6 +306,17 @@ function Chart({ data }: { data: CompanyChart }) {
           </div>
         </div>
       )}
+      {tab === "areas" && (
+        <AreasTab
+          data={data}
+          hit={hit}
+          refresh={refresh}
+          said={(words) => setDone({ said: words })}
+          addPerson={(then) => setPop({ kind: "add", then })}
+          editUnit={(unit) => setPop({ kind: "unit", unit, parent: null })}
+          openSeat={(seat, unit) => setPop({ kind: "seat", seat, unit })}
+        />
+      )}
       {tab === "people" && <PeopleList people={working.filter((one) => hit([one.name, one.email, one.phone, one.employeeCode, ...one.seats.flatMap((s) => [s.title, s.team, s.login])]))} />}
       {tab === "off" && (
         <OffList
@@ -336,10 +351,12 @@ function Chart({ data }: { data: CompanyChart }) {
       {pop?.kind === "add" && (
         <AddDialog
           seat={pop.seat}
+          seatless={Boolean(pop.then)}
           onClose={() => setPop(null)}
           added={async (login, name) => {
             gave({ name, login: login.login ?? "", password: login.password ?? "" });
             await refresh();
+            pop.then?.(login.personId);
             setPop(null);
             setDone({ said: `${name} is added. Copy their login from the top of the page.` });
           }}
@@ -694,7 +711,7 @@ function UnitBox({ unit, top = false }: { unit: OrgUnit; top?: boolean }) {
               <Plus /> Add a seat
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => open({ kind: "unit", unit: null, parent: unit })}>
-              <Plus /> Add a team under it
+              <Plus /> {unit.kind === "company" ? "Add a division or team" : "Add a team under it"}
             </DropdownMenuItem>
             {!top && (
               <>
@@ -1076,6 +1093,13 @@ function SeatForm({
             </div>
           </section>
         )}
+        {seat && !seat.lead && seat.module === "medrep" && seat.works === "field" && (
+          <p className="text-sm">
+            <Link to={`/admin/company?tab=areas&hq=${seat.id}`} onClick={onClose} className="font-medium text-brand hover:underline">
+              Its headquarter and places on the map
+            </Link>
+          </p>
+        )}
         <form onSubmit={save} className={`flex flex-col gap-3 ${seat && !seat.holder ? "border-t border-border pt-4" : ""}`}>
           {seat && <h3 className="font-semibold">The seat</h3>}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1158,7 +1182,7 @@ function SeatForm({
   );
 }
 
-function AddDialog({ seat, onClose, added }: { seat?: OrgSeat; onClose: () => void; added: (login: OrgLogin, name: string) => Promise<void> }) {
+function AddDialog({ seat, seatless = false, onClose, added }: { seat?: OrgSeat; seatless?: boolean; onClose: () => void; added: (login: OrgLogin, name: string) => Promise<void> }) {
   const action = useAction();
   const [form, setForm] = useState({ name: "", email: "", phone: "", employeeCode: "", seatId: seat ? String(seat.id) : "" });
   const field = (key: keyof typeof form) => ({ value: form[key], onChange: (event: { target: { value: string } }) => setForm((now) => ({ ...now, [key]: event.target.value })), className: FIELD });
@@ -1186,13 +1210,19 @@ function AddDialog({ seat, onClose, added }: { seat?: OrgSeat; onClose: () => vo
             <input {...field("employeeCode")} />
           </Label>
         </div>
-        <Label text="Seat" error={action.at("seatId")}>
-          <select {...field("seatId")}>
-            <option value="">No seat yet</option>
-            <SeatOptions vacantOnly />
-          </select>
-        </Label>
-        <p className="text-sm text-muted-foreground">The seat decides their designation, team, boss and screens. With no seat yet, they can sign in but open no one's work.</p>
+        {seatless ? (
+          <p className="text-sm text-muted-foreground">They get their seat when you save the form behind this.</p>
+        ) : (
+          <>
+            <Label text="Seat" error={action.at("seatId")}>
+              <select {...field("seatId")}>
+                <option value="">No seat yet</option>
+                <SeatOptions vacantOnly />
+              </select>
+            </Label>
+            <p className="text-sm text-muted-foreground">The seat decides their designation, team, boss and screens. With no seat yet, they can sign in but open no one's work.</p>
+          </>
+        )}
         <Problem message={action.general(["name", "email", "phone", "employeeCode", "seatId"])} />
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button onClick={onClose}>Cancel</Button>
@@ -1260,9 +1290,9 @@ function ManyDialog({ onClose, added }: { onClose: () => void; added: (rows: Add
 }
 
 const KINDS = [
+  { value: "business", label: "Division" },
   { value: "team", label: "Team" },
   { value: "line", label: "Business line" },
-  { value: "business", label: "Business or division" },
   { value: "department", label: "Department" },
 ];
 
@@ -1291,8 +1321,17 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
   const { data } = useBoard();
   const action = useAction();
   const [name, setName] = useState(unit?.name ?? "");
-  const [kind, setKind] = useState("team");
+  // A division sits right under the company; a team in any of its boxes.
+  const top = parent?.kind === "company";
+  const [kind, setKind] = useState(top ? "business" : "team");
   const [under, setUnder] = useState(String(unit?.parentId ?? parent?.id ?? ""));
+  const [sellsLike, setSellsLike] = useState("");
+  // A division is made the same way here and on "Divisions & areas": under the company, selling as picked.
+  const division = !unit && kind === "business";
+  const inside = (id: number): OrgUnit[] => data.units.filter((one) => one.parentId === id && one.channel?.code !== "PAP").flatMap((one) => [one, ...inside(one.id)]);
+  const goes = unit ? inside(unit.id) : [];
+  const seats = unit ? [unit, ...goes].flatMap((one) => one.seats) : [];
+  const sitting = seats.filter((one) => one.holder).length;
   const finish = (work: () => Promise<unknown>) =>
     void action
       .run(async () => {
@@ -1301,26 +1340,28 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
       })
       .then((ok) => ok && onClose());
   return (
-    <Dialog title={unit ? unit.name : `Add a team under ${parent?.name}`} onClose={onClose} busy={action.busy}>
+    <Dialog title={unit ? unit.name : top ? "Add a division, department or team" : `Add a team under ${parent?.name}`} onClose={onClose} busy={action.busy}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           finish(() =>
             unit
               ? api(`${BASE}/units/${unit.id}`, { method: "PATCH", body: { name, parentId: Number(under) } })
-              : api(`${BASE}/units`, { body: { name, kind, parentId: Number(under) } }),
+              : division
+                ? api(`${BASE}/areas`, { body: { division: { name, sellsLike } } })
+                : api(`${BASE}/units`, { body: { name, kind, parentId: Number(under) } }),
           );
         }}
         className="flex flex-col gap-3"
       >
-        <Label text="Name" error={action.at("name")}>
+        <Label text="Name" error={action.at("name") ?? action.at("divisionName")}>
           <input value={name} onChange={(event) => setName(event.target.value)} className={FIELD} required />
         </Label>
         <div className="grid gap-3 sm:grid-cols-2">
           {!unit && (
             <Label text="What it is">
               <select value={kind} onChange={(event) => setKind(event.target.value)} className={FIELD}>
-                {KINDS.map((one) => (
+                {KINDS.filter((one) => top || one.value !== "business").map((one) => (
                   <option key={one.value} value={one.value}>
                     {one.label}
                   </option>
@@ -1328,6 +1369,11 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
               </select>
             </Label>
           )}
+          {division ? (
+            <Label text="It sells to" error={action.at("sellsLike")}>
+              <SellsLike value={sellsLike} set={setSellsLike} />
+            </Label>
+          ) : (
           <Label text="Under" error={action.at("parentId")}>
             <select value={under} onChange={(event) => setUnder(event.target.value)} className={FIELD}>
               {data.units
@@ -1339,16 +1385,29 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
                 ))}
             </select>
           </Label>
+          )}
         </div>
-        <Problem message={action.general(["name", "parentId"])} />
+        <Problem message={action.general(["name", "parentId", "divisionName", "sellsLike"])} />
         <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
           {unit ? (
-            <SureButton word="Delete the team" busy={action.busy} press={() => finish(() => api(`${BASE}/units/${unit.id}/close`, { body: {} }))} />
+            unit.kind === "company" ? (
+              <span />
+            ) : sitting > 0 ? (
+              <p className="max-w-64 text-sm text-muted-foreground">
+                To delete it, first move the {sitting === 1 ? "person" : `${sitting} people`} who {sitting === 1 ? "sits" : "sit"} in it.
+              </p>
+            ) : (
+              <SureButton
+                word={seats.length || goes.length ? `Delete it, with ${[seats.length && `${seats.length} empty ${seats.length === 1 ? "seat" : "seats"}`, goes.length && `${goes.length} ${goes.length === 1 ? "team" : "teams"}`].filter(Boolean).join(" and ")}` : "Delete it"}
+                busy={action.busy}
+                press={() => finish(() => api(`${BASE}/units/${unit.id}/close`, { body: { all: true } }))}
+              />
+            )
           ) : (
             <span />
           )}
           <Button type="submit" variant="primary" disabled={action.busy}>
-            {unit ? "Save" : "Add the team"}
+            {unit ? "Save" : `Add the ${(KINDS.find((one) => one.value === kind)?.label ?? "team").toLowerCase()}`}
           </Button>
         </div>
       </form>

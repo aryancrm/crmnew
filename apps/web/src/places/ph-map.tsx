@@ -8,7 +8,7 @@
 // the same map, and the address keeps where one is (?region=&province=&town=), so Back works and a
 // place can be sent as a link. The places come from public/maps/geo (scripts/build-ph-geo.mjs).
 //
-// Step 2: who holds each place (the CEO gives, a business's head splits). Step 3 (30 Nov): every
+// Step 2: who holds each place (the Admin or the CEO gives, a division's head splits). Step 3 (30 Nov): every
 // hospital in the Department of Health's registry, counted on the map at its province (at its town once
 // a province is open), listed beside the map for the place one is in, and found by the search. The
 // registry gives a hospital's town and barangay, not its exact spot: over the country and a region the
@@ -25,7 +25,7 @@ import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Minus, Plus, Sea
 import polygonClipping, { type Geom } from "polygon-clipping";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { addPeopleLayers, type PersonPlaces, showPeople } from "../field/people-map";
 import { shortPeso } from "../ceo";
 import { TONE, type Tone, toneOf } from "../team/pace";
@@ -35,33 +35,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { CARD, count, dayLabel, manilaDay, PageHead, Problem, peso, useAction } from "../ui";
 import { plainCase } from "../look";
-
-type Box = [number, number, number, number];
-type Level = "region" | "province" | "city" | "municipality";
-type Place = {
-  code: string;
-  name: string;
-  level: Level;
-  region?: string;
-  province?: string;
-  group?: string;
-  box: Box;
-  provinces?: number;
-  towns?: number;
-  cities?: number;
-};
-type Index = { about: string; credit: string; places: Place[] };
-type Feature = { type: "Feature"; id?: number; properties: Record<string, unknown>; geometry: unknown };
-type Collection = { type: "FeatureCollection"; features: Feature[] };
-/** Our collections as MapLibre's source data. */
-const asData = (data: Collection) => data as unknown as Parameters<GeoJSONSource["setData"]>[0];
-
-/** The street map underneath (free, no key; its own credit shows on the map): the full-colour
- *  style, as Field's maps (15 Dec, the developer: "make them color both"). */
-const BASEMAP = "https://tiles.openfreemap.org/styles/liberty";
-/** The whole country, west, south, east, north. */
-const PHILIPPINES: Box = [116.9, 4.5, 126.7, 21.2];
-const EMPTY: Collection = { type: "FeatureCollection", features: [] };
+import { asData, BASEMAP, type Box, type Collection, EMPTY, type Feature, fetchJson, type Index, LEVEL_WORD, type Level, PHILIPPINES, type Place, regionWords } from "./geo";
 
 /** One colour per region, set apart from its neighbours. */
 const REGION_COLOUR: Record<string, string> = {
@@ -73,7 +47,7 @@ const REGION_COLOUR: Record<string, string> = {
 };
 const GROUPS = ["Luzon", "Visayas", "Mindanao"] as const;
 /** One colour per business, in the order the CEO's list has them; grey for a place nobody holds. */
-const BUSINESS_COLOURS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
+const BUSINESS_COLOURS = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626", "#65a30d", "#9333ea", "#0d9488", "#b45309"];
 const NOBODY = "#cbd5e1";
 /** A seller's own area, and a place part of which is theirs (a region or province holding it). */
 const MINE = "#2563eb";
@@ -164,27 +138,11 @@ function spanOf(span: SalesSpan): { from: string; to: string } {
   return { from: `${today.slice(0, 7)}-01`, to: today };
 }
 
-/** "Region VII (Central Visayas)" → "Central Visayas" and "VII"; NCR, CAR, BARMM by their short name. */
-export function regionWords(name: string): { short: string; tag: string | null } {
-  const numbered = /^Region ([IVX]+(?:-[AB])?) \((.+)\)$/.exec(name);
-  if (numbered) return { short: numbered[2] as string, tag: numbered[1] as string };
-  const named = /^(.+?) \((NCR|CAR|NIR|BARMM)\)$/.exec(name);
-  if (named) return { short: named[1] as string, tag: named[2] as string };
-  if (/^Bangsamoro/.test(name)) return { short: "Bangsamoro (BARMM)", tag: "BARMM" };
-  return { short: name.replace(/ Region$/, ""), tag: null };
-}
 /** "1 city", "53 cities". */
 const words = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
-const LEVEL_WORD: Record<Level, string> = { region: "Region", province: "Province", city: "City", municipality: "Municipality" };
-
-const fetchJson = async <T,>(path: string): Promise<T> => {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`Couldn't read ${path}`);
-  return (await response.json()) as T;
-};
-
 export function PhilippinesMapPage() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const regionCode = params.get("region");
   const provinceCode = params.get("province");
   const townCode = params.get("town");
@@ -208,7 +166,7 @@ export function PhilippinesMapPage() {
   const province = provinceCode ? byCode.get(provinceCode) : undefined;
   const town = townCode ? byCode.get(townCode) : undefined;
 
-  // ---- who holds each place (phase 2): the CEO gives, a business's head splits ----
+  // ---- who holds each place (phase 2): the Admin or the CEO gives, a division's head splits ----
   const me = useMe().data;
   const canRead = Boolean(me && ["ceo", "admin", "management", "team_lead", "manager"].includes(me.role));
   const holders = useQuery({
@@ -644,17 +602,17 @@ export function PhilippinesMapPage() {
   /** One level up from here, for those who may see it. */
   const lookUp: { label: string; look: Look } | null = (() => {
     const wide = switcher || me?.role === "management";
-    if (look.kind === "team") return { label: `Back to ${lookBusiness?.name ?? "the business"}`, look: { kind: "business", unitId: look.unitId } };
+    if (look.kind === "team") return { label: `Back to ${lookBusiness?.name ?? "the division"}`, look: { kind: "business", unitId: look.unitId } };
     if (look.kind === "business") return wide ? { label: "Back to the whole country", look: { kind: "country" } } : null;
     if (look.kind === "seat") {
       const own = people.find((one) => one.seatId === look.seatId);
       if (under.includes(look.seatId) && !splitUnits.length && !wide) return { label: "Back to your team", look: { kind: "under" } };
-      if (own) return { label: `Back to ${lookBusiness?.name ?? "the business"}`, look: { kind: "business", unitId: own.unitId } };
+      if (own) return { label: `Back to ${lookBusiness?.name ?? "the division"}`, look: { kind: "business", unitId: own.unitId } };
     }
     return null;
   })();
   // ---- giving places (1 Dec: "where is it decided what area Javed gets; where his MedReps' areas
-  // show"): the CEO gives places to the businesses on the whole country's map; a head (and the CEO)
+  // show"): the CEO (the Admin on the Company chart, PLAN 54) gives places to the businesses on the whole country's map; a head (and the CEO)
   // gives a business's places to its people on the business's map. Pick who, then press places on the
   // map: a press gives it, a second press takes it back; each change can be undone at once. ----
   const assignKind: "give" | "split" | null = !holders.data
@@ -1415,7 +1373,7 @@ export function PhilippinesMapPage() {
             : look.kind === "business"
               ? splitUnits.includes(look.unitId) && !switcher
                 ? "Your area"
-                : (lookBusiness?.name ?? "A business")
+                : (lookBusiness?.name ?? "A division")
               : "Whole country";
   const areaSub =
     look.kind === "own"
@@ -1426,7 +1384,7 @@ export function PhilippinesMapPage() {
           ? `${count(parts.length)} people`
           : lookBusiness
             ? `${lookBusiness.name}${lookBusiness.head ? ` · ${lookBusiness.head}` : ""}`
-            : "Each business's places";
+            : "Each division's places";
   /** The map and the column beside it fill the screen below the page's head (30 Nov: "give the map
    *  more of the screen; the data beside it without scrolling far"). */
   const TALL = "lg:h-[calc(100vh-11rem)] lg:min-h-[540px]";
@@ -1520,7 +1478,7 @@ export function PhilippinesMapPage() {
                 const teams = [...new Set(theirs.map((one) => one.team).filter((one): one is string => Boolean(one)))];
                 return (
                   <optgroup key={business.id} label={`${business.name}${business.head ? ` · ${business.head}` : ""}`}>
-                    <option value={`b:${business.id}`}>{business.name}, the whole business</option>
+                    <option value={`b:${business.id}`}>{business.name}, the whole division</option>
                     {teams.length > 1 &&
                       teams.map((team) => (
                         <option key={team} value={`t:${business.id}:${team}`}>
@@ -1667,7 +1625,7 @@ export function PhilippinesMapPage() {
                 {!seller && (
                   <span className="inline-flex items-center gap-1">
                     <span className="size-3 rounded-sm" style={{ background: UNSPLIT }} aria-hidden="true" />
-                    {areaCodes ? "Nobody works it yet" : "Given to no business"}
+                    {areaCodes ? "Nobody works it yet" : "Given to no division"}
                   </span>
                 )}
                 {areaCodes && (
@@ -1756,7 +1714,7 @@ export function PhilippinesMapPage() {
               {!seller && (
                 <span className="inline-flex items-center gap-1">
                   <span className="size-3 rounded-sm" style={{ background: UNSPLIT }} aria-hidden="true" />
-                  {areaCodes ? "Nobody works it yet" : "Given to no business"}
+                  {areaCodes ? "Nobody works it yet" : "Given to no division"}
                 </span>
               )}
               {areaCodes && (
@@ -2041,7 +1999,7 @@ export function PhilippinesMapPage() {
                     span={SPAN_WORDS[salesSpan]}
                     loading={{ hospitals: !hospitals.data, doctors: !onMap.data, sales: !salesMap.data }}
                     parts={parts.map((one) => ({ ...one, figures: tally.rows.get(one.key) ?? { hospitals: 0, doctors: 0, patients: 0, sales: 0 }, places: placeWords(one.codes) }))}
-                    partWord={look.kind === "country" ? "Each business" : "Who works where"}
+                    partWord={look.kind === "country" ? "Each division" : "Who works where"}
                     showParts={look.kind !== "seat" && look.kind !== "own"}
                     places={look.kind === "seat" || look.kind === "own" ? (areaCodes ?? []).map((code) => ({ code, name: placeName(code) })) : null}
                     hospitals={hospitalsHere.slice(0, 6).map((one) => ({ code: one.code, name: one.name, ours: oursCodes.has(one.code), where: placeWords2(one.town) }))}
@@ -2051,14 +2009,16 @@ export function PhilippinesMapPage() {
                     nobodyWord={
                       look.kind === "country"
                         ? nobodyYet.length === 1
-                          ? "region given to no business"
-                          : "regions given to no business"
+                          ? "region given to no division"
+                          : "regions given to no division"
                         : nobodyYet.length === 1
                           ? "province nobody works yet"
                           : "provinces nobody works yet"
                     }
-                    assignLabel={assignKind === "give" ? "Give places to the businesses" : assignKind === "split" ? "Give places to the people" : null}
+                    assignLabel={assignKind && me?.role === "admin" ? "Set divisions, headquarters and areas" : assignKind === "give" ? "Give places to the divisions" : assignKind === "split" ? "Give places to the people" : null}
                     onAssign={() => {
+                      // The Admin sets who has what in one place, the Company chart (PLAN 54).
+                      if (me?.role === "admin") return navigate("/admin/company?tab=areas");
                       setAssign({ to: assignTargets[0]?.id ?? null });
                       setAssignNote(null);
                       setMode("holders");
@@ -2228,7 +2188,7 @@ function PlacePanel({
                 </span>
               </>
             ) : (
-              <span className="text-slate-500">Not given to a business yet</span>
+              <span className="text-slate-500">Not given to a division yet</span>
             )}
           </dd>
         </div>
@@ -2256,7 +2216,7 @@ function PlacePanel({
         <label className="mt-3 block text-[12px]">
           <span className="font-semibold text-slate-600">Give this {word} to (CEO)</span>
           <select
-            aria-label={`Give ${name} to a business`}
+            aria-label={`Give ${name} to a division`}
             value={ownGrant?.unitId ?? ""}
             disabled={action.busy}
             onChange={(event) => change("/api/places/give", { unitId: event.target.value ? Number(event.target.value) : null })}
@@ -2592,7 +2552,7 @@ function HospitalPanel({
                     <span className="block text-[11px] text-slate-500">through {nameOf(held?.from ?? "")}</span>
                   </>
                 ) : (
-                  <span className="text-slate-500">Its town isn't given to a business yet</span>
+                  <span className="text-slate-500">Its town isn't given to a division yet</span>
                 )}
               </dd>
             </div>
@@ -2766,7 +2726,7 @@ function MyAreaPanel({
             {seat.business && <p className="text-[12px] text-slate-500">{seat.business}</p>}
             {seat.places.length === 0 ? (
               <p className="mt-1 text-[12.5px] text-slate-500">
-                No places on the map yet: your business head splits the places to each territory here.
+                No places on the map yet: your division head splits the places to each territory here.
               </p>
             ) : (
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -3079,7 +3039,7 @@ function AreaPanel({
 }
 
 /** Giving places (1 Dec): pick who, then press places on the map; a second press takes one back;
- *  the last change can be undone. The CEO gives to the businesses, a head to their people. */
+ *  the last change can be undone. The CEO gives to the divisions, a head to their people; the Admin sets both on the Company chart. */
 function AssignCard({
   kind,
   targets,
@@ -3103,7 +3063,7 @@ function AssignCard({
 }) {
   return (
     <div className="px-1 pt-1">
-      <h2 className="text-[20px] leading-tight font-semibold text-slate-900">{kind === "give" ? "Give places to the businesses" : "Give places to your people"}</h2>
+      <h2 className="text-[20px] leading-tight font-semibold text-slate-900">{kind === "give" ? "Give places to the divisions" : "Give places to your people"}</h2>
       <p className="mt-1 text-[12.5px] text-slate-600">
         1. Pick who gets them. 2. Press a {kind === "give" ? "region" : "province"} on the map: it is theirs. Press it again to take it back.
       </p>
@@ -3348,7 +3308,7 @@ function ClassicCard({
       {outside && !worker ? (
         <p className="mt-2 text-[13px] text-slate-500">Outside this area.</p>
       ) : !worker ? (
-        <p className="mt-2 text-[13px] text-slate-500">{business ? `${business} · not given to a person yet` : "Not given to a business yet."}</p>
+        <p className="mt-2 text-[13px] text-slate-500">{business ? `${business} · not given to a person yet` : "Not given to a division yet."}</p>
       ) : (
         <div className="mt-2 text-[13.5px]">
           <p>

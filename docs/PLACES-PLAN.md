@@ -183,7 +183,8 @@ the whole business."
    `apps/web/scripts/build-ph-geo.mjs` from the PSA's boundaries (regions light, provinces and towns
    sharp), loaded a level at a time.
 2. **Who holds each place** (built 30 Nov; Aryan: "how would you give the places yourself? it must
-   be in someone's control" → "CEO only"): nothing is given by the CRM itself. On the map, the
+   be in someone's control" → "CEO only"; since 25 Dec the company's Admin too, on the Company chart,
+   PLAN 54): nothing is given by the CRM itself. On the map, the
    **CEO** opens a region, province or city and gives it to a business (Hospital Division,
    Prescription Business, Sales & Marketing, Modern Trade; never the Patient Assistance Program,
    which is how guarantee-letter orders are processed, not a business) or takes it back; everything inside

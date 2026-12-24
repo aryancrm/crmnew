@@ -1,12 +1,12 @@
-// Who holds each place (Aryan, 30 Nov 2026; PLACES-PLAN.md section 9, phase 2). The CEO gives a
-// place (a region, a province or Metro Manila district, a city or municipality) to a business ("CEO
-// only"); a business's head splits its places among its seats (territories). The narrowest wins: a
+// Who holds each place (Aryan, 30 Nov 2026; PLACES-PLAN.md section 9, phase 2). The CEO or the Admin
+// (25 Dec, PLAN 54; the CEO alone before) gives a place (a region, a province or Metro Manila
+// district, a city or municipality) to a business; a business's head splits its places among its seats (territories). The narrowest wins: a
 // city given or split overrides its province, a province its region. Nothing is guessed and nothing
 // is deleted: each change ends the row it replaces, with who and when.
 
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
-import { allow, Refusal } from "../http";
+import { allow, allowedTo, Refusal } from "../http";
 import { iso } from "../inventory/service";
 import { hqOf } from "../team/hq-name";
 import { todayManila } from "../inventory/rules";
@@ -16,6 +16,10 @@ import { forgetAreaNames } from "./area-names";
 import { endStaleSplits, followMap } from "./follow";
 import { placeByCode, placeChain } from "./psgc";
 
+/** Who gives any place to any division or headquarter: the CEO, and the company's Admin (Aryan, 25 Dec
+ *  2026: "only the CEO login can assign: that is totally wrong"; PLAN 54). */
+const GIVERS = ["ceo", "admin"] as const;
+const GIVE = "give places to the businesses";
 /** Who may read who holds the places: the CEO, the Admin, Management, and the teams' leads and heads. */
 const READERS = ["ceo", "admin", "management", "team_lead", "manager"] as const;
 
@@ -68,7 +72,7 @@ export async function placeHolders(db: Database, me: Me): Promise<PlaceHolders> 
           left join business_of b on b.unit = s.unit_id join person p on p.id = ps.by_person
         where ps.ended_at is null`,
     ),
-    me.role === "ceo" ? Promise.resolve(null) : ledUnits(db, me),
+    allowedTo(me, GIVERS, GIVE) ? Promise.resolve(null) : ledUnits(db, me),
   ]);
   const split = businesses.filter((one) => led === null || led.includes(one.id)).map((one) => one.id);
   const seatChoices = split.length
@@ -111,7 +115,7 @@ export async function placeHolders(db: Database, me: Me): Promise<PlaceHolders> 
       .map(({ area, title, teamUnit: _unit, ...one }) => ({ ...one, hq: area ? hqOf(area, one.holder) : title })),
     under: everyone ? [] : people.map((one) => one.seatId),
     seats: seats.map(({ area, ...one }) => ({ ...one, hq: area ? hqOf(area, one.holder) : one.seat })),
-    can: { give: me.role === "ceo", split: me.role === "admin" || me.role === "management" ? [] : split },
+    can: { give: led === null, split: led !== null && (me.role === "admin" || me.role === "management") ? [] : split },
     seatChoices: seatChoices.map(({ area, holder, title, ...one }) => ({
       ...one,
       label: `${area ? hqOf(area, holder) : title} · ${holder ?? "vacant"}`,
@@ -185,16 +189,16 @@ function placeOrRefuse(code: string) {
   return place;
 }
 
-/** The CEO gives a place to a business, or takes it back (`unitId` null). */
+/** The CEO or the Admin gives a place to a business, or takes it back (`unitId` null). */
 export async function givePlace(db: Database, me: Me, code: string, unitId: number | null): Promise<void> {
-  allow(me, ["ceo"], "give places to the businesses");
+  allow(me, GIVERS, GIVE);
   const place = placeOrRefuse(code);
   if (unitId !== null) {
     const [unit] = await rows<{ id: number }>(
       db,
       sql`select u.id::int as id from org_unit u where u.id = ${unitId} and u.active and u.kind = 'business' and ${NOT_PAP}`,
     );
-    if (!unit) throw new Refusal(400, "invalid", "Pick one of the businesses.", "unitId");
+    if (!unit) throw new Refusal(400, "invalid", "Pick one of the divisions.", "unitId");
   }
   await db.transaction(async (tx) => {
     const [open] = await rows<{ unit: number }>(tx, sql`select unit_id::int as unit from place_grant where place_code = ${place.code} and ended_at is null for update`);
@@ -214,10 +218,10 @@ export async function givePlace(db: Database, me: Me, code: string, unitId: numb
 export async function splitPlace(db: Database, me: Me, code: string, seatId: number | null): Promise<void> {
   const place = placeOrRefuse(code);
   const business = await businessOfPlace(db, place.code);
-  if (business === null) throw new Refusal(400, "invalid", "This place isn't given to a business yet: the CEO gives it first.", "code");
-  if (me.role !== "ceo") {
+  if (business === null) throw new Refusal(400, "invalid", "This place isn't given to a division yet: the Admin or the CEO gives it first.", "code");
+  if (!allowedTo(me, GIVERS, GIVE)) {
     const led = await ledUnits(db, me);
-    if (!led.includes(business)) throw new Refusal(403, "not_allowed", "Only this place's business head splits it among their people.");
+    if (!led.includes(business)) throw new Refusal(403, "not_allowed", "Only this place's division head splits it among their people.");
   }
   if (seatId !== null) {
     const [seat] = await rows<{ business: number | null }>(
@@ -225,7 +229,7 @@ export async function splitPlace(db: Database, me: Me, code: string, seatId: num
       sql`${BUSINESS_OF} select b.business::int as business from seat s left join business_of b on b.unit = s.unit_id
         where s.id = ${seatId} and s.active and not s.lead`,
     );
-    if (!seat || seat.business !== business) throw new Refusal(400, "invalid", "Pick one of this business's seats.", "seatId");
+    if (!seat || seat.business !== business) throw new Refusal(400, "invalid", "Pick one of this division's seats.", "seatId");
   }
   await db.transaction(async (tx) => {
     const [open] = await rows<{ seat: number }>(tx, sql`select seat_id::int as seat from place_seat where place_code = ${place.code} and ended_at is null for update`);

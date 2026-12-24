@@ -56,14 +56,49 @@ export function territoryOfTown(map: { grants: Map<string, number>; splits: Spli
   return null;
 }
 
-/** Ends the splits whose seat is no longer in its place's business (the CEO gave it to another). */
-export async function endStaleSplits(db: Runner, byPerson: number): Promise<void> {
+/** Ends the splits whose seat is no longer in its place's business (it was given to another), or is
+ *  closed; says how many. */
+export async function endStaleSplits(db: Runner, byPerson: number): Promise<number> {
   const map = await mapNow(db);
   const stale = map.splits.filter((one) => one.business !== businessIn(map.grants, one.code));
   for (const one of stale)
     await db.execute(
       sql`update place_seat set ended_at = now(), ended_by = ${byPerson} where place_code = ${one.code} and seat_id = ${one.seat} and ended_at is null`,
     );
+  const closed = await rows(
+    db,
+    sql`update place_seat ps set ended_at = now(), ended_by = ${byPerson} from seat s
+      where s.id = ps.seat_id and not s.active and ps.ended_at is null returning ps.id`,
+  );
+  return stale.length + closed.length;
+}
+
+/** After the company's chart changed (a seat or a team closed or moved): a closed box holds no
+ *  places, and a headquarter moved to another division takes its places with it. */
+export async function mapFollowsChart(tx: Runner, byPerson: number): Promise<void> {
+  const boxes = await rows(
+    tx,
+    sql`update place_grant g set ended_at = now(), ended_by = ${byPerson} from org_unit u
+      where u.id = g.unit_id and not (u.active and u.kind = 'business') and g.ended_at is null returning g.id`,
+  );
+  const kept = await keepSplits(tx, byPerson);
+  const ended = await endStaleSplits(tx, byPerson);
+  if (boxes.length + kept + ended) await followMap(tx, byPerson);
+}
+
+/** A headquarter keeps the places it holds: each becomes its own division's too, when a wider place
+ *  around it went to another one. Says how many. */
+export async function keepSplits(tx: Runner, byPerson: number): Promise<number> {
+  const map = await mapNow(tx);
+  const moved = map.splits.filter((one) => one.business !== null && one.business !== businessIn(map.grants, one.code));
+  for (const one of moved) await grantPlace(tx, byPerson, one.code, one.business as number);
+  return moved.length;
+}
+
+/** A place written as a division's: the row it had ends, with who and when. */
+export async function grantPlace(tx: Runner, byPerson: number, code: string, unitId: number): Promise<void> {
+  await tx.execute(sql`update place_grant set ended_at = now(), ended_by = ${byPerson} where place_code = ${code} and ended_at is null`);
+  await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${unitId}, ${byPerson})`);
 }
 
 /**

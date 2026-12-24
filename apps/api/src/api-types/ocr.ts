@@ -161,7 +161,7 @@ export type PlaceHolders = {
   grants: { code: string; unitId: number; by: string; at: string }[];
   seats: { code: string; seatId: number; unitId: number | null; seat: string; hq: string; holder: string | null; by: string; at: string }[];
   can: {
-    /** The CEO gives places to the businesses. */
+    /** The Admin and the CEO give places to the divisions. */
     give: boolean;
     /** The businesses whose places this person splits among their seats. */
     split: number[];

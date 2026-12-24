@@ -4095,6 +4095,31 @@ HR and the Admin. Real people start on 1 January; the divisions are settled that
 - An office seat is called by its desk ("Desk online2", "Seat pap1") once its people are gone, not by who sat there.
 - **Inventory → Stock at pharmacies → What each warehouse is** has Add warehouse.
 
+## 54. Who handles which area: divisions, headquarters and places on the Company chart (25 Dec 2026, built)
+
+Aryan, 25 Dec: "which area comes under whom is not properly defined anywhere: one place on the map where we select an area
+and say who handles it, who its head is, who its team lead is." And the same day, on a note that only the CEO gives places:
+"that is totally wrong. Build it where the people, the passwords and who is under whom are added. We select the divisions
+ourselves, and the headquarters ourselves. Forget what is there for now; we customise all of it ourselves."
+
+- **Company chart → Divisions & areas** (`apps/web/src/admin/areas-tab.tsx`, `areas-map.tsx`; `apps/api/src/org/areas.ts`),
+  the company's **Admin**. Press a region, province, city or town on the map (or find it by name), then one form says its
+  division, head, headquarter, who works it, team and team lead. Any of them can be new, a person too. "What changes when
+  you save" says it all first, with who gives a place up; it is saved whole or not at all.
+- **Divisions are the Admin's own**, any name and number. "It sells to" picks which of the eight kinds of order it works by
+  (hospitals, doctors, telesales, B2B, CLIDP, bidding, Modern Trade): its people's menus, prices and reports follow that.
+  Kept as `org_unit.division` (migration 0227); no seat of today's company changed its Division when it was filled in.
+- **Headquarters** are named by the Admin and keep that name (`area.named`), or are named by their places. One that works by
+  phone or online is an office desk: no places.
+- **One place, one headquarter.** Giving a place to another takes it from the first; the narrowest place wins, so a province
+  can be one person's and a city in it another's ("Take what is inside too" gives both). Moving a headquarter to another
+  division or team takes its places along. Doctors and hospitals follow their town, and new orders with them.
+- "Provinces with no headquarter yet" lists what is left. "Take back every place" clears the map, asked twice; the
+  headquarters and people stay. A division, team or headquarter is deleted only when nobody sits in it, asked twice.
+- This replaces "CEO only" of 30 Nov (change log 324). The CEO still gives places on the Territory Map, and a head still
+  splits their division's places among their people; the Admin's Territory Map leads to the Company chart.
+- A head's and a team lead's pages say their own designation and division as the chart has them, not fixed titles.
+
 ## 13. Questions waiting for Aryan
 
 1. Does Management check **every** MedRep order (as in the hub), or only the ones on which the
@@ -6204,3 +6229,4 @@ HR and the Admin. Real people start on 1 January; the divisions are settled that
 - 24 Dec (531), Aryan ("Review and join"): IT3's HR pages and jeydweirdough's new look joined. The employee record keeps PLAN 52's page (head, left sub-menu, Reassign designation, User account, Documents, Leave, History) and, inside it, HR-PLAN 7.13's fields, Edit in place and Reports To: Employment details, Personal & contact, and Compensation & IDs are edited together with one Save; a second phone number, typed but never shown, is shown. Pay, bank and government IDs stay with HR, the CEO and the person (PLAN 34): the Administrator reads the rest of each record; opening pay to the Admin (520) waits for Aryan. HR's record step moved from migration 0221 to 0225 (main had used 0221-0223). IT3's entries 504-508 are now 526-530.
 - 24 Dec (532), the join's walk on practice data (HR, Admin, CEO, lead, head, MedRep, Finance, Inventory, Dispatch, Management, Online desk; laptop, phone, dark and midnight). Fixed: Reports To is saved only when HR changes it; forms name every approver; papers print the team as department; people lists open with everyone still employed, and on a small screen keep the status and the row's menu in sight; the successor list puts people with an Employee ID first and has a search; the Administrator's view of a record offers only the parts the server lets them open; Field and CRM have their pictures; Finance's cards, the portal, Attendance Today, HR Documents, Activity log, Divisions, Target sheet and Medicines fit a phone; in dark, the company tree's names and the yellow "Viewing as" bar can be read; the time list closes on Tab. The Overtime form's words now say what happens: the supervisor's yes approves it, and HR can return it to be fixed.
 - 24 Dec (533), Aryan ("all its data deleted except the online leads, and all the people; where do I add people, positions, who is under whom, from one place with a chart, drag and drop, with their emails and passwords"): section 53 built. The Company chart (Admin Console) and Start fresh, offered to 2MG only and done by its Admin. Found and fixed on the way: a company made before change log 515 had never given its Admin the reading of employee records, so its Users page called every employee "Non-employee" (data step `2026-12-25 admin-reads-records`); "today" on Users, two HR papers and Marketing followed the server's clock and not Manila's, so someone seated after midnight in Manila had no seat until 8 in the morning; the Admin's dashboard said "No user account" of people who only have no email. Checked on a copy of the company: every button of the new pages, 297 pages of data as each role, the websites' 251 products the same before and after, a connected Facebook chat kept, and a whole day from empty (stock in, customer, order, approval, money, packing, delivery, bill paid).
+- 25 Dec (534), Aryan ("only the CEO can assign the divisions: totally wrong; build it where the people and passwords are added; we select the divisions and the headquarters ourselves"): section 54 built. The Company chart has Divisions & areas: a map where the Admin picks places and says the division, head, headquarter, person, team and team lead, any of them new. Replaces change log 324's "CEO only" (data step `2026-12-25 admin-gives-places`). On the way: a telesales division of its own opens the same screens as today's telesales desks; heads' and leads' pages name their own designation and division; the Territory Map says "division" where it said "business".

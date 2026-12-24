@@ -1,4 +1,4 @@
-// Who holds each place (30 Nov, PLACES-PLAN.md phase 2): only the CEO gives places to the businesses,
+// Who holds each place (30 Nov, PLACES-PLAN.md phase 2): the CEO and the Admin give places to the businesses,
 // the narrowest wins, a business's head splits only its own places and only to its own seats, and
 // every change stays in the place's history.
 
@@ -53,7 +53,7 @@ describe("a place's chain", () => {
 });
 
 describe("who holds each place (30 Nov)", () => {
-  it("lets only the CEO give places, a head split only his own, and keeps every change", async () => {
+  it("lets the CEO and the Admin give places, a head split only his own, and keeps every change", async () => {
     // Vanessa's business (the one whose lead seat she holds) and another business.
     const [hers] = await rows<{ id: number }>(
       db,
@@ -74,8 +74,10 @@ describe("who holds each place (30 Nov)", () => {
       sql`select h.seat_id::int as id from seat_holder h join person p on p.id = h.person_id where p.email = 'ryan@2mg.test' and h.kind = 'holder' limit 1`,
     );
 
-    // Only the CEO gives; the Admin, a head and a seller can't.
-    for (const who of ["admin", "vanessa", "ryan"])
+    // The CEO and the Admin give; a head and a seller can't.
+    expect((await call("admin", "/api/places/give", { code: CENTRAL_VISAYAS, unitId: hers.id })).status).toBe(200);
+    expect((await call("admin", "/api/places/give", { code: CENTRAL_VISAYAS, unitId: null })).status).toBe(200);
+    for (const who of ["vanessa", "ryan"])
       expect((await call(who, "/api/places/give", { code: CENTRAL_VISAYAS, unitId: hers.id })).status).toBe(403);
     expect((await call("naresh", "/api/places/give", { code: CENTRAL_VISAYAS, unitId: hers.id })).status).toBe(200);
     // Bohol inside it to the other business: the narrowest wins there.

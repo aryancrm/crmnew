@@ -314,7 +314,7 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "change-teams", code: "org.teams.update", label: "Change teams", module: "Org chart & areas", kind: "edit", roles: ["hr"] },
   { key: "end-a-cover", code: "org.cover.end", label: "End a cover", module: "Org chart & areas", kind: "edit", roles: null },
   { key: "give-a-new-password", code: "org.new_password.assign", label: "Give a new password", module: "Org chart & areas", kind: "edit", roles: ["admin"] },
-  { key: "give-places-to-the-businesses", code: "org.places_businesses.assign", label: "Give places to the businesses", module: "Org chart & areas", kind: "edit", roles: ["ceo"] },
+  { key: "give-places-to-the-businesses", code: "org.places_businesses.assign", label: "Give places to the businesses", module: "Org chart & areas", kind: "edit", roles: ["admin", "ceo"] },
   { key: "mark-people-as-left", code: "org.people_left.mark", label: "Mark people as left", module: "Org chart & areas", kind: "edit", roles: null },
   { key: "set-who-approves-what", code: "org.who_approves_what.update", label: "Set who approves what", module: "Org chart & areas", kind: "edit", roles: ["hr"] },
   { key: "switch-how-areas-are-named", code: "org.how_areas_are.switch", label: "Switch how areas are named", module: "Org chart & areas", kind: "edit", roles: ["ceo"] },

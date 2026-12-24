@@ -13,6 +13,7 @@ import { hrEvent } from "../hr/events";
 import { hashPassword, passwordProblem } from "../auth/password";
 import { type Database, rows } from "../db/index";
 import { forgetAreaNames } from "../places/area-names";
+import { mapFollowsChart } from "../places/follow";
 import { allow, Refusal } from "../http";
 import { addDays, todayManila } from "../inventory/rules";
 import { clean, day, iso, type Runner } from "../inventory/service";
@@ -375,6 +376,7 @@ export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
     >(
       db,
       sql`select u.id::int as id, u.name, u.kind, u.parent_id::int as "parentId", u.sort::int as sort, u.report_channel as "reportChannel",
+          case when u.kind = 'business' then unit_division(u.id) end as "sellsLike",
           u.channel_id::int as "channelId", ch.code, ch.name as "channelName"
         from org_unit u left join channel ch on ch.id = u.channel_id where u.active order by u.sort, u.id`,
     ),
@@ -382,13 +384,14 @@ export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
       Omit<OrgSeat, "holder" | "acting" | "moduleLabel" | "area"> & {
         areaId: number | null;
         areaName: string | null;
+        named: boolean | null;
         cities: string[] | null;
       }
     >(
       db,
       sql`select s.id::int as id, s.unit_id::int as "unitId", s.login, s.title, s.module,
           case when s.module = 'medrep' then coalesce(s.works, works_of_channel(seat_channel(s.id)), 'field') end as works, s.lead, s.reports_to_seat_id::int as "reportsToSeatId",
-          b.name as boss, s.area_id::int as "areaId", a.name as "areaName", a.cities,
+          b.name as boss, s.area_id::int as "areaId", a.name as "areaName", a.named, a.cities,
           (select count(*) from customer c where s.area_id is not null and c.area_id = s.area_id)::int as customers,
           (select count(*) from sales_order o where o.seat_id = s.id
             and o.status not in ('completed', 'cancelled', 'draft'))::int as "openOrders"
@@ -432,12 +435,12 @@ export async function orgTree(db: Database, me: Me): Promise<OrgTree> {
     } else actingOf.set(seatId, holder);
   }
   const seatsOf = new Map<number, OrgSeat[]>();
-  for (const { areaId, areaName, cities, ...seat } of seats) {
+  for (const { areaId, areaName, named, cities, ...seat } of seats) {
     const list = seatsOf.get(seat.unitId) ?? [];
     list.push({
       ...seat,
       moduleLabel: ROLE_LABEL[seat.module] ?? seat.module,
-      area: areaId ? { id: areaId, name: areaName ?? "", cities: cities ?? [] } : null,
+      area: areaId ? { id: areaId, name: areaName ?? "", cities: cities ?? [], named: Boolean(named) } : null,
       holder: holderOf.get(seat.id) ?? null,
       acting: actingOf.get(seat.id) ?? null,
     });
@@ -930,6 +933,7 @@ export async function updateSeat(
         changes.push({ field: "work", label: "Work", from: ROLE_LABEL[seat.module], to: ROLE_LABEL[module], hidden: false });
       await hrEvent(tx, seat.holderId, me.id, "move", `Their seat changed: ${now.place}`, changes);
     }
+    if (unitId !== seat.unitId) await mapFollowsChart(tx, me.id);
   });
 }
 
@@ -963,6 +967,7 @@ export async function closeSeatIn(tx: Runner, me: Me, seatId: number, today: str
       where seat_id = ${seat.id} and (ends_on is null or ends_on >= ${today}::date)`,
   );
   await tx.execute(sql`update seat set active = false, closed_at = now() where id = ${seat.id}`);
+  await mapFollowsChart(tx, me.id);
 }
 
 /** A person already here sits in a vacant seat: moving out of their seat, or keeping it too. */
@@ -1474,6 +1479,7 @@ export async function updateUnit(
         ${input.reportChannel === undefined ? sql`` : sql`, report_channel = ${input.reportChannel}`}
         where id = ${unit.id}`,
     );
+    if (input.parentId !== undefined) await mapFollowsChart(tx, me.id);
   });
 }
 
@@ -1494,6 +1500,7 @@ export async function closeUnit(db: Database, me: Me, unitId: number): Promise<v
         `${unit.name} still has seats or teams in it: close or move them first.`,
       );
     await tx.execute(sql`update org_unit set active = false where id = ${unit.id}`);
+    await mapFollowsChart(tx, me.id);
   });
 }
 
