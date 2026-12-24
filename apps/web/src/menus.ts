@@ -2489,15 +2489,16 @@ function adminPanel(me: Me): Space {
     label: "Admin Console",
     icon: Settings,
     tone: "bg-slate-700 text-white",
-    // Seven links in three groups (PLAN 52, UI guide, 23 Dec 2026), each one's pages as tabs over
-    // them. Organization and Company flow left this menu: the chart is HR's to build and the CEO's
-    // to read. Every page of the old menu is still a tab here.
+    // Eight links in three groups (PLAN 52 and 53), each one's pages as tabs over them. Company flow
+    // left this menu; the Company chart came back as the Admin's own page (24 Dec 2026). Every page of the old menu is still a tab here.
     groups: [
       {
         title: "General",
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
           { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard },
+          // The one place people are added, moved and taken off, with their logins (PLAN 53, Aryan, 24 Dec).
+          { to: "/admin/company", label: "Company chart", icon: Network, hint: "Add, move and take off people; their emails and passwords", also: ["/admin/start-fresh"] },
           // Users: each login and its sign-in security.
           { to: "/admin/accounts", label: "Users", icon: KeyRound, hint: "Every user account and its sign-in security" },
         ],

@@ -70,6 +70,7 @@ import { quotationRoutes } from "./quotations/routes";
 import { reportRoutes } from "./reports/routes";
 import { orderRoutes } from "./orders/routes";
 import { orgRoutes } from "./org/routes";
+import { companyChartRoutes } from "./org/company-chart";
 import { pickedUnit, teamIds } from "./org/scope";
 import { ledUnits, personOfSeatLogin } from "./org/service";
 import { overviewRoutes } from "./overview/routes";
@@ -931,6 +932,7 @@ export function createApp(db: Database, options: AppOptions) {
   inventoryRoutes(app, db, signedIn);
   notifyRoutes(app, db, signedIn);
   orgRoutes(app, db, signedIn);
+  companyChartRoutes(app, db, signedIn);
   hrRoutes(app, db, signedIn);
   fieldRoutes(app, db, signedIn);
   messageRoutes(app, db, signedIn);

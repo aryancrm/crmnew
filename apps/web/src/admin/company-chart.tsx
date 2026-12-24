@@ -1,0 +1,1269 @@
+// The Company chart (docs/PLAN.md 53, Aryan, 24 Dec 2026): "one place with a proper chart where I
+// drag and drop: add people, take them off, make who comes under whom, their mail IDs and
+// passwords". The company on top, its businesses and departments side by side, each team's seats
+// inside it, who leads a team first. Drag a person onto a seat (a vacant one takes them at once,
+// a taken one asks); drag a seat or a team by its handle. Everything dragging does, a press on the
+// card does too, so a phone can do it all. A move made can be undone for a few seconds.
+//
+// Passwords are kept scrambled, so nobody can read one back: a new one is shown when it is given,
+// and those given while the page is open wait on top to be copied or downloaded together.
+
+import type { AddedMany, ChartPerson, CompanyChart, FreshStart, OrgLogin, OrgSeat, OrgUnit, Role } from "@2mg/api/types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, ChevronDown, ChevronRight, Copy, Download, GripVertical, KeyRound, ListPlus, MoreHorizontal, Pencil, Plus, Search, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { createContext, type DragEvent, type FormEvent, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api } from "../api";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { NoResults } from "../no-results";
+import { FIELD, WORK, WORK_ORDER } from "../org/dialogs";
+import { seatPlace } from "../team/hq-name";
+import { Button, CARD, Dialog, Label, PageHead, PageState, Problem, Tabs, timeLabel, useAction } from "../ui";
+import { parsePeople } from "./parse-people";
+
+const BASE = "/api/company-chart";
+const KEY = ["company-chart"] as const;
+
+type Dragged = { kind: "person"; person: ChartPerson } | { kind: "seat"; seat: OrgSeat } | { kind: "unit"; unit: OrgUnit };
+type Pop =
+  | { kind: "person"; id: number }
+  | { kind: "seat"; seat: OrgSeat | null; unit: OrgUnit }
+  | { kind: "add"; seat?: OrgSeat; unit?: OrgUnit }
+  | { kind: "many" }
+  | { kind: "unit"; unit: OrgUnit | null; parent: OrgUnit | null }
+  | { kind: "taken"; person: ChartPerson; seat: OrgSeat }
+  | { kind: "remove"; person: ChartPerson };
+type Given = { name: string; login: string; password: string };
+
+type Board = {
+  data: CompanyChart;
+  byId: Map<number, ChartPerson>;
+  under: Map<number, OrgUnit[]>;
+  drag: Dragged | null;
+  setDrag: (drag: Dragged | null) => void;
+  drop: (to: { seat?: OrgSeat; unit?: OrgUnit; tray?: boolean; bin?: boolean }) => void;
+  open: (pop: Pop) => void;
+  closed: Set<number>;
+  toggle: (id: number) => void;
+  hit: (text: (string | null | undefined)[]) => boolean;
+  finding: boolean;
+};
+const BoardContext = createContext<Board | null>(null);
+const useBoard = () => useContext(BoardContext) as Board;
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+const placeOf = (seat: OrgSeat) => seatPlace(seat, seat.holder?.name ?? null);
+const PASSWORD_WORDS: Record<ChartPerson["password"], string> = { own: "Their own", temporary: "One-time, not used yet", none: "None yet" };
+
+export function CompanyChartPage() {
+  const query = useQuery({ queryKey: [...KEY], queryFn: () => api<CompanyChart>(BASE) });
+  if (!query.data) return <PageState query={query} what="the company chart" />;
+  return <Chart data={query.data} />;
+}
+
+function Chart({ data }: { data: CompanyChart }) {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "people" ? "people" : params.get("tab") === "off" ? "off" : "chart";
+  const [q, setQ] = useState("");
+  const [drag, setDrag] = useState<Dragged | null>(null);
+  const [pop, setPop] = useState<Pop | null>(null);
+  const [closed, setClosed] = useState<Set<number>>(new Set());
+  const [given, setGiven] = useState<Given[]>([]);
+  const [done, setDone] = useState<{ said: string; undo?: () => Promise<unknown> } | null>(null);
+  const action = useAction();
+  const queries = useQueryClient();
+  // Everything that reads people or the chart is read again.
+  const refresh = () => queries.invalidateQueries();
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(null), 12_000);
+    return () => clearTimeout(timer);
+  }, [done]);
+
+  const working = data.people.filter((one) => one.active);
+  const off = data.people.filter((one) => !one.active);
+  const byId = useMemo(() => new Map(data.people.map((one) => [one.id, one])), [data.people]);
+  const under = useMemo(() => {
+    const map = new Map<number, OrgUnit[]>();
+    for (const unit of data.units) if (unit.parentId !== null) map.set(unit.parentId, [...(map.get(unit.parentId) ?? []), unit]);
+    return map;
+  }, [data.units]);
+  const root = data.units.find((unit) => unit.kind === "company") ?? data.units[0];
+  const seats = data.units.flatMap((unit) => unit.seats);
+  const waiting = working.filter((one) => !one.seats.length && one.id !== data.me);
+  const words = q.trim().toLowerCase();
+  const hit = (text: (string | null | undefined)[]) => !words || text.some((one) => one?.toLowerCase().includes(words));
+
+  const act = (work: () => Promise<{ said: string; undo?: () => Promise<unknown> }>) =>
+    action.run(async () => {
+      const next = await work();
+      await refresh();
+      setDone(next);
+    });
+  const move = (person: ChartPerson, seatId: number | null, replace?: "swap" | "off") => api(`${BASE}/people/${person.id}/move`, { body: { seatId, replace } });
+  const moved = (person: ChartPerson, seat: OrgSeat) => {
+    const from = person.seats[0]?.id ?? null;
+    return act(async () => {
+      await move(person, seat.id);
+      return { said: `${person.name} is in ${placeOf(seat)}.`, undo: () => move(person, from) };
+    });
+  };
+  const offSeat = (person: ChartPerson) =>
+    act(async () => {
+      await move(person, null);
+      const from = person.seats[0];
+      return { said: `${person.name} has no seat now. They can still sign in.`, undo: from ? () => move(person, from.id) : undefined };
+    });
+
+  const drop: Board["drop"] = (to) => {
+    const item = drag;
+    setDrag(null);
+    if (!item) return;
+    if (item.kind === "person") {
+      if (to.bin) setPop({ kind: "remove", person: item.person });
+      else if (to.tray) {
+        if (item.person.seats.length) void offSeat(item.person);
+      } else if (to.seat) {
+        if (to.seat.holder?.personId === item.person.id) return;
+        if (to.seat.holder) setPop({ kind: "taken", person: item.person, seat: to.seat });
+        else void moved(item.person, to.seat);
+      }
+      return;
+    }
+    const team = to.unit;
+    if (!team) return;
+    if (item.kind === "seat" && item.seat.unitId !== team.id) {
+      const { seat } = item;
+      void act(async () => {
+        await api(`${BASE}/seats/${seat.id}`, { method: "PATCH", body: { unitId: team.id } });
+        return { said: `${placeOf(seat)} moved to ${team.name}.`, undo: () => api(`${BASE}/seats/${seat.id}`, { method: "PATCH", body: { unitId: seat.unitId } }) };
+      });
+    }
+    if (item.kind === "unit" && item.unit.id !== team.id && item.unit.parentId !== team.id) {
+      const { unit } = item;
+      void act(async () => {
+        await api(`${BASE}/units/${unit.id}`, { method: "PATCH", body: { parentId: team.id } });
+        return { said: `${unit.name} moved under ${team.name}.`, undo: () => api(`${BASE}/units/${unit.id}`, { method: "PATCH", body: { parentId: unit.parentId } }) };
+      });
+    }
+  };
+  const gave = (login: OrgLogin | Given) => {
+    if (!login.password) return;
+    const one = { name: "name" in login ? login.name : (byId.get(login.personId)?.name ?? ""), login: login.login ?? "", password: login.password };
+    setGiven((now) => [...now.filter((other) => other.login !== one.login), one]);
+  };
+  const board: Board = {
+    data,
+    byId,
+    under,
+    drag,
+    setDrag,
+    drop,
+    open: setPop,
+    closed,
+    toggle: (id) =>
+      setClosed((now) => {
+        const next = new Set(now);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    hit,
+    finding: Boolean(words),
+  };
+  const setTab = (key: string) =>
+    setParams((now) => {
+      const next = new URLSearchParams(now);
+      if (key === "chart") next.delete("tab");
+      else next.set("tab", key);
+      return next;
+    });
+  const teams = data.units.filter((unit) => unit.id !== root?.id);
+  const allClosed = teams.length > 0 && teams.every((unit) => closed.has(unit.id));
+
+  return (
+    <BoardContext.Provider value={board}>
+      <PageHead
+        title="Company chart"
+        sub="Everyone's place, who they report to, and how they sign in."
+        actions={
+          <>
+            <label className="relative">
+              <span className="sr-only">Find</span>
+              <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Find a person, seat or email" className="w-60 border border-input bg-background pr-3 pl-9 text-sm" />
+            </label>
+            <Button onClick={() => setPop({ kind: "many" })}>
+              <ListPlus size={16} /> Add many
+            </Button>
+            <Button variant="primary" onClick={() => setPop({ kind: "add" })}>
+              <UserPlus size={16} /> Add person
+            </Button>
+          </>
+        }
+      >
+        <FreshStartNote />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: "chart", label: "Chart" },
+              { key: "people", label: "People & logins", count: working.length },
+              { key: "off", label: "Taken off", count: off.length },
+            ]}
+          />
+          <p className="text-sm text-muted-foreground">
+            {seats.length - seats.filter((one) => !one.holder).length} of {seats.length} seats filled
+          </p>
+        </div>
+      </PageHead>
+
+      <GivenLogins given={given} clear={() => setGiven([])} />
+      {action.problem && (
+        <div className="mb-4">
+          <Problem message={action.problem.message} />
+        </div>
+      )}
+      {done && (
+        <div role="status" className="fixed bottom-6 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-background px-4 py-2.5 text-sm shadow-lg">
+          <span>{done.said}</span>
+          {done.undo && (
+            <Button
+              small
+              disabled={action.busy}
+              onClick={() => {
+                const undo = done.undo as () => Promise<unknown>;
+                void act(async () => {
+                  await undo();
+                  return { said: "Put back as it was." };
+                });
+              }}
+            >
+              Undo
+            </Button>
+          )}
+        </div>
+      )}
+
+      {tab === "chart" && root && (
+        <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+          <Tray waiting={waiting} />
+          <div className={`${CARD} min-w-0 overflow-x-auto bg-muted/30 p-4 lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto`}>
+            <div className="mb-3 flex justify-end">
+              <Button small onClick={() => setClosed(allClosed ? new Set() : new Set(teams.map((unit) => unit.id)))}>
+                {allClosed ? "Open every team" : "Close every team"}
+              </Button>
+            </div>
+            <div className="mx-auto w-fit min-w-full">
+              <div className="mx-auto w-[19rem]">
+                <UnitBox unit={root} top />
+              </div>
+              <div className="mx-auto h-6 w-px bg-border" aria-hidden="true" />
+              <div className="flex w-fit items-start gap-5 border-t border-border pt-5">
+                {(under.get(root.id) ?? []).map((unit) => (
+                  <div key={unit.id} className="relative w-[19rem] shrink-0 before:absolute before:-top-5 before:left-1/2 before:h-5 before:w-px before:bg-border">
+                    <UnitBox unit={unit} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {tab === "people" && <PeopleList people={working.filter((one) => hit([one.name, one.email, one.phone, one.employeeCode, ...one.seats.flatMap((s) => [s.title, s.team, s.login])]))} />}
+      {tab === "off" && (
+        <OffList
+          people={off.filter((one) => hit([one.name, one.email, one.employeeCode]))}
+          busy={action.busy}
+          back={(person) =>
+            void act(async () => {
+              gave(await api<OrgLogin>(`${BASE}/people/${person.id}/back`, { body: {} }));
+              return { said: `${person.name} is back, with no seat yet and a new one-time password.` };
+            })
+          }
+        />
+      )}
+
+      {pop?.kind === "person" && byId.get(pop.id) && (
+        <PersonDialog
+          key={pop.id}
+          person={byId.get(pop.id) as ChartPerson}
+          onClose={() => setPop(null)}
+          refresh={refresh}
+          gave={gave}
+          onSeat={(seat) => {
+            const person = byId.get(pop.id) as ChartPerson;
+            setPop(null);
+            if (!seat) void offSeat(person);
+            else if (seat.holder) setPop({ kind: "taken", person, seat });
+            else void moved(person, seat);
+          }}
+        />
+      )}
+      {pop?.kind === "seat" && <SeatForm seat={pop.seat} unit={pop.unit} onClose={() => setPop(null)} refresh={refresh} place={(person, seat) => (setPop(null), void moved(person, seat))} />}
+      {pop?.kind === "add" && (
+        <AddDialog
+          seat={pop.seat}
+          onClose={() => setPop(null)}
+          added={async (login, name) => {
+            gave({ name, login: login.login ?? "", password: login.password ?? "" });
+            await refresh();
+            setPop(null);
+            setDone({ said: `${name} is added. Copy their login from the top of the page.` });
+          }}
+        />
+      )}
+      {pop?.kind === "many" && (
+        <ManyDialog
+          onClose={() => setPop(null)}
+          added={async (rows) => {
+            for (const one of rows) if (one.password) gave({ name: one.name, login: one.login ?? "", password: one.password });
+            await refresh();
+          }}
+        />
+      )}
+      {pop?.kind === "unit" && <UnitForm unit={pop.unit} parent={pop.parent} onClose={() => setPop(null)} refresh={refresh} />}
+      {pop?.kind === "taken" && (
+        <Dialog title={`${pop.seat.holder?.name} sits there`} sub={`Where does ${pop.seat.holder?.name} go when ${pop.person.name} takes ${placeOf(pop.seat)}?`} onClose={() => setPop(null)} busy={action.busy}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button onClick={() => setPop(null)}>Cancel</Button>
+            <Button
+              disabled={action.busy}
+              onClick={() => {
+                const { person, seat } = pop;
+                setPop(null);
+                void act(async () => {
+                  await move(person, seat.id, "off");
+                  return { said: `${person.name} is in ${placeOf(seat)}. ${seat.holder?.name} has no seat now.` };
+                });
+              }}
+            >
+              No seat for now
+            </Button>
+            {pop.person.seats.length > 0 && (
+              <Button
+                variant="primary"
+                disabled={action.busy}
+                onClick={() => {
+                  const { person, seat } = pop;
+                  setPop(null);
+                  void act(async () => {
+                    await move(person, seat.id, "swap");
+                    return { said: `${person.name} and ${seat.holder?.name} changed seats.`, undo: () => move(person, person.seats[0]?.id as number, "swap") };
+                  });
+                }}
+              >
+                Swap their seats
+              </Button>
+            )}
+          </div>
+        </Dialog>
+      )}
+      {pop?.kind === "remove" && (
+        <Dialog
+          title={`Take ${pop.person.name} off the company?`}
+          sub={`Their login stops now${pop.person.seats.length ? " and their seat falls vacant, keeping its customers and orders" : ""}. You can bring them back from "Taken off".`}
+          onClose={() => setPop(null)}
+          busy={action.busy}
+        >
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setPop(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              disabled={action.busy}
+              onClick={() => {
+                const { person } = pop;
+                setPop(null);
+                void act(async () => {
+                  await api(`${BASE}/people/${person.id}/remove`, { body: {} });
+                  return { said: `${person.name} is taken off.` };
+                });
+              }}
+            >
+              Take off
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </BoardContext.Provider>
+  );
+}
+
+function FreshStartNote() {
+  const query = useQuery({ queryKey: ["admin", "fresh-start"], queryFn: () => api<FreshStart>("/api/admin/fresh-start") });
+  if (!query.data?.offered) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+      <span>
+        <b className="font-semibold">Before the real people come in:</b> delete the practice people, orders and stock. Online leads, medicines and this chart stay.
+      </span>
+      <Link to="/admin/start-fresh" className="font-medium text-brand hover:underline">
+        See what goes
+      </Link>
+    </div>
+  );
+}
+
+/** The logins given while this page is open, to copy or download together. */
+function GivenLogins({ given, clear }: { given: Given[]; clear: () => void }) {
+  const [copied, setCopied] = useState(false);
+  if (!given.length) return null;
+  const text = given.map((one) => `${one.name}\nLogin: ${one.login}\nOne-time password: ${one.password}\nOpen: ${window.location.origin}`).join("\n\n");
+  const cell = (value: string) => `"${(/^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+  const download = () => {
+    const sheet = ["Name,Login,One-time password", ...given.map((one) => [one.name, one.login, one.password].map(cell).join(","))].join("\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([sheet], { type: "text/csv" }));
+    link.download = "new-logins.csv";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  return (
+    <section className={`${CARD} mb-4 p-4`} aria-label="New logins">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">{given.length === 1 ? "1 new login" : `${given.length} new logins`}</h2>
+          <p className="text-sm text-muted-foreground">Copy them before you leave this page: a password is shown only once. Each person sets their own when they first sign in.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            small
+            onClick={async () => {
+              await navigator.clipboard?.writeText(text).catch(() => undefined);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+          >
+            <Copy size={14} /> {copied ? "Copied" : "Copy all"}
+          </Button>
+          <Button small onClick={download}>
+            <Download size={14} /> Download
+          </Button>
+          <Button small onClick={clear}>
+            Done
+          </Button>
+        </div>
+      </div>
+      <ul className="mt-3 grid max-h-56 gap-x-6 gap-y-1 overflow-y-auto text-sm sm:grid-cols-2">
+        {given.map((one) => (
+          <li key={one.login} className="flex flex-wrap items-baseline gap-x-2 border-t border-border py-1.5">
+            <span className="font-medium">{one.name}</span>
+            <span className="text-muted-foreground select-all">{one.login}</span>
+            <code className="ml-auto font-semibold select-all">{one.password}</code>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What a box does while something is dragged over it. */
+function useDropZone(takes: (drag: Dragged) => boolean, onDrop: () => void) {
+  const { drag } = useBoard();
+  const [over, setOver] = useState(false);
+  const ready = Boolean(drag && takes(drag));
+  return {
+    ready,
+    over: over && ready,
+    props: {
+      onDragOver: (event: DragEvent) => {
+        if (!ready) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (event: DragEvent) => {
+        setOver(false);
+        if (!ready) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDrop();
+      },
+    },
+  };
+}
+
+/** Starts dragging `what`. The picture is taken first, then the page changes (Chrome drops a drag whose box changed at once). */
+const useDragOf = (what: Dragged) => {
+  const { setDrag } = useBoard();
+  return {
+    draggable: true,
+    onDragStart: (event: DragEvent) => {
+      event.stopPropagation();
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", "move");
+      setTimeout(() => setDrag(what), 0);
+    },
+    onDragEnd: () => setDrag(null),
+  };
+};
+
+function PersonChip({ person }: { person: ChartPerson }) {
+  const { open } = useBoard();
+  const drag = useDragOf({ kind: "person", person });
+  return (
+    <button
+      type="button"
+      {...drag}
+      onClick={() => open({ kind: "person", id: person.id })}
+      className="flex w-full min-w-0 cursor-grab items-center gap-2 rounded-md border border-border bg-background px-2 py-1.5 text-left text-sm hover:border-brand/50 active:cursor-grabbing"
+    >
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-tint text-[11px] font-semibold text-brand-dark" aria-hidden="true">
+        {initials(person.name)}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
+      {person.locked && <span className="text-xs text-bad">Locked</span>}
+    </button>
+  );
+}
+
+function Tray({ waiting }: { waiting: ChartPerson[] }) {
+  const { drop, drag, hit, open } = useBoard();
+  const tray = useDropZone((one) => one.kind === "person" && one.person.seats.length > 0, () => drop({ tray: true }));
+  const bin = useDropZone((one) => one.kind === "person", () => drop({ bin: true }));
+  const shown = waiting.filter((one) => hit([one.name, one.email]));
+  return (
+    <aside className="flex flex-col gap-3 lg:sticky lg:top-4">
+      <section {...tray.props} className={`${CARD} p-3 transition-colors ${tray.over ? "border-brand bg-brand-tint" : tray.ready ? "border-dashed border-brand/50" : ""}`} aria-label="Without a seat">
+        <h2 className="text-sm font-semibold">
+          Without a seat <span className="font-normal text-muted-foreground">{waiting.length}</span>
+        </h2>
+        <p className="mt-0.5 mb-2 text-xs text-muted-foreground">{tray.ready ? "Drop here to take them off their seat." : "Drag a person onto a seat, or press their name."}</p>
+        <div className="flex max-h-[45dvh] flex-col gap-1.5 overflow-y-auto">
+          {shown.map((person) => (
+            <PersonChip key={person.id} person={person} />
+          ))}
+          {!waiting.length && (
+            <button type="button" onClick={() => open({ kind: "add" })} className="rounded-md border border-dashed border-border px-3 py-3 text-sm text-muted-foreground hover:border-brand/50 hover:text-foreground">
+              Add a person
+            </button>
+          )}
+        </div>
+      </section>
+      <section
+        {...bin.props}
+        aria-label="Take off the company"
+        className={`flex items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm transition-colors ${bin.over ? "border-bad bg-bad-tint text-bad" : drag?.kind === "person" ? "border-bad/50 text-bad" : "border-border text-muted-foreground"}`}
+      >
+        <UserMinus size={16} aria-hidden="true" /> Drop here to take off the company
+      </section>
+    </aside>
+  );
+}
+
+function SeatCard({ seat, unit }: { seat: OrgSeat; unit: OrgUnit }) {
+  const { drop, byId, open, hit, finding } = useBoard();
+  const zone = useDropZone((one) => one.kind === "person", () => drop({ seat, unit }));
+  const drag = useDragOf({ kind: "seat", seat });
+  const person = seat.holder ? byId.get(seat.holder.personId) : undefined;
+  const place = placeOf(seat);
+  const found = finding && hit([place, seat.title, seat.login, person?.name, person?.email]);
+  return (
+    <div
+      {...zone.props}
+      className={`rounded-lg border p-2 transition-colors ${zone.over ? "border-brand bg-brand-tint" : zone.ready && !seat.holder ? "border-dashed border-brand/60 bg-background" : found ? "border-brand bg-background" : "border-border bg-background"}`}
+    >
+      <div className="mb-1.5 flex items-start gap-1">
+        <span {...drag} title="Drag to another team" className="mt-0.5 cursor-grab text-muted-foreground/60 hover:text-foreground active:cursor-grabbing">
+          <GripVertical size={14} aria-hidden="true" />
+        </span>
+        <button type="button" onClick={() => open({ kind: "seat", seat, unit })} className="group min-w-0 flex-1 text-left" aria-label={`Change the seat ${place}`}>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[13px] font-semibold group-hover:text-brand">{place}</span>
+            {seat.lead && <span className="shrink-0 rounded bg-brand-tint px-1.5 text-[11px] font-medium text-brand-dark">Leads</span>}
+          </span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {[place === seat.title ? null : seat.title, seat.login].filter(Boolean).join(" · ")}
+          </span>
+        </button>
+      </div>
+      {person ? (
+        <PersonChip person={person} />
+      ) : (
+        <button type="button" onClick={() => open({ kind: "seat", seat, unit })} className="w-full rounded-md border border-dashed border-border px-2 py-1.5 text-left text-sm text-muted-foreground hover:border-brand/50 hover:text-foreground">
+          {zone.ready ? "Drop here" : "Vacant"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function UnitBox({ unit, top = false }: { unit: OrgUnit; top?: boolean }) {
+  const { under, closed, toggle, open, drop, hit, finding, byId } = useBoard();
+  const zone = useDropZone(
+    (one) => (one.kind === "seat" && one.seat.unitId !== unit.id) || (one.kind === "unit" && one.unit.id !== unit.id && one.unit.parentId !== unit.id),
+    () => drop({ unit }),
+  );
+  const drag = useDragOf({ kind: "unit", unit });
+  const kids = top ? [] : (under.get(unit.id) ?? []);
+  const inside = (one: OrgUnit): OrgSeat[] => [...one.seats, ...(under.get(one.id) ?? []).flatMap(inside)];
+  const every = top ? unit.seats : inside(unit);
+  const filled = every.filter((seat) => seat.holder).length;
+  const matches = (seat: OrgSeat, team: OrgUnit) => {
+    const person = seat.holder ? byId.get(seat.holder.personId) : undefined;
+    return hit([placeOf(seat), seat.title, seat.login, person?.name, person?.email, team.name]);
+  };
+  const any = (one: OrgUnit): boolean => one.seats.some((seat) => matches(seat, one)) || hit([one.name]) || (under.get(one.id) ?? []).some(any);
+  // Finding shows only the teams it is in; the company stays on top.
+  if (finding && !top && !any(unit)) return null;
+  const shut = closed.has(unit.id) && !finding;
+  const seats = [...unit.seats].sort((a, b) => Number(b.lead) - Number(a.lead)).filter((seat) => !finding || matches(seat, unit));
+  return (
+    <section
+      {...zone.props}
+      aria-label={unit.name}
+      className={`rounded-xl border p-2.5 transition-colors ${zone.over ? "border-brand bg-brand-tint" : zone.ready ? "border-dashed border-brand/40 bg-background" : top ? "border-brand/40 bg-background" : "border-border bg-card"}`}
+    >
+      <header className="flex items-center gap-1.5">
+        {top ? (
+          <Building2 size={16} className="text-brand" aria-hidden="true" />
+        ) : (
+          <span {...drag} title="Drag under another team" className="cursor-grab text-muted-foreground/60 hover:text-foreground active:cursor-grabbing">
+            <GripVertical size={15} aria-hidden="true" />
+          </span>
+        )}
+        <button type="button" onClick={() => toggle(unit.id)} aria-expanded={!shut} className="flex min-w-0 flex-1 items-center gap-1 text-left">
+          <span className="truncate text-sm font-semibold">{unit.name}</span>
+          {shut ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" /> : <ChevronDown size={14} className="shrink-0 text-muted-foreground" />}
+          <span className="ml-auto shrink-0 pl-1 text-xs text-muted-foreground tabular-nums">
+            {filled}/{every.length}
+          </span>
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={`Change ${unit.name}`} className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+              <MoreHorizontal size={16} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => open({ kind: "seat", seat: null, unit })}>
+              <Plus /> Add a seat
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => open({ kind: "unit", unit: null, parent: unit })}>
+              <Plus /> Add a team under it
+            </DropdownMenuItem>
+            {!top && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => open({ kind: "unit", unit, parent: null })}>
+                  <Pencil /> Rename, move or delete
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+      {!shut && (
+        <div className="mt-2 flex flex-col gap-2">
+          {seats.map((seat) => (
+            <SeatCard key={seat.id} seat={seat} unit={unit} />
+          ))}
+          {kids.length > 0 && (
+            <div className="flex flex-col gap-2 border-l-2 border-border pl-2">
+              {kids.map((kid) => (
+                <UnitBox key={kid.id} unit={kid} />
+              ))}
+            </div>
+          )}
+          {!seats.length && !kids.length && !finding && (
+            <button type="button" onClick={() => open({ kind: "seat", seat: null, unit })} className="rounded-md border border-dashed border-border px-2 py-2 text-left text-sm text-muted-foreground hover:text-foreground">
+              Add a seat
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PeopleList({ people }: { people: ChartPerson[] }) {
+  const { open } = useBoard();
+  if (!people.length) return <NoResults title="Nobody here">Try another word, or add a person.</NoResults>;
+  return (
+    <div className={`${CARD} overflow-x-auto`}>
+      <table className="w-full text-left text-sm">
+        <thead className="text-muted-foreground">
+          <tr className="border-b border-border [&>th]:px-4 [&>th]:py-3 [&>th]:font-medium [&>th]:whitespace-nowrap">
+            <th>Name</th>
+            <th>Seat</th>
+            <th>Reports to</th>
+            <th>Signs in with</th>
+            <th>Password</th>
+            <th>Last sign-in</th>
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((one) => (
+            <tr key={one.id} onClick={() => open({ kind: "person", id: one.id })} className="cursor-pointer border-b border-border last:border-b-0 hover:bg-muted/50 [&>td]:px-4 [&>td]:py-3 [&>td]:align-top">
+              <td>
+                <button type="button" className="text-left font-medium hover:text-brand">
+                  {one.name}
+                </button>
+                <span className="block text-xs text-muted-foreground">{one.employeeCode ?? "No employee ID"}</span>
+              </td>
+              <td>
+                {one.seats.length ? (
+                  one.seats.map((seat) => (
+                    <span key={seat.id} className="block">
+                      {seat.title} <span className="text-muted-foreground">· {seat.team}</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-muted-foreground">No seat</span>
+                )}
+              </td>
+              <td>{one.boss ?? <span className="text-muted-foreground">Nobody above</span>}</td>
+              <td>
+                {one.email && <span className="block break-all">{one.email}</span>}
+                {one.seats.map((seat) => seat.login && <LoginId key={seat.id} login={seat.login} small={Boolean(one.email)} />)}
+              </td>
+              <td className="whitespace-nowrap">{PASSWORD_WORDS[one.password]}</td>
+              <td className="whitespace-nowrap">{one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-muted-foreground">Never</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function LoginId({ login, small }: { login: string; small: boolean }) {
+  const { data } = useBoard();
+  return (
+    <span className={`block break-all ${small ? "text-xs text-muted-foreground" : ""}`}>
+      {login}@{data.loginDomain}
+    </span>
+  );
+}
+
+function OffList({ people, busy, back }: { people: ChartPerson[]; busy: boolean; back: (person: ChartPerson) => void }) {
+  if (!people.length) return <NoResults title="Nobody was taken off">People you take off the company wait here, to bring back if you need them.</NoResults>;
+  return (
+    <ul className={`${CARD} divide-y divide-border`}>
+      {people.map((one) => (
+        <li key={one.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+          <span>
+            <span className="font-medium">{one.name}</span>
+            <span className="block text-xs text-muted-foreground">
+              {[one.email, one.leftOn && `last day ${one.leftOn}`].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <Button small disabled={busy} onClick={() => back(one)}>
+            Bring back
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Every seat to pick from, the vacant ones first. */
+function SeatOptions({ except, vacantOnly = false }: { except?: number[]; vacantOnly?: boolean }) {
+  const { data } = useBoard();
+  const all = data.units.flatMap((unit) => unit.seats.map((seat) => ({ seat, unit }))).filter(({ seat }) => !except?.includes(seat.id));
+  const option = ({ seat, unit }: { seat: OrgSeat; unit: OrgUnit }) => (
+    <option key={seat.id} value={seat.id}>
+      {[unit.name, placeOf(seat), placeOf(seat) === seat.title ? null : seat.title, seat.holder?.name].filter(Boolean).join(" · ")}
+    </option>
+  );
+  const taken = all.filter(({ seat }) => seat.holder);
+  return (
+    <>
+      <optgroup label="Vacant">{all.filter(({ seat }) => !seat.holder).map(option)}</optgroup>
+      {!vacantOnly && taken.length > 0 && <optgroup label="Someone sits there">{taken.map(option)}</optgroup>}
+    </>
+  );
+}
+
+const seatById = (data: CompanyChart, id: number) => data.units.flatMap((unit) => unit.seats).find((seat) => seat.id === id) ?? null;
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 border-t border-border pt-4">
+      <h3 className="font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function PersonDialog({
+  person,
+  onClose,
+  refresh,
+  gave,
+  onSeat,
+}: {
+  person: ChartPerson;
+  onClose: () => void;
+  refresh: () => Promise<unknown>;
+  gave: (login: OrgLogin) => void;
+  onSeat: (seat: OrgSeat | null) => void;
+}) {
+  const { data, open } = useBoard();
+  const action = useAction();
+  const [name, setName] = useState(person.name);
+  const [phone, setPhone] = useState(person.phone ?? "");
+  const [code, setCode] = useState(person.employeeCode ?? "");
+  const [email, setEmail] = useState(person.email ?? "");
+  const [seatId, setSeatId] = useState("");
+  const [given, setGiven] = useState<OrgLogin | null>(null);
+  const [saved, setSaved] = useState("");
+  const me = person.id === data.me;
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setSaved("");
+    void action.run(async () => {
+      if (email.trim().toLowerCase() !== (person.email ?? "")) await api(`${BASE}/people/${person.id}/email`, { body: { email } });
+      if (name !== person.name || phone !== (person.phone ?? "") || code !== (person.employeeCode ?? ""))
+        await api(`${BASE}/people/${person.id}`, { method: "PATCH", body: { name, phone, employeeCode: code } });
+      await refresh();
+      setSaved("Saved.");
+    });
+  };
+  return (
+    <Dialog
+      title={person.name}
+      sub={person.seats.length ? `${person.seats.map((one) => `${one.title}, ${one.team}`).join(" and ")}${person.boss ? `. Reports to ${person.boss}` : ""}.` : "No seat yet."}
+      onClose={onClose}
+      busy={action.busy}
+    >
+      <div className="flex flex-col gap-4">
+        <form onSubmit={save} className="flex flex-col gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Label text="Name" error={action.at("name")}>
+              <input value={name} onChange={(event) => setName(event.target.value)} className={FIELD} required />
+            </Label>
+            <Label text="Email they sign in with" error={action.at("email")}>
+              <input type="email" value={email} disabled={me} onChange={(event) => setEmail(event.target.value)} className={FIELD} />
+            </Label>
+            <Label text="Mobile" error={action.at("phone")}>
+              <input value={phone} onChange={(event) => setPhone(event.target.value)} className={FIELD} />
+            </Label>
+            <Label text="Employee ID" error={action.at("employeeCode")}>
+              <input value={code} onChange={(event) => setCode(event.target.value)} className={FIELD} />
+            </Label>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span role="status" className="text-sm text-muted-foreground">
+              {saved}
+            </span>
+            <Button type="submit" variant="primary" disabled={action.busy}>
+              Save
+            </Button>
+          </div>
+        </form>
+
+        {!me && (
+          <Part title="Password">
+            {given?.password ? (
+              <p>
+                One-time password: <code className="font-semibold select-all">{given.password}</code>
+                <span className="block text-sm text-muted-foreground">Shown only now. It also waits on top of the page to copy.</span>
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {person.password === "own" ? "They set their own password, and nobody can see it. " : person.password === "temporary" ? "They have a one-time password and haven't used it yet. " : "They have no password yet. "}
+                If they forgot it, give a new one.
+              </p>
+            )}
+            <div>
+              <Button
+                disabled={action.busy}
+                onClick={() =>
+                  void action.run(async () => {
+                    const login = await api<OrgLogin>(`${BASE}/people/${person.id}/password`, { body: {} });
+                    setGiven(login);
+                    gave(login);
+                    await refresh();
+                  })
+                }
+              >
+                <KeyRound size={15} /> Give a new password
+              </Button>
+            </div>
+          </Part>
+        )}
+
+        <Part title="Seat">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1 basis-56">
+              <Label text="Move to">
+                <select value={seatId} onChange={(event) => setSeatId(event.target.value)} className={FIELD}>
+                  <option value="">Pick a seat</option>
+                  <SeatOptions except={person.seats.map((one) => one.id)} />
+                </select>
+              </Label>
+            </div>
+            <Button variant="primary" disabled={!seatId || action.busy} onClick={() => onSeat(seatById(data, Number(seatId)))}>
+              Move
+            </Button>
+            {person.seats.length > 0 && !me && (
+              <Button disabled={action.busy} onClick={() => onSeat(null)}>
+                Take off the seat
+              </Button>
+            )}
+          </div>
+        </Part>
+        <Problem message={action.general(["name", "email", "phone", "employeeCode"])} />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+          {person.role !== "admin" ? (
+            <Link to={`/hr/people/${person.id}`} className="text-sm font-medium text-brand hover:underline">
+              Open the full record
+            </Link>
+          ) : (
+            <span />
+          )}
+          {!me && person.role !== "ceo" && (
+            <Button variant="danger" disabled={action.busy} onClick={() => open({ kind: "remove", person })}>
+              <UserMinus size={15} /> Take off the company
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** A seat's job, team and boss; who sits there; a new one, or one deleted. */
+function SeatForm({
+  seat,
+  unit,
+  onClose,
+  refresh,
+  place,
+}: {
+  seat: OrgSeat | null;
+  unit: OrgUnit;
+  onClose: () => void;
+  refresh: () => Promise<unknown>;
+  place: (person: ChartPerson, seat: OrgSeat) => void;
+}) {
+  const { data, open, byId } = useBoard();
+  const action = useAction();
+  const [title, setTitle] = useState(seat?.title ?? "");
+  const [module, setModule] = useState<Role>(seat?.module ?? (unit.kind === "department" ? "staff" : "medrep"));
+  const [works, setWorks] = useState<string>(seat?.works ?? "");
+  const [lead, setLead] = useState(seat?.lead ?? false);
+  const [team, setTeam] = useState(String(unit.id));
+  const [boss, setBoss] = useState(seat?.reportsToSeatId ? String(seat.reportsToSeatId) : "");
+  const [who, setWho] = useState("");
+  const free = data.people.filter((one) => one.active && !one.seats.length && one.id !== data.me);
+  const shown = seat ? WORK_ORDER.concat(WORK_ORDER.includes(seat.module) ? [] : [seat.module]) : WORK_ORDER;
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void action
+      .run(async () => {
+        const body = {
+          unitId: Number(team),
+          title,
+          lead,
+          reportsToSeatId: boss ? Number(boss) : null,
+          ...(!seat || module !== seat.module ? { module } : {}),
+          ...(module === "medrep" ? { works: works || null } : {}),
+        };
+        if (seat) await api(`${BASE}/seats/${seat.id}`, { method: "PATCH", body });
+        else await api(`${BASE}/seats`, { body });
+        await refresh();
+      })
+      .then((ok) => ok && onClose());
+  };
+  return (
+    <Dialog title={seat ? placeOf(seat) : `Add a seat in ${unit.name}`} sub={seat ? (seat.holder ? `${seat.holder.name} sits here.` : "Vacant.") : "A seat is a position. Add it first, then put a person in it."} onClose={onClose} busy={action.busy}>
+      <div className="flex flex-col gap-4">
+        {seat && !seat.holder && (
+          <section className="flex flex-col gap-3">
+            <h3 className="font-semibold">Put someone here</h3>
+            <div className="flex flex-wrap items-end gap-2">
+              {free.length > 0 && (
+                <>
+                  <div className="min-w-0 flex-1 basis-48">
+                    <Label text="Someone without a seat">
+                      <select value={who} onChange={(event) => setWho(event.target.value)} className={FIELD}>
+                        <option value="">Pick a person</option>
+                        {free.map((one) => (
+                          <option key={one.id} value={one.id}>
+                            {one.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Label>
+                  </div>
+                  <Button variant="primary" disabled={!who} onClick={() => place(byId.get(Number(who)) as ChartPerson, seat)}>
+                    Put here
+                  </Button>
+                </>
+              )}
+              <Button onClick={() => open({ kind: "add", seat })}>
+                <UserPlus size={15} /> Add a new person
+              </Button>
+            </div>
+          </section>
+        )}
+        <form onSubmit={save} className={`flex flex-col gap-3 ${seat && !seat.holder ? "border-t border-border pt-4" : ""}`}>
+          {seat && <h3 className="font-semibold">The seat</h3>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Label text="Designation" error={action.at("title")}>
+              <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Medical Representative" className={FIELD} required />
+            </Label>
+            <Label text="Screens it opens" error={action.at("module")}>
+              <select value={module} onChange={(event) => setModule(event.target.value as Role)} className={FIELD}>
+                {shown.map((one) => (
+                  <option key={one} value={one}>
+                    {WORK[one].label}
+                  </option>
+                ))}
+              </select>
+            </Label>
+            <Label text="Team" error={action.at("unitId")}>
+              <select value={team} onChange={(event) => setTeam(event.target.value)} className={FIELD}>
+                {data.units.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            </Label>
+            <Label text="Reports to" error={action.at("reportsToSeatId")}>
+              <select value={boss} onChange={(event) => setBoss(event.target.value)} className={FIELD}>
+                <option value="">The team's lead</option>
+                {data.units.flatMap((one) =>
+                  one.seats
+                    .filter((other) => other.id !== seat?.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        {[one.name, placeOf(other), other.holder?.name ?? "vacant"].join(" · ")}
+                      </option>
+                    )),
+                )}
+              </select>
+            </Label>
+            {module === "medrep" && (
+              <Label text="Works">
+                <select value={works} onChange={(event) => setWorks(event.target.value)} className={FIELD}>
+                  <option value="">As the team's channel does</option>
+                  <option value="field">In the field</option>
+                  <option value="office">From the office</option>
+                </select>
+              </Label>
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground">{WORK[module].does}</p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={lead} onChange={(event) => setLead(event.target.checked)} className="size-4 accent-[var(--color-brand)]" />
+            This seat leads the team: the others in it report here
+          </label>
+          {action.at("lead") && <p className="text-xs font-medium text-bad">{action.at("lead")}</p>}
+          <Problem message={action.general(["title", "module", "unitId", "reportsToSeatId", "lead"])} />
+          <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
+            {seat && !seat.holder ? (
+              <Button
+                variant="danger"
+                disabled={action.busy}
+                onClick={() =>
+                  void action
+                    .run(async () => {
+                      await api(`${BASE}/seats/${seat.id}/close`, { body: {} });
+                      await refresh();
+                    })
+                    .then((ok) => ok && onClose())
+                }
+              >
+                <Trash2 size={15} /> Delete the seat
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button type="submit" variant="primary" disabled={action.busy}>
+              {seat ? "Save" : "Add the seat"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Dialog>
+  );
+}
+
+function AddDialog({ seat, onClose, added }: { seat?: OrgSeat; onClose: () => void; added: (login: OrgLogin, name: string) => Promise<void> }) {
+  const action = useAction();
+  const [form, setForm] = useState({ name: "", email: "", phone: "", employeeCode: "", seatId: seat ? String(seat.id) : "" });
+  const field = (key: keyof typeof form) => ({ value: form[key], onChange: (event: { target: { value: string } }) => setForm((now) => ({ ...now, [key]: event.target.value })), className: FIELD });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void action.run(async () => {
+      const login = await api<OrgLogin>(`${BASE}/people`, { body: { ...form, seatId: form.seatId ? Number(form.seatId) : null } });
+      await added(login, form.name.trim());
+    });
+  };
+  return (
+    <Dialog title="Add a person" sub="Their login is made now, with a one-time password to hand them." onClose={onClose} busy={action.busy}>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Label text="Name" error={action.at("name")}>
+            <input {...field("name")} required />
+          </Label>
+          <Label text="Email they sign in with" error={action.at("email")}>
+            <input type="email" {...field("email")} required />
+          </Label>
+          <Label text="Mobile (optional)" error={action.at("phone")}>
+            <input {...field("phone")} />
+          </Label>
+          <Label text="Employee ID (optional)" error={action.at("employeeCode")}>
+            <input {...field("employeeCode")} />
+          </Label>
+        </div>
+        <Label text="Seat" error={action.at("seatId")}>
+          <select {...field("seatId")}>
+            <option value="">No seat yet</option>
+            <SeatOptions vacantOnly />
+          </select>
+        </Label>
+        <p className="text-sm text-muted-foreground">The seat decides their designation, team, boss and screens. With no seat yet, they can sign in but open no one's work.</p>
+        <Problem message={action.general(["name", "email", "phone", "employeeCode", "seatId"])} />
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={action.busy}>
+            {action.busy ? "Adding…" : "Add person"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function ManyDialog({ onClose, added }: { onClose: () => void; added: (rows: AddedMany[]) => Promise<void> }) {
+  const action = useAction();
+  const [text, setText] = useState("");
+  const [result, setResult] = useState<AddedMany[] | null>(null);
+  const people = useMemo(() => parsePeople(text), [text]);
+  const wrong = result?.filter((one) => one.problem) ?? [];
+  if (result)
+    return (
+      <Dialog title={`${result.length - wrong.length} of ${result.length} added`} sub="Their logins and one-time passwords wait on top of the page." onClose={onClose}>
+        {wrong.length > 0 && (
+          <ul className="mb-4 flex flex-col gap-1.5">
+            {wrong.map((one) => (
+              <li key={one.row}>
+                <b className="font-semibold">{one.name || `Line ${one.row}`}</b>: {one.problem}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </Dialog>
+    );
+  return (
+    <Dialog title="Add many people" sub="One person a line, or paste the rows from Excel: name, email, mobile, seat's login ID. Only the name and email are needed." onClose={onClose} busy={action.busy} wide>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void action.run(async () => {
+            const answer = await api<{ rows: AddedMany[] }>(`${BASE}/people/many`, { body: { people } });
+            await added(answer.rows);
+            setResult(answer.rows);
+          });
+        }}
+        className="flex flex-col gap-3"
+      >
+        <Label text="People">
+          <textarea value={text} onChange={(event) => setText(event.target.value)} rows={10} placeholder={"Name, email, mobile, hos1"} className={`${FIELD} !h-auto py-2 font-mono`} />
+        </Label>
+        <p className="text-sm text-muted-foreground">A seat's login ID (hos1, fin2…) is on its card. Left empty, the person waits without a seat, to drag onto one.</p>
+        <Problem message={action.problem?.message} />
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={action.busy || !people.length}>
+            {action.busy ? "Adding…" : people.length ? `Add ${people.length} ${people.length === 1 ? "person" : "people"}` : "Add"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+const KINDS = [
+  { value: "team", label: "Team" },
+  { value: "line", label: "Business line" },
+  { value: "business", label: "Business or division" },
+  { value: "department", label: "Department" },
+];
+
+function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; parent: OrgUnit | null; onClose: () => void; refresh: () => Promise<unknown> }) {
+  const { data } = useBoard();
+  const action = useAction();
+  const [name, setName] = useState(unit?.name ?? "");
+  const [kind, setKind] = useState("team");
+  const [under, setUnder] = useState(String(unit?.parentId ?? parent?.id ?? ""));
+  const finish = (work: () => Promise<unknown>) =>
+    void action
+      .run(async () => {
+        await work();
+        await refresh();
+      })
+      .then((ok) => ok && onClose());
+  return (
+    <Dialog title={unit ? unit.name : `Add a team under ${parent?.name}`} onClose={onClose} busy={action.busy}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          finish(() =>
+            unit
+              ? api(`${BASE}/units/${unit.id}`, { method: "PATCH", body: { name, parentId: Number(under) } })
+              : api(`${BASE}/units`, { body: { name, kind, parentId: Number(under) } }),
+          );
+        }}
+        className="flex flex-col gap-3"
+      >
+        <Label text="Name" error={action.at("name")}>
+          <input value={name} onChange={(event) => setName(event.target.value)} className={FIELD} required />
+        </Label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {!unit && (
+            <Label text="What it is">
+              <select value={kind} onChange={(event) => setKind(event.target.value)} className={FIELD}>
+                {KINDS.map((one) => (
+                  <option key={one.value} value={one.value}>
+                    {one.label}
+                  </option>
+                ))}
+              </select>
+            </Label>
+          )}
+          <Label text="Under" error={action.at("parentId")}>
+            <select value={under} onChange={(event) => setUnder(event.target.value)} className={FIELD}>
+              {data.units
+                .filter((one) => one.id !== unit?.id)
+                .map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+            </select>
+          </Label>
+        </div>
+        <Problem message={action.general(["name", "parentId"])} />
+        <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
+          {unit ? (
+            <Button variant="danger" disabled={action.busy} onClick={() => finish(() => api(`${BASE}/units/${unit.id}/close`, { body: {} }))}>
+              <Trash2 size={15} /> Delete the team
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="submit" variant="primary" disabled={action.busy}>
+            {unit ? "Save" : "Add the team"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

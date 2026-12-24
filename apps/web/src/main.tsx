@@ -35,6 +35,8 @@ import { GroupsPage, PoliciesPage, ReviewPage, ReviewsPage } from "./access/gove
 import { RecycleBinPage } from "./access/recycle-bin";
 import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
+import { CompanyChartPage } from "./admin/company-chart";
+import { StartFreshPage } from "./admin/start-fresh";
 import { ChannelsPage } from "./online/channels";
 import { Customer } from "./customers/customer";
 import { Customers } from "./customers/customers";
@@ -356,6 +358,8 @@ createRoot(root).render(
             <Route path="profile/:section?" element={<ProfilePage />} />
             <Route path="hr/sign-ups" element={<AdminSignUps />} />
             <Route path="admin/sign-ups" element={<Navigate to="/hr/sign-ups" replace />} />
+            <Route path="admin/company" element={<CompanyChartPage />} />
+            <Route path="admin/start-fresh" element={<StartFreshPage />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="admin/access" element={<Navigate to="/admin/roles" replace />} />
             <Route path="admin/roles" element={<RolesPage />} />

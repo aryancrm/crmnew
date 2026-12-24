@@ -100,7 +100,7 @@ export async function ensureRecords(db: Runner): Promise<void> {
         -- Hired the day they first held a seat, else the day they were added.
         coalesce((select min(h.starts_on) from seat_holder h where h.person_id = p.id),
           (p.created_at at time zone 'Asia/Manila')::date), p.title, p.phone
-      from person p where not exists (select 1 from employee e where e.person_id = p.id)`,
+      from person p where not p.former and not exists (select 1 from employee e where e.person_id = p.id)`,
   );
 }
 

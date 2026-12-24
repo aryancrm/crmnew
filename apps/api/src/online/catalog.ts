@@ -55,6 +55,9 @@ export type CatalogProduct = {
 };
 
 const BATCH = 200;
+/** After a fresh start (companies/fresh-start.ts): each medicine's pieces as the websites last had
+ *  them, sent until its first real batch comes in. */
+export const HOLD_KEY = "website_stock_hold";
 const pesos = (centavos: number | null | undefined) => Math.round(Number(centavos ?? 0)) / 100;
 const textOr = (value: string | null | undefined) => (value?.trim() ? value.trim() : null);
 
@@ -95,7 +98,9 @@ export async function catalogProducts(
         m.pack_size::int as "packSize", m.active, p.amount::bigint::float8 as patient, p.pack_amount::int as "patientPack",
         w.amount::bigint::float8 as website, w.pack_amount::int as "websitePack",
         coalesce((select sum(s.qty) from stock s join batch b on b.id = s.batch_id
-          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}), 0)::int as "onHand"
+          where b.medicine_id = m.id and b.expires_on >= (now() at time zone 'Asia/Manila')::date and ${OWN_SHELF}),
+          case when not exists (select 1 from batch b where b.medicine_id = m.id)
+            then (select (value->>(m.id::text))::int from setting where key = ${HOLD_KEY}) end, 0)::int as "onHand"
       from medicine m left join medicine_price p on p.medicine_id = m.id and p.buyer_type = 'patient'
         left join medicine_price w on w.medicine_id = m.id and w.buyer_type = 'website'
       order by m.name, m.id`,

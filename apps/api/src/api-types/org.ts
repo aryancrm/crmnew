@@ -180,3 +180,33 @@ export type OrgPersonHistory = {
     endedBy: string | null;
   }[];
 };
+
+/** Everyone on the Company chart page (docs/PLAN.md 53): who they are and how they sign in. */
+export type ChartPerson = {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: Role;
+  active: boolean;
+  employeeCode: string | null;
+  leftOn: string | null;
+  lastSignInAt: string | null;
+  /** Their own password, a one-time one not used yet, or none until one is given. */
+  password: "own" | "temporary" | "none";
+  locked: boolean;
+  boss: string | null;
+  seats: { id: number; title: string; team: string; login: string | null }[];
+};
+export type CompanyChart = OrgTree & { me: number; people: ChartPerson[] };
+
+/** The one-time clean-up before the real company comes in (docs/PLAN.md 53). */
+export type FreshStart = {
+  offered: boolean;
+  company: string;
+  people: { id: number; name: string; email: string | null; role: Role; seat: string | null; login: string | null; openLeads: number; me: boolean }[];
+  goes: { label: string; count: number }[];
+  stays: { label: string; count: number }[];
+};
+
+export type AddedMany = { row: number; name: string; login: string | null; password: string | null; problem: string | null };

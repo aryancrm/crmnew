@@ -351,6 +351,8 @@ export const ACCESS_ACTIONS: readonly AccessAction[] = [
   { key: "look-as-someone-else", code: "iam.else.view", label: "Look as someone else", module: "Accounts & sign-in", kind: "view", roles: ["admin", "ceo", "manager", "team_lead"] },
   { key: "see-the-admin-s-home", code: "iam.admin_home.view", label: "See the Admin's Home", module: "Accounts & sign-in", kind: "view", roles: ["admin"] },
   { key: "see-the-sign-in-accounts", code: "iam.sign_accounts.view", label: "See the sign-in accounts", module: "Accounts & sign-in", kind: "view", roles: ["admin"] },
+  { key: "change-the-company-chart", code: "iam.company_chart.update", label: "Change the company chart", module: "Accounts & sign-in", kind: "edit", roles: ["admin"] },
+  { key: "start-the-company-fresh", code: "iam.company.start_fresh", label: "Start the company fresh", module: "Accounts & sign-in", kind: "delete", roles: ["admin"] },
   { key: "make-accounts", code: "iam.accounts.create", label: "Make accounts", module: "Accounts & sign-in", kind: "create", roles: ["admin"] },
   { key: "reset-two-step-sign-in", code: "iam.two_step_sign.reset", label: "Reset two-step sign-in", module: "Accounts & sign-in", kind: "edit", roles: ["admin"] },
   { key: "sign-accounts-out", code: "iam.accounts_out.sign", label: "Sign accounts out", module: "Accounts & sign-in", kind: "delete", roles: ["admin"] },

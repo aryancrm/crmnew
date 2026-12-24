@@ -1,4 +1,4 @@
-// HR's sidebar and the Admin Console's after PLAN 52 (UI guide, 23 Dec 2026): eight and seven links,
+// HR's sidebar and the Admin Console's after PLAN 52 (UI guide, 23 Dec 2026): eight links each,
 // pages about one thing as tabs, HR's own pages in the account menu. Every page of the old menus is
 // still reached, as a link or a tab.
 
@@ -49,9 +49,9 @@ describe("HR's sidebar (PLAN 52)", () => {
 });
 
 describe("The Admin Console (PLAN 52)", () => {
-  it("has seven links in General, Security and System", () => {
+  it("has eight links in General, Security and System", () => {
     expect(titlesOf("admin", "/admin/accounts")).toEqual(["General", "Security", "System"]);
-    expect(linksOf("admin")).toEqual(["Dashboard", "Users", "Access Control", "Security", "Audit", "Settings", "System Health"]);
+    expect(linksOf("admin")).toEqual(["Dashboard", "Company chart", "Users", "Access Control", "Security", "Audit", "Settings", "System Health"]);
   });
 
   it("still reaches every page of the old Admin panel but Organization and Company flow", () => {

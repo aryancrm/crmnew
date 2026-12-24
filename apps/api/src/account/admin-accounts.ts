@@ -68,7 +68,7 @@ export async function listAccounts(db: Database, me: Me, asked: { q?: string | n
           else null
         end as works
       from person p
-      where ${q ? sql`(p.name ilike ${q} or p.email ilike ${q})` : sql`true`}
+      where not p.former and ${q ? sql`(p.name ilike ${q} or p.email ilike ${q})` : sql`true`}
       order by p.active desc, open desc, lower(p.name) limit 500`,
   );
   const accounts = found.map((one) => ({ ...one, roleLabel: ROLE_LABEL[one.role] ?? one.role }));

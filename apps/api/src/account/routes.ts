@@ -7,6 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import { deviceCookie, type passwordGuard } from "../auth/guard";
+import { freshStartRoutes } from "../companies/fresh-start";
 import { endOtherSessions } from "../auth/sessions";
 import { confirmSetup, renewRecovery, startSetup, turnOff, twoStepOn, useCode } from "../auth/two-step";
 import type { Database } from "../db/index";
@@ -38,6 +39,8 @@ export function accountRoutes(
     if (!(await passwordRight(row, typed, getCookie(c, deviceCookie(row.id)))))
       throw new Refusal(400, "invalid", "That isn't your password.", "password");
   }
+
+  freshStartRoutes(app, db, signedIn, checkPassword);
 
   app.get("/api/me/profile", signedIn, async (c) => {
     const profile = await profileOf(db, c.get("me"), c.get("token"));

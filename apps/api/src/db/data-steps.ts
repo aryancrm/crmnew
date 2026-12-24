@@ -17,6 +17,7 @@ import { markOfficeDesks, markPersonNamed } from "../places/area-names";
 import { followMap } from "../places/follow";
 import { ASSIGNED_LIST_1 } from "../tenders/assigned-list";
 import { loadAssignedList } from "../tenders/hospitals";
+import { companyNow } from "../companies/context";
 import { type Database, rows } from "./index";
 
 export type DataStep = { name: string; run: (db: Database, say: (line: string) => void) => Promise<unknown> };
@@ -230,6 +231,16 @@ export const DATA_STEPS: DataStep[] = [
         await db.execute(sql`update authz.state set version = version + 1`);
         say(`Online reports: the desk reads its own (${added} permission${added === 1 ? "" : "s"} given)`);
       }
+    },
+  },
+  {
+    // A fresh start offered to 2MG (Aryan, 24 Dec: "delete all the data except the online leads, and
+    // all the people"): only offered. Its Admin sees what goes, live, and does it (companies/fresh-start.ts).
+    name: "2026-12-24 fresh-start-offered",
+    run: async (db, say) => {
+      if (companyNow()?.home === false) return say("Not this company's: nothing offered.");
+      await db.execute(sql`insert into setting (key, value) values ('fresh_start', '{"state":"offered"}'::jsonb) on conflict (key) do nothing`);
+      say("Offered to its Admin (Company chart, Start fresh). Nothing was deleted.");
     },
   },
 ];
