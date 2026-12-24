@@ -365,7 +365,7 @@ export function MyLeavePage() {
         <section className={`${CARD} overflow-hidden`}>
           <ul className="divide-y divide-slate-100">
             {formsPaged.shown.map((line) => (
-              <FormLineRow key={line.id} line={line} approver={data.approver} />
+              <FormLineRow key={line.id} line={line} approver={data.secondApprover ? `${data.approver}, also ${data.secondApprover}` : data.approver} />
             ))}
             {forms.data && formsPaged.shown.length === 0 && (
               <li>
@@ -397,7 +397,7 @@ export function MyLeavePage() {
       {asking && <AskDialog mine={data} onClose={() => setAsking(false)} />}
       {fixing && <FixDialog approver={data.approver} onClose={() => setFixing(false)} />}
       {filing && (
-        <FormDialog approver={data.approver} start={filing.kind} head={filing.head} onClose={() => setFiling(null)} />
+        <FormDialog approver={data.secondApprover ? `${data.approver}, also ${data.secondApprover}` : data.approver} start={filing.kind} head={filing.head} onClose={() => setFiling(null)} />
       )}
     </div>
   );
@@ -892,7 +892,7 @@ const INCIDENT_TYPES: IncidentType[] = ["Safety / Accident", "Misconduct", "Prop
 const hoursWords = (minutes: number) =>
   minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
 export const formWhen = (line: FormLine) =>
-  `${spanWords(line.day, line.day)}${line.from ? ` · ${line.from}–${line.to} (${hoursWords(line.minutes)}${line.nightMinutes ? `, ${hoursWords(line.nightMinutes)} at night` : ""})` : ""}`;
+  `${spanWords(line.day, line.day)}${line.from ? ` · ${clockOf(line.from)} – ${line.to ? clockOf(line.to) : ""} (${hoursWords(line.minutes)}${line.nightMinutes ? `, ${hoursWords(line.nightMinutes)} at night` : ""})` : ""}`;
 
 /** A form as a line: what, when, where it stands, who decided it, and what can be done with it. */
 export function FormLineRow({
@@ -948,7 +948,7 @@ export function FormLineRow({
             line.headBy ? `filed by ${line.headBy}` : null,
             line.place,
             line.reason,
-            line.status === "asked" ? `with ${line.approver ?? "HR"}` : null,
+            line.status === "asked" ? `with ${line.approver ?? "HR"}${line.secondApprover ? ` or ${line.secondApprover}` : ""}` : null,
             line.decidedBy && line.status !== "asked" ? `by ${line.decidedBy}` : null,
             line.revoked
               ? `revoked by ${line.revoked.by} (was ${line.revoked.from === "returned" ? "returned" : "waiting"} at ${line.revoked.stage === "hr" ? "HR" : "the approver"})`
@@ -962,7 +962,7 @@ export function FormLineRow({
             {line.details.activities.map((one, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the activities are fixed as filed.
               <li key={index}>
-                {one.timeIn}–{one.timeOut} · {one.details}
+                {one.timeIn && clockOf(one.timeIn)} – {one.timeOut && clockOf(one.timeOut)} · {one.details}
                 {one.location ? ` · ${one.location}` : ""}
               </li>
             ))}
@@ -975,8 +975,8 @@ export function FormLineRow({
               // biome-ignore lint/suspicious/noArrayIndexKey: the stops are fixed as filed.
               <li key={index}>
                 Stop {index + 1}: {one.from ? `${one.from} → ` : ""}
-                {one.to} · {one.purpose} · leaves {one.departure}
-                {one.return ? `, back ${one.return}` : ""}
+                {one.to} · {one.purpose} · leaves {one.departure && clockOf(one.departure)}
+                {one.return ? `, back ${clockOf(one.return)}` : ""}
               </li>
             ))}
           </ul>
@@ -984,7 +984,7 @@ export function FormLineRow({
         {line.details && "persons" in line.details && (
           <div className="mt-1 text-xs text-slate-600">
             {line.details.type}
-            {line.details.otherText ? `: ${line.details.otherText}` : ""} · {line.details.time} at{" "}
+            {line.details.otherText ? `: ${line.details.otherText}` : ""} · {line.details.time && clockOf(line.details.time)} at{" "}
             {line.details.location} · involved: {line.details.persons} · done: {line.details.action}
           </div>
         )}
@@ -1486,7 +1486,7 @@ function FormDialog({
     const list: [string, string][] = [];
     if (head) list.push(["Employee", team.data?.people.find((one) => String(one.personId) === forPerson)?.name ?? line?.person.name ?? ""]);
     if (kind === "ob") {
-      list.push(["Date of OB", `${day} (${dayWeight === 0.5 ? "half day" : "whole day"})`]);
+      list.push(["Date of OB", `${dayWords(day)} (${dayWeight === 0.5 ? "half day" : "whole day"})`]);
       usedStops.forEach((one, at) =>
         list.push([
           `Stop ${at + 1}`,
@@ -1495,7 +1495,7 @@ function FormDialog({
       );
     }
     if (kind === "wfh" || kind === "eod") {
-      list.push(["Date", day], ["Purpose / project", reason]);
+      list.push(["Date", dayWords(day)], ["Purpose / project", reason]);
       usedActivities.forEach((one, at) =>
         list.push([
           `Activity ${at + 1}`,
@@ -1513,7 +1513,7 @@ function FormDialog({
     }
     if (kind === "incident")
       list.push(
-        ["Date of incident", day],
+        ["Date of incident", dayWords(day)],
         ["Time of incident", incident.time ? clockOf(incident.time) : ""],
         ["Location of incident", incident.location],
         ["Type of incident", incident.type === "Other" ? `Other: ${incident.otherText}` : incident.type],
@@ -1522,7 +1522,7 @@ function FormDialog({
         ["Immediate action taken", incident.action],
       );
     if (kind === "ot") {
-      list.push(["Date of overtime", day], ["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
+      list.push(["Date of overtime", dayWords(day)], ["Type of OT", otType ? OT_WORDS[otType] : (otDay.data?.label ?? "")]);
       if (regular) list.push(["Before or after work", half === "am" ? "Morning (before work)" : "Afternoon (after work)"]);
       list.push(["From – To", from && to ? `${clockOf(from)} – ${clockOf(to)}` : ""]);
       if (worked && !("error" in worked)) list.push(["Total hours", hoursOf(worked.minutes)]);

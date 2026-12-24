@@ -263,6 +263,8 @@ export type FormLine = {
   details: FormDetails | null;
   status: FormStatus;
   approver: string | null;
+  /** The others in Reports To it went to too, by name; the first to decide closes it. */
+  secondApprover: string | null;
   /** Head Requisition: the lead who filed this overtime for the person (straight to HR). */
   headBy: string | null;
   decidedBy: string | null;

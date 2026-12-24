@@ -105,7 +105,7 @@ export function MessagesPage() {
   return (
     // On a phone the page ends above the bottom bar and its raised New order button (29 Nov, the
     // walk: the reply box sat under the bar, and a tap on it opened Home, New order or Doctors).
-    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-8.5rem-env(safe-area-inset-bottom))] md:-mx-8 md:-mb-10 md:h-[calc(100dvh-3.5rem)]">
+    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-9rem-env(safe-area-inset-bottom))] md:-mx-6 md:-mb-10 md:h-[calc(100dvh-4rem)]">
       <aside
         className={`flex w-full flex-col border-r border-slate-200 bg-white md:w-80 md:shrink-0 lg:w-96 ${id ? "hidden md:flex" : "flex"}`}
       >

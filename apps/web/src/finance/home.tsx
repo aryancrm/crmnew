@@ -77,9 +77,9 @@ const LAYOUT: Record<number, ("c1" | "c2" | "c4")[]> = {
 };
 
 const SPAN_CLASS: Record<"c1" | "c2" | "c4", string> = {
-  c1: "lg:col-span-1",
+  c1: "",
   c2: "lg:col-span-2",
-  c4: "lg:col-span-4",
+  c4: "lg:col-span-2 xl:col-span-4",
 };
 
 export function placeWidgets(keys: WidgetKey[]): { lead: "c1" | "c2" | "c4"; items: { key: WidgetKey; span: "c1" | "c2" | "c4" }[] } {
@@ -871,7 +871,7 @@ export function FinanceHome() {
         })}
       </nav>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4">
         {/* Lead Card — Always visible so nothing critical gets buried */}
         <section className={`flex flex-col justify-between overflow-hidden rounded-xl border border-brand/25 bg-gradient-to-br from-brand-tint/60 via-white to-white p-5 shadow-card ${SPAN_CLASS[placed.lead]}`}>
           <div>

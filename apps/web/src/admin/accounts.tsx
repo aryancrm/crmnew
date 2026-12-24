@@ -109,7 +109,7 @@ export function AdminAccountsPage() {
       {/* The same table as HR's Employees, with the sign-in columns (PLAN 52). */}
       <PeopleTable
         title="Users"
-        description="Every user account and its sign-in security. Employees come from HR (an Employee ID); non-employee accounts are the Admin's alone."
+        description="Every user account and its sign-in security. Employees come from HR's records; non-employee accounts are the Admin's alone."
         noun="users"
         rows={rows}
         startWith={{ status: ["active", "joining", "missing", "open"] }}
@@ -130,10 +130,10 @@ export function AdminAccountsPage() {
             key: "type",
             title: "Type",
             options: [
-              { value: "employee", label: "Employee", count: rows.filter((row) => row.employeeCode).length },
-              { value: "nonemployee", label: "Non-employee", count: rows.filter((row) => !row.employeeCode).length },
+              { value: "employee", label: "Employee", count: rows.filter((row) => row.employee).length },
+              { value: "nonemployee", label: "Non-employee", count: rows.filter((row) => !row.employee).length },
             ],
-            test: (row, value) => (value === "employee") === Boolean(row.employeeCode),
+            test: (row, value) => (value === "employee") === Boolean(row.employee),
           },
           {
             key: "twostep",

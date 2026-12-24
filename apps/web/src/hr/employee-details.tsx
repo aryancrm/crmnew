@@ -675,6 +675,9 @@ export function EmployeeDetails({
   async function save() {
     if (!form) return;
     const body = bodyOf(form, data, workTown);
+    // Reports To is saved only when HR changed it: sending the company chart's supervisor back would
+    // fix them as picked, and the person's requests would stop following a later move (24 Dec).
+    if (JSON.stringify(body.reportsTo) === JSON.stringify(data.reportsTo.people.map((one) => one.id))) delete body.reportsTo;
     const payMoved = pay && ((body.salary ?? null) !== r.salary || (body.allowance ?? null) !== r.allowance);
     sayNext(`/api/hr/people/${data.personId}`, payMoved ? "Saved · the pay change waits for the CEO's yes" : null);
     const done = await action.run(() => api(`/api/hr/people/${data.personId}`, { method: "PATCH", body }));

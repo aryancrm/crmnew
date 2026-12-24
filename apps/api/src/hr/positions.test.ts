@@ -106,7 +106,7 @@ describe("the record's new fields", () => {
     expect(trail.lines[0]?.what).toBe("Gender, Civil status, Citizenship and 10 more changed");
     expect(trail.lines[0]?.changes.find((one) => one.field === "workArrangement")).toMatchObject({ to: "Field" });
     for (const [field, value] of [
-      ["gender", "other"],
+      ["gender", "robot"],
       ["civilStatus", "complicated"],
       ["workArrangement", "beach"],
       ["companyPhone", "call me"],

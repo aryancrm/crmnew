@@ -23,5 +23,9 @@ export const HERO_LOGOS: Record<string, string> = {
   bidding: "bidding",
 };
 
+/** Field and the CRM have no drawn logo yet: their menu icon on a tile (24 Dec: their picture was broken). */
+const ICON_LOGOS = new Set(["field", "crm"]);
+
 /** The address of a workspace's logo. */
-export const heroLogo = (key: string) => `/system-logos/web/${HERO_LOGOS[key] ?? key}.webp`;
+export const heroLogo = (key: string) =>
+  ICON_LOGOS.has(key) ? `/system-logos/${key}.svg` : `/system-logos/web/${HERO_LOGOS[key] ?? key}.webp`;

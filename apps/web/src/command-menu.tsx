@@ -149,7 +149,7 @@ export function CommandMenu({ groups }: { groups: MenuGroup[] }) {
         onClick={() => show(true)}
         aria-label={search.hint}
         title={search.hint}
-        className="hidden h-9 w-full max-w-sm justify-start gap-2 bg-muted/50 px-3 font-normal text-muted-foreground shadow-none sm:flex"
+        className="hidden h-9 w-full max-w-sm min-w-0 shrink justify-start gap-2 bg-muted/50 px-3 font-normal text-muted-foreground shadow-none sm:flex"
       >
         <Search className="size-4" aria-hidden="true" />
         <span className="flex-1 text-left">Search</span>

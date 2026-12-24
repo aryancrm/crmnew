@@ -200,10 +200,10 @@ export function HrPeoplePage() {
       {/* The same table as the Admin Console's Users (PLAN 52): the same people, seen the same way. */}
       <PeopleTable
         title="Employees"
-        description={`Everyone with an Employee ID, and their designation · ${ownName}`}
+        description={`Everyone in HR's records and their designation · ${ownName}`}
         noun="employees"
         rows={rows}
-        startWith={{ status: fromLink === "all" ? [] : [fromLink === "joining" || fromLink === "missing" || fromLink === "left" ? fromLink : "active"] }}
+        startWith={{ status: fromLink === "all" ? [] : [fromLink === "joining" || fromLink === "missing" || fromLink === "left" ? fromLink : "active", ...(fromLink ? [] : ["joining", "missing"])] }}
         facets={[
           {
             key: "status",
@@ -282,6 +282,7 @@ export function employeeRow(one: HrPersonRow): PeopleRow {
     name: one.name,
     email: one.loginId,
     employeeCode: one.employeeCode,
+    employee: true,
     designation: one.team ? (one.position ?? one.roleLabel) : null,
     department: one.team,
     hireDate: one.hireDate,

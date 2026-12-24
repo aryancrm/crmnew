@@ -408,7 +408,9 @@ export function Shell() {
         {me.data && <TwoStepReminder me={me.data} />}
         <main className="app-content min-w-0 flex-1 bg-white px-4 pt-6 pb-24 md:px-6 md:pb-10 print:p-0">
           {/* shadcn-admin's main: 24px down, 16-24px across, the content no wider than 80rem and centred. */}
-          <div className="mx-auto w-full max-w-7xl">
+          {/* Books and Messages fill the page to its edges (24 Dec: capped, they floated between two
+              white gaps on a big screen). */}
+          <div className={`mx-auto w-full ${/^\/(books|messages)(\/|$)/.test(location.pathname) ? "" : "max-w-7xl"}`}>
           {/* The way back sits in the page, as on a team's page: a small ‹ and where you are. */}
           {/* A person's visits and expenses too (Aryan, 28 Nov: "once it opens there is no back
               button"): they were left out to draw their own, and never did. */}

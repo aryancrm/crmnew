@@ -119,7 +119,13 @@ type Person = {
   department: string | null;
   company: string | null;
 };
-const personColumns = sql`p.name, e.employee_code as "employeeCode", e.position, e.department, e.company`;
+/** The department on a paper: what HR typed on the record, else the team of the seat they hold (24 Dec:
+ *  the forms printed it blank for everyone whose record leaves it out). */
+export const departmentOf = sql`coalesce(nullif(trim(e.department), ''),
+  (select u.name from seat_holder h join seat s on s.id = h.seat_id and s.active join org_unit u on u.id = s.unit_id
+    where h.person_id = p.id and h.kind = 'holder' and h.starts_on <= current_date
+      and (h.ends_on is null or h.ends_on >= current_date) order by h.starts_on, h.id limit 1))`;
+const personColumns = sql`p.name, e.employee_code as "employeeCode", e.position, ${departmentOf} as department, e.company`;
 
 export const dayWords = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PH", {

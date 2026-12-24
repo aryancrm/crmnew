@@ -42,7 +42,7 @@ export function BooksShell() {
                       : (kindByPath(segment)?.plural ?? "Purchases");
 
   return (
-    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-56px)] flex-col bg-ground/40 md:-mx-8 md:-mb-10 print:m-0 print:h-auto print:bg-white">
+    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-64px)] flex-col bg-ground/40 md:-mx-6 md:-mb-10 print:m-0 print:h-auto print:bg-white">
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 md:px-6 print:hidden">
         <TopSearch listName={listName} />
         <div className="ml-auto flex items-center gap-2">

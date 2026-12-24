@@ -14,7 +14,7 @@ import { type Database, rows } from "../db/index";
 import type { EodActivity, FormDetails, FormInput, FormKind, IncidentDetails, Me } from "../types";
 import { readForm } from "./forms";
 import { OT_TYPES } from "./leave-rules";
-import { formPaper, signatureAt } from "./print";
+import { departmentOf, formPaper, signatureAt } from "./print";
 import { sql } from "drizzle-orm";
 
 const TEMPLATES = new URL("../../assets/hr-forms/", import.meta.url);
@@ -479,7 +479,7 @@ export async function previewFormDocx(db: Database, me: Me, input: FormInput): P
   const form = await readForm(db, me, input);
   const [person] = await rows<{ name: string; employeeCode: string | null; position: string | null; department: string | null }>(
     db,
-    sql`select p.name, e.employee_code as "employeeCode", e.position, e.department
+    sql`select p.name, e.employee_code as "employeeCode", e.position, ${departmentOf} as department
       from person p left join employee e on e.person_id = p.id where p.id = ${form.personId}`,
   );
   const now = new Date().toISOString();

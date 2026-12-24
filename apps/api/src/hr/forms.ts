@@ -121,7 +121,9 @@ const columns = (
       and (h.ends_on is null or h.ends_on >= ${today}::date) order by h.starts_on, h.id limit 1) as team,
   f.kind, to_char(f.day, 'YYYY-MM-DD') as day, to_char(f.from_time, 'HH24:MI') as "from",
   to_char(f.to_time, 'HH24:MI') as "to", f.place, f.reason, f.details, f.status, f.approver_id::int as "approverId",
-  a.name as approver, f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById",
+  a.name as approver,
+  (select string_agg(x.name, ', ' order by o.at) from unnest(case when f.approver_id is not null then ${othersOf} end)
+    with ordinality o(id, at) join person x on x.id = o.id) as "secondApprover", f.head_by::int as "headById", hb.name as "headBy", f.decided_by::int as "decidedById",
   d.name as "decidedBy", f.decision_note as "decisionNote", f.return_note as "returnNote",
   f.ot_type as "otType", f.ot_minutes as "otMinutes", f.ot_night_minutes as "otNight",
   rv.name as "revokedBy", ${iso("f.revoked_at")} as "revokedAt", f.revoked_from as "revokedFrom",

@@ -19,6 +19,8 @@ export type PeopleRow = {
   name: string;
   email: string | null;
   employeeCode: string | null;
+  /** In HR's records: with no Employee ID yet they are an employee to complete, not an outsider. */
+  employee?: boolean;
   designation: string | null;
   department: string | null;
   hireDate: string | null;
@@ -194,7 +196,7 @@ export function PeopleTable({
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell>{row.employeeCode ? <span className="font-mono text-xs">{row.employeeCode}</span> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
+                  <TableCell>{row.employeeCode ? <span className="font-mono text-xs">{row.employeeCode}</span> : row.employee ? <Badge variant="warn">No ID yet</Badge> : <Badge variant="grey">Non-employee</Badge>}</TableCell>
                   <TableCell>
                     <span className="block">{row.designation ?? <span className="text-muted-foreground">Not assigned</span>}</span>
                     {row.department && <span className="block text-xs text-muted-foreground">{row.department}</span>}
@@ -247,7 +249,7 @@ export function PeopleTable({
                   setPerPage(Number(event.target.value));
                   setPage(1);
                 }}
-                className="h-8 w-[70px]"
+                className="h-8 w-20"
               >
                 {PER_PAGE.map((one) => (
                   <option key={one} value={one}>

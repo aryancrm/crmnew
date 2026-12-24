@@ -108,7 +108,7 @@ beforeAll(async () => {
     ["helen", 4_000_000, null],
   ] as const)
     expect(
-      (await send("helen", `/api/hr/people/${ids[name]}`, { salary, employeeCode: code }, "PATCH")).status,
+      (await send("helen", `/api/hr/people/${ids[name]}`, code ? { salary, employeeCode: code } : { salary }, "PATCH")).status,
     ).toBe(200);
   await approveAllPay(app, cookies.naresh as string);
   slips = (await read<PayrollMonth>("helen", `/api/hr/payroll/${past}`)).slips;
