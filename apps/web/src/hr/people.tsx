@@ -919,7 +919,7 @@ export function HrPersonPage() {
           {current === "overview" && (
             <>
               {part("Employment details", "Managed by HR. The Administrator can view.", fields(employment), <>{employmentActions}{editButton}</>)}
-              {part("User account", "Sign-in and security. Managed by the Administrator; HR can view.", fields(account), accountActions)}
+              {part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions)}
             </>
           )}
           {editing && !detailsPart && (
@@ -941,7 +941,7 @@ export function HrPersonPage() {
             actions={employmentActions}
             onChangeSchedule={data.can.schedule ? () => setOpen("schedule") : undefined}
           />
-          {current === "account" && part("User account", "Sign-in and security. Managed by the Administrator; HR can view.", fields(account), accountActions)}
+          {current === "account" && part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions)}
           {current === "documents" &&
             part(
               "Documents",

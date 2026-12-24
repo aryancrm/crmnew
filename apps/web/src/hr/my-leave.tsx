@@ -854,7 +854,7 @@ export const FORM_WORDS: Record<FormKind, string> = {
 /** The HR Portal's Request a Form cards, in its order, with its words. */
 const FORM_CARDS: { key: string; kind: FormKind; head?: boolean; label: string; about: string; icon: typeof FileText }[] = [
   { key: "ob", kind: "ob", label: "Official Business", about: "For official business outside the office — client visits, errands, fieldwork.", icon: BriefcaseBusiness },
-  { key: "ot", kind: "ot", label: "Overtime Form", about: "File your overtime before you render it. Your supervisor signs it, then HR.", icon: Clock },
+  { key: "ot", kind: "ot", label: "Overtime Form", about: "File your overtime before you render it. Your supervisor signs it; HR can return it to be fixed.", icon: Clock },
   {
     key: "ot_head",
     kind: "ot",
@@ -1119,7 +1119,7 @@ const FORM_INTRO: Record<Exclude<FormKind, "ot">, string> = {
 };
 /** The Overtime Form's words, with the person's own working hours. */
 const otIntro = (workStart: string, workEnd: string) =>
-  `Fill in the details below. The system writes the Overtime Form with your e-signature; your supervisor signs it, then HR. ${clockOf(workEnd)} to 10 PM and 6 AM to ${clockOf(workStart)} count as regular overtime, 10 PM to 6 AM as night differential. The minimum is 1 hour, then 30-minute steps. 9 hours or more is less 1 hour for lunch.`;
+  `Fill in the details below. The system writes the Overtime Form with your e-signature; your supervisor signs it, and HR can return it to be fixed. ${clockOf(workEnd)} to 10 PM and 6 AM to ${clockOf(workStart)} count as regular overtime, 10 PM to 6 AM as night differential. The minimum is 1 hour, then 30-minute steps. 9 hours or more is less 1 hour for lunch.`;
 const HEAD_INTRO =
   "For overtime by someone you are borrowing. Choose the employee, then fill in the details. The form carries their name; your e-signature goes on the Employee and Superior lines, and it goes straight to HR. The same overtime rules apply.";
 

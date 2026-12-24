@@ -152,7 +152,7 @@ export function PeopleTable({
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-12 pl-5">
+                <TableHead className="w-8 pl-3 sm:w-12 sm:pl-5">
                   <Checkbox
                     checked={allHere}
                     onCheckedChange={() =>
@@ -180,7 +180,7 @@ export function PeopleTable({
                   </TableHead>
                 ))}
                 <TableHead>Status</TableHead>
-                <TableHead className="w-14 pr-5">
+                <TableHead className="w-10 pr-2 sm:w-14 sm:pr-5">
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
@@ -188,12 +188,12 @@ export function PeopleTable({
             <TableBody>
               {here.map((row) => (
                 <TableRow key={row.id} data-state={selected.has(row.id) ? "selected" : undefined} className="cursor-pointer" onClick={() => navigate(`/hr/people/${row.id}`)}>
-                  <TableCell className="pl-5" onClick={(event) => event.stopPropagation()}>
+                  <TableCell className="pl-3 sm:pl-5" onClick={(event) => event.stopPropagation()}>
                     <Checkbox checked={selected.has(row.id)} onCheckedChange={() => toggle(row.id)} aria-label={`Select ${row.name}`} />
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-tint text-xs font-semibold text-brand-dark">{initials(row.name)}</span>
+                      <span className="hidden size-9 shrink-0 place-items-center rounded-full bg-brand-tint text-xs font-semibold text-brand-dark sm:grid">{initials(row.name)}</span>
                       <div className="min-w-0">
                         <Link to={`/hr/people/${row.id}`} onClick={(event) => event.stopPropagation()} className="block font-medium hover:underline">
                           {row.name}
@@ -217,7 +217,7 @@ export function PeopleTable({
                   <TableCell>
                     <Badge variant={row.status.tone}>{row.status.label}</Badge>
                   </TableCell>
-                  <TableCell className="pr-5 text-right" onClick={(event) => event.stopPropagation()}>
+                  <TableCell className="pr-2 text-right sm:pr-5" onClick={(event) => event.stopPropagation()}>
                     {menu && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>

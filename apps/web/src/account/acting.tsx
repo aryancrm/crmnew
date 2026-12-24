@@ -123,7 +123,7 @@ export function LookingBar({ me }: { me: Me }) {
         ref={strip}
         role="status"
         className={`sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-1.5 text-center text-[13px] font-medium print:hidden ${
-          acting ? "bg-rose-600 text-white" : "bg-amber-400 text-amber-950"
+          acting ? "bg-rose-600 text-white" : "bg-amber-400 text-[#461901]"
         }`}
       >
         {acting ? (
@@ -146,7 +146,7 @@ export function LookingBar({ me }: { me: Me }) {
           type="button"
           disabled={busy}
           onClick={() => void back()}
-          className={`${button} ${acting ? "bg-rose-950 text-white hover:bg-rose-900" : "bg-amber-950 text-amber-50 hover:bg-amber-900"}`}
+          className={`${button} ${acting ? "bg-rose-950 text-white hover:bg-rose-900" : "bg-[#461901] text-[#fffbeb] hover:bg-[#7b3306]"}`}
         >
           {busy ? "Going back…" : `Back to ${viewer.name}`}
         </button>

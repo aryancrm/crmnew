@@ -251,8 +251,8 @@ export function TargetSheetPage() {
         <Notice className="print:hidden" icon={UserX} title="Sold this month under names on no row of the sheet">
           <ul className="mt-2 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
             {data.apart.map((one) => (
-              <li key={one.name} className="flex justify-between gap-3">
-                <span className="truncate">{one.name}</span>
+              <li key={one.name} className="flex min-w-0 justify-between gap-3">
+                <span className="min-w-0 truncate">{one.name}</span>
                 <span className="tabular-nums">₱{whole(one.ach)}</span>
               </li>
             ))}

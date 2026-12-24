@@ -90,7 +90,7 @@ export function PortalHome() {
       <Panel title="Your workspace" count={apps.length}>
         <ul className="grid gap-1 p-2 sm:grid-cols-2">
           {apps.map((app) => (
-            <li key={app.key}>
+            <li key={app.key} className="min-w-0">
               <Link to={app.to} className="group flex min-h-16 items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-slate-50">
                 <img src={heroLogo(app.key)} alt="" width={40} height={40} className="size-10 shrink-0 object-contain" />
                 <span className="min-w-0 flex-1">

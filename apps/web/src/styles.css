@@ -734,6 +734,18 @@ html[data-theme="dark"] .bg-\[\#e8f1fd\]\/70 {
   background-color: rgb(16 38 61 / 0.7);
 }
 
+/* The company tree: its canvas and the channels' mint boxes (24 Dec: white names on pale mint could
+   not be read). */
+html[data-theme="dark"] .bg-\[\#f6f7f9\] {
+  background-color: #0b1220;
+}
+html[data-theme="dark"] .bg-\[\#eaf6f0\] {
+  background-color: #10302a;
+}
+html[data-theme="dark"] .bg-\[radial-gradient\(circle\,\#dfe3e8_1px\,transparent_1px\)\] {
+  background-image: radial-gradient(circle, #1f2b3d 1px, transparent 1px);
+}
+
 /* Dark: every colour's pale tints (the tags, chips and notes: HOSP, Late, Stock short, the yellow
    and purple ones) become dark tints of the same colour, and their dark words turn light, so no
    pale box is left glowing on a dark page (Aryan, 1 Dec: "on all pages... not whites"). The solid

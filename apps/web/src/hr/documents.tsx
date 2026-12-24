@@ -161,7 +161,7 @@ export function DocumentsPage() {
                 Show everyone's
               </Button>
             )}
-            <select className={`${INPUT} h-8 w-auto`} aria-label="Kind" value={kind} onChange={(event) => setKind(event.target.value)}>
+            <select className={`${INPUT} h-8 w-auto max-w-full`} aria-label="Kind" value={kind} onChange={(event) => setKind(event.target.value)}>
               <option value="">Every kind</option>
               {data.kinds.map((one) => (
                 <option key={one.key} value={one.key}>

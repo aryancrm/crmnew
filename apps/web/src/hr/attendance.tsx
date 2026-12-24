@@ -140,7 +140,7 @@ export function AttendancePage() {
             : `${weekday(day)}${day === today ? " · today" : ""}`
         }
         actions={
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {data.people.length > 1 && (
               <Link
                 to="/hr/report"

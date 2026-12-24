@@ -17,7 +17,7 @@ export function StockViews() {
   const role = useMe().data?.role;
   if (role === "dispatch") return null;
   return (
-    <nav aria-label="See the medicines" className="flex gap-0.5 self-start rounded-lg bg-slate-100 p-1">
+    <nav aria-label="See the medicines" className="flex max-w-full gap-0.5 self-start overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]">
       {VIEWS.filter((view) => !("roles" in view) || (role && (view.roles as readonly string[]).includes(role))).map((view) => (
         <NavLink
           key={view.to}

@@ -230,6 +230,9 @@ export function DateInput({
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
+    } else if (event.key === "Tab") {
+      // On to the next box: the open list would cover it.
+      setOpen(false);
     } else if (event.key === "Enter" && typing) {
       event.preventDefault();
       settle();
@@ -406,6 +409,9 @@ export function TimeInput({
     if (event.key === "Escape" && open) {
       event.preventDefault();
       event.stopPropagation();
+      setOpen(false);
+    } else if (event.key === "Tab") {
+      // On to the next box: the open list would cover it.
       setOpen(false);
     } else if (event.key === "Enter" && typing) {
       event.preventDefault();

@@ -74,7 +74,7 @@ function Tile({ channel, pace }: { channel: Node; pace: number }) {
   return (
     <Link
       to={channel.unit ? `/my-team?unit=${channel.unit.id}` : "/my-team"}
-      className="group flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:-translate-y-px hover:border-emerald-300 hover:shadow-md"
+      className="group flex min-w-0 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:-translate-y-px hover:border-emerald-300 hover:shadow-md"
     >
       <div className="flex items-center gap-3">
         <span
