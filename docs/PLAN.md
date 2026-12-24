@@ -4118,6 +4118,7 @@ ourselves, and the headquarters ourselves. Forget what is there for now; we cust
   headquarters and people stay. A division, team or headquarter is deleted only when nobody sits in it, asked twice.
 - This replaces "CEO only" of 30 Nov (change log 324). The CEO still gives places on the Territory Map, and a head still
   splits their division's places among their people; the Admin's Territory Map leads to the Company chart.
+- A half-made change closed on these windows is not brought back as a draft, so it cannot move somebody later.
 - A head's and a team lead's pages say their own designation and division as the chart has them, not fixed titles.
 
 ## 13. Questions waiting for Aryan

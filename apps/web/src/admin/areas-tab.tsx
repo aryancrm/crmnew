@@ -37,7 +37,11 @@ const LEVELS: [PickLevel, string][] = [
   ["province", "Provinces"],
   ["town", "Cities & towns"],
 ];
-const colour = (at: number) => COLOURS[at % COLOURS.length] as string;
+/** The list first, then as many more as needed, each apart from the last and none the sea's blue. */
+const colour = (at: number) => {
+  const hue = (at * 137.5) % 310;
+  return COLOURS[at] ?? `hsl(${Math.round(hue > 185 ? hue + 50 : hue)}, 60%, ${at % 2 ? 30 : 62}%)`;
+};
 const listOf = (names: string[], most = 3) => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));
 
 type Hq = { seat: OrgSeat; unit: OrgUnit; division: OrgUnit; name: string; person: string | null; places: string[] };
@@ -564,6 +568,23 @@ function AreaForm({
   const losing = !withHq && gone.length ? (division?.hqs ?? []).filter((one) => one.places.some((code) => { const up = chainOf(places, code); return up.some((o) => gone.includes(o)) && !up.some((o) => all.includes(o)); })) : [];
   const heldHere = !withHq && on.kind === "pick" ? [...new Set(picked.map((code) => holder(code)).filter((now) => now.unitId === unitId && now.seatId !== null).map((now) => now.seatId as number))] : [];
 
+  // Who leaves a seat, and who is left with none: said before it is saved.
+  const sits: { who: Who; seat: OrgSeat | null }[] = [
+    { who: form.head, seat: division?.head ?? null },
+    ...(withHq ? [{ who: form.lead, seat: form.team && form.team !== "new" ? leadOf(team) : null }, { who: form.person, seat: hq?.seat ?? null }] : []),
+  ].filter((one) => one.who.id !== "");
+  const filled = sits.filter((one) => one.who.id !== "none").map((one) => one.seat?.id);
+  const left = sits.flatMap(({ who, seat }) => {
+    const comes = people.find((one) => String(one.id) === who.id);
+    const out = people.find((one) => one.id === seat?.holder?.personId);
+    const empties = who.keep ? [] : (comes?.seats ?? []).filter((one) => one.id !== seat?.id && !filled.includes(one.id));
+    const unseated = out && out.id !== comes?.id && !out.seats.some((one) => one.id !== seat?.id) && !sits.some((one) => one.who.id === String(out.id));
+    return [
+      empties.length > 0 && `${comes?.name} leaves ${listOf(empties.map((one) => hqs.get(one.id)?.name ?? `${one.title}, ${one.team}`))}: vacant for now.`,
+      unseated && `${out.name} has no seat for now.`,
+    ];
+  });
+
   const lines = [
     form.division === "new" && `${divisionName} is made, a new division.`,
     named(form.head) && `${named(form.head)} heads ${divisionName}.`,
@@ -576,6 +597,7 @@ function AreaForm({
     editing && String(editing.division.id) !== form.division && form.division && `${editing.name} moves to ${divisionName}, with its places.`,
     withHq && named(form.person) && `${named(form.person)} works ${called || "it"}.`,
     withHq && form.person.id === "none" && `${called} is vacant for now.`,
+    ...left,
     fresh.length > 0 && `${withHq ? called || "The new headquarter" : divisionName} gets ${listOf(fresh.map(word))}.`,
     ...leaves.slice(0, 4).map(({ code }) => `${word(code)} leaves ${whose(code).split(" › ").filter((one) => one !== "no headquarter yet").slice(0, 3).join(", ")}.`),
     leaves.length > 4 && `${leaves.length - 4} more places leave who has them.`,
@@ -617,8 +639,9 @@ function AreaForm({
   const title = on.kind === "hq" ? (editing?.name ?? "Headquarter") : on.kind === "division" ? `${divisionName}: head and places` : form.picked.length ? "Who handles this area" : form.division === "new" ? "New division" : "New headquarter";
   const SHOWN = ["divisionName", "sellsLike", "teamName", "hqName", "division", "team"];
 
+  // Not kept as a draft: a change closed half made must not come back and move somebody.
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
+    <form onSubmit={save} data-no-draft className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-2">
         <h2 className="font-semibold">{title}</h2>
         <button type="button" aria-label="Close" onClick={close} className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">

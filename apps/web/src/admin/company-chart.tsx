@@ -894,14 +894,14 @@ function PersonDialog({
     });
   };
   return (
-    <Dialog
+    <Dialog noDraft
       title={person.name}
       sub={person.seats.length ? `${person.seats.map((one) => `${one.title}, ${one.team}`).join(" and ")}${person.boss ? `. Reports to ${person.boss}` : ""}.` : "No seat yet."}
       onClose={onClose}
       busy={action.busy}
     >
       <div className="flex flex-col gap-4">
-        <form onSubmit={save} className="flex flex-col gap-3">
+        <form data-no-draft onSubmit={save} className="flex flex-col gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text="Name" error={action.at("name")}>
               <input value={name} onChange={(event) => setName(event.target.value)} className={FIELD} required />
@@ -1062,7 +1062,7 @@ function SeatForm({
       .then((ok) => ok && onClose());
   };
   return (
-    <Dialog title={seat ? placeOf(seat) : `Add a seat in ${unit.name}`} sub={seat ? (seat.holder ? `${seat.holder.name} sits here.` : "Vacant.") : "A seat is a position. Add it first, then put a person in it."} onClose={onClose} busy={action.busy}>
+    <Dialog noDraft title={seat ? placeOf(seat) : `Add a seat in ${unit.name}`} sub={seat ? (seat.holder ? `${seat.holder.name} sits here.` : "Vacant.") : "A seat is a position. Add it first, then put a person in it."} onClose={onClose} busy={action.busy}>
       <div className="flex flex-col gap-4">
         {seat && !seat.holder && (
           <section className="flex flex-col gap-3">
@@ -1100,7 +1100,7 @@ function SeatForm({
             </Link>
           </p>
         )}
-        <form onSubmit={save} className={`flex flex-col gap-3 ${seat && !seat.holder ? "border-t border-border pt-4" : ""}`}>
+        <form data-no-draft onSubmit={save} className={`flex flex-col gap-3 ${seat && !seat.holder ? "border-t border-border pt-4" : ""}`}>
           {seat && <h3 className="font-semibold">The seat</h3>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text="Designation" error={action.at("title")}>
@@ -1340,8 +1340,8 @@ function UnitForm({ unit, parent, onClose, refresh }: { unit: OrgUnit | null; pa
       })
       .then((ok) => ok && onClose());
   return (
-    <Dialog title={unit ? unit.name : top ? "Add a division, department or team" : `Add a team under ${parent?.name}`} onClose={onClose} busy={action.busy}>
-      <form
+    <Dialog noDraft title={unit ? unit.name : top ? "Add a division, department or team" : `Add a team under ${parent?.name}`} onClose={onClose} busy={action.busy}>
+      <form data-no-draft
         onSubmit={(event) => {
           event.preventDefault();
           finish(() =>

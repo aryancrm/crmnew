@@ -69,7 +69,7 @@ function Form({ data, done }: { data: FreshStart; done: (removed: number) => voi
   return (
     <>
       <PageHead title="Start fresh" sub={`Deletes ${data.company}'s practice data once, before the real people come in. This can't be undone.`} />
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form onSubmit={submit} data-no-draft className="flex flex-col gap-4">
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Counts title="Deleted" lines={[{ label: "People", count: data.people.length - staying.length }, ...data.goes]} />
           <Counts title="Kept" lines={[{ label: "People", count: staying.length }, ...data.stays]} />

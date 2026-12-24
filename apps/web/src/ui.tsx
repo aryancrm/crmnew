@@ -532,6 +532,7 @@ export function Dialog({
   wide,
   small,
   narrow,
+  noDraft,
   children,
 }: {
   /** Kept for old callers: every dialog is this round now (Aryan, 1 Dec: "all the pop-ups"). */
@@ -546,6 +547,8 @@ export function Dialog({
   small?: boolean;
   /** With small: 20rem, for a one-line question (Sign out?, Aryan, 3 Dec: "too long"). */
   narrow?: boolean;
+  /** A change half made and closed is not brought back when it opens again (drafts.ts). */
+  noDraft?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -565,6 +568,7 @@ export function Dialog({
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it (onCancel); the click is the dimmed page behind.
     <dialog
       ref={ref}
+      data-no-draft={noDraft || undefined}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
