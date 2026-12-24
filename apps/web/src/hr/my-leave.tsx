@@ -865,7 +865,7 @@ const FORM_CARDS: { key: string; kind: FormKind; head?: boolean; label: string; 
   },
   { key: "wfh", kind: "wfh", label: "Work From Home", about: "A daily accomplishment report for a day worked from home or in the field.", icon: BriefcaseBusiness },
   { key: "eod", kind: "eod", label: "Daily Accomplishment Report", about: "What you worked on today, sent to HR and the reviewers at the end of the day.", icon: BriefcaseBusiness },
-  { key: "incident", kind: "incident", label: "Incident Report", about: "Report a workplace incident (safety, conduct, or property) to your supervisor and HR.", icon: FileText },
+  { key: "incident", kind: "incident", label: "Incident Report", about: "Report a workplace incident (safety, conduct, or property) to HR.", icon: FileText },
 ];
 /** The HR Portal's chips on Request a Form. */
 type FormsView = "forms" | "asked" | "approved" | "refused" | "returned" | "revoked" | "cancelled" | "incident";
