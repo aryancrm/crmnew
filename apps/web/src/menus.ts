@@ -156,6 +156,9 @@ export type MenuItem = {
   /** Other addresses that are this same page seen another way (Medicines & stock: by warehouse, by
    *  batch): the link stays lit on them. Exact addresses only. */
   also?: string[];
+  /** Pages about one thing, shown as tabs across the top of each of them (UI guide, PLAN 52, 23 Dec
+   *  2026): the sidebar has one link, lit on every tab's page. The first tab is the link itself. */
+  tabs?: MenuItem[];
   /** One short line saying what the page is for, shown on hover and read out with the label
    *  (9 Dec: a new Admin didn't know what "Data access" or "Access reviews" were). */
   hint?: string;
@@ -185,7 +188,40 @@ const folder = (
 
 /** Every link of a menu, the pages inside folders too. */
 export const allItems = (items: MenuItem[]): MenuItem[] =>
-  items.flatMap((item) => (item.children ? [item, ...allItems(item.children)] : [item]));
+  items.flatMap((item) => [
+    item,
+    ...(item.children ? allItems(item.children) : []),
+    ...(item.tabs ?? []).filter((tab) => tab.to !== item.to),
+  ]);
+
+/** A sidebar link whose pages are tabs (PLAN 52): the link opens the first tab, and stays lit on
+ *  every tab's page. */
+export const tabbed = (item: Omit<MenuItem, "to" | "tabs">, tabs: MenuItem[]): MenuItem => ({
+  ...item,
+  to: tabs[0]?.to ?? "/",
+  tabs,
+  also: [...new Set([...(item.also ?? []), ...tabs.map((tab) => tab.to.split("?")[0] ?? tab.to)])],
+});
+
+/** The tabs to draw over the page at this address: those of the link whose tab it is, the
+ *  closest tab (the one whose ?query matches most) picked. Null when the page is no tab's. */
+export function tabsHere(space: { groups: MenuGroup[] }, pathname: string, search: string): { tabs: MenuItem[]; at: string } | null {
+  const asked = new URLSearchParams(search);
+  for (const group of space.groups)
+    for (const item of group.items) {
+      if (!item.tabs || item.tabs.length < 2) continue;
+      let best: { to: string; fit: number } | null = null;
+      for (const tab of item.tabs) {
+        const [path = "", query = ""] = tab.to.split("?");
+        if (path !== pathname) continue;
+        const wants = [...new URLSearchParams(query)];
+        if (!wants.every(([key, value]) => asked.get(key) === value)) continue;
+        if (!best || wants.length > best.fit) best = { to: tab.to, fit: wants.length };
+      }
+      if (best) return { tabs: item.tabs, at: best.to };
+    }
+  return null;
+}
 
 /** What a head's menu calls a page ("Whole business", "Doctors & patients"), so its title says the
  *  same (28 Nov); nothing for anyone else, whose pages keep their own titles. */
@@ -2162,78 +2198,58 @@ function ownDesk(me: Me): Space {
           { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leave", short: "Requests" },
           { to: "/hr/payroll", label: "Payroll", icon: Wallet },
         ],
+        // Eight links in three groups (PLAN 52, UI guide, 23 Dec 2026: "sobra ka mag spread ng tabs"):
+        // a subset of a list is a filter on it (New Hires is Employees' own view), pages about one
+        // thing are tabs over each of them. HR's own pages (12 Dec's My Workspace) are in the
+        // account menu now, as everyone's. Every page of the old menu is still a tab or a view here.
         groups: [
-          { items: [{ ...home, label: "HR Dashboard", icon: LayoutDashboard, short: "Home" }] },
-          // HR are employees too: their own pages on top of the same sidebar, as the HR Portal's admins
-          // have them (the user, 12 Dec 2026: "the sidebar of admin were like this"). My Attendance
-          // and My DTR join here as each is built (docs/HR-PLAN.md step 7.5).
-          {
-            title: "My Workspace",
-            items: [
-              { to: PORTAL, label: "My Dashboard", icon: House },
-              { to: "/me/payslips", label: "My Payslips", icon: ReceiptText },
-              { to: "/me/leave", label: "My Leave", icon: CalendarDays },
-              { to: "/me/leave?of=forms", label: "Request a Form", icon: ClipboardList },
-              { to: "/me/documents", label: "My Documents", icon: FileText },
-            ],
-          },
-          // The HR Portal's groups and names, which HR already knows (the user, 11 Dec 2026: "the same
-          // naming of HR portal admin"): People, Payroll and Documents, each page where the HR Portal
-          // keeps it. Pages the HR Portal never had get plain names, in their own Company Structure group.
+          { title: "General", items: [{ ...home, label: "Dashboard", icon: LayoutDashboard, short: "Home" }] },
           {
             title: "People",
             items: [
-              { to: "/hr/people", label: "Employees", icon: Users },
-              { to: "/hr/people?view=joining", label: "New Hires", icon: UserPlus },
-              // People who asked for an account on the sign-in page: HR confirms them (PLAN 35, from the Admin's).
-              { to: "/hr/sign-ups", label: "Account Requests", icon: UserPlus, badge: "signUps" },
-              // One page, opened on leave (with the attendance days to put right) or on forms.
-              { to: "/hr/leave", label: "Leave Requests", icon: CalendarDays, badge: "leaveRequests" },
-              { to: "/hr/leave?of=forms", label: "Form Requests", icon: ClipboardList, badge: "formRequests" },
-              { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+              { to: "/hr/people", label: "Employees", icon: Users, also: ["/hr/import-export"] },
+              tabbed({ label: "Requests", icon: Inbox, badge: "leaveRequests" }, [
+                { to: "/hr/leave", label: "Leave", icon: CalendarDays, badge: "leaveRequests" },
+                { to: "/hr/leave?of=forms", label: "Forms", icon: ClipboardList, badge: "formRequests" },
+                // People who asked for an account on the sign-in page: HR confirms them (PLAN 35).
+                { to: "/hr/sign-ups", label: "Account access", icon: UserPlus, badge: "signUps" },
+              ]),
+              tabbed({ label: "Time & Attendance", icon: CalendarClock }, [
+                { to: "/hr/attendance", label: "Today", icon: CalendarClock },
+                { to: "/hr/timekeeping", label: "Timesheets (DTR)", icon: FileSpreadsheet },
+                { to: "/hr/schedules", label: "Schedules", icon: Timer },
+                { to: "/hr/holidays", label: "Holidays", icon: CalendarHeart },
+              ]),
+              tabbed({ label: "Payroll", icon: Wallet }, [
+                { to: "/hr/payroll", label: "Pay runs", icon: Wallet },
+                // A finished month's sales incentives onto the next payroll (main, 20 Dec).
+                { to: "/incentives", label: "Incentives", icon: BadgePercent },
+                // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
+                { to: "/approvals", label: "Approvals", icon: BadgeCheck },
+              ]),
             ],
           },
           {
-            title: "Payroll",
+            title: "Organization",
             items: [
-              { to: "/hr/payroll", label: "Payroll", icon: Wallet },
-              // A finished month's sales incentives onto the next payroll (20 Dec).
-              { to: "/incentives", label: "Sales Incentives", icon: BadgePercent },
-              { to: "/hr/timekeeping", label: "DTR", icon: FileSpreadsheet },
-              { to: "/hr/attendance", label: "Attendance Today", icon: CalendarClock },
-              { to: "/hr/report", label: "Attendance Report", icon: BarChart3 },
-              { to: "/hr/schedules", label: "Work Schedules", icon: Timer },
-              // Salary changes and payrolls sent to the CEO, and the answers (1 Dec).
-              { to: "/approvals", label: "Pay Approvals", icon: BadgeCheck },
-            ],
-          },
-          {
-            title: "Company Structure",
-            items: [
-              // The org chart is HR's (docs/PLAN.md 34): its teams and seats, who sits where, moves.
-              { to: "/people", label: "Org Chart", icon: Network },
-              // Every seat in one list, the place first: who left is taken out and the new person put
-              // in here (7 Dec).
-              { to: "/people?tab=seats", label: "Seat Assignments", icon: Armchair },
-              { to: "/vacant-seats", label: "Vacant Seats", icon: UserX },
-              { to: "/hr/positions", label: "Job Titles", icon: Briefcase },
-              // The sales channels, each opened as its head, teams and areas (from the Admin panel, 30 Nov).
-              { to: "/hr/channels", label: "Sales Channels", icon: Radio },
-              { to: "/people?tab=areas", label: "Sales Areas", icon: MapPin },
-              // Which Management person approves which Division's orders: HR sets it (PLAN 35, 1 Dec).
-              { to: "/approvers", label: "Order Approvers", icon: ShieldCheck },
-            ],
-          },
-          {
-            // Papers in and out (26 Nov). "HR Reports", not the HR Portal's "Reports": there that word
-            // means incident reports, which are a form here (Form Requests).
-            title: "Documents",
-            items: [
-              { to: "/hr/documents", label: "HR Documents", icon: FileText },
-              { to: "/hr/reports", label: "HR Reports", icon: BarChart3 },
-              // Make one's own and look a person up (PLAN 46).
-              { to: "/reports/app/hr", label: "Custom Reports", icon: FileBarChart },
-              { to: "/hr/import-export", label: "Import & Export", icon: FileSpreadsheet },
+              // The org chart is HR's (PLAN 34); Order Approvers stays HR's to set (PLAN 35, 1 Dec).
+              tabbed({ label: "Organization", icon: Network }, [
+                { to: "/people", label: "Org chart", icon: Network },
+                { to: "/people?tab=seats", label: "Designations", icon: Armchair },
+                { to: "/vacant-seats", label: "Vacant", icon: UserX },
+                { to: "/hr/positions", label: "Job titles", icon: Briefcase },
+                { to: "/hr/channels", label: "Sales channels", icon: Radio },
+                { to: "/people?tab=areas", label: "Territories", icon: MapPin },
+                { to: "/approvers", label: "Order approvers", icon: ShieldCheck },
+              ]),
+              { to: "/hr/documents", label: "Documents", icon: FileText },
+              // "Reports" here are HR's figures; the HR Portal's incident reports are a form (Requests).
+              tabbed({ label: "Reports", icon: BarChart3 }, [
+                { to: "/hr/reports", label: "HR reports", icon: BarChart3 },
+                { to: "/hr/report", label: "Attendance", icon: BarChart3 },
+                // Make one's own and look a person up (PLAN 46).
+                { to: "/reports/app/hr", label: "Custom", icon: FileBarChart },
+              ]),
             ],
           },
         ],
@@ -2421,7 +2437,14 @@ export function withPermissions(space: Space, held: ReadonlySet<string> | null):
     items
       .filter((item) => !item.permission || held.has(item.permission))
       .map((item) => (item.children ? { ...item, children: keep(item.children) } : item))
-      .filter((item) => !item.children || item.children.length > 0);
+      .filter((item) => !item.children || item.children.length > 0)
+      // A tabbed link keeps only the tabs the person may open, and opens the first of them.
+      .map((item) => {
+        if (!item.tabs) return item;
+        const tabs = keep(item.tabs);
+        return { ...item, tabs, to: tabs[0]?.to ?? item.to };
+      })
+      .filter((item) => !item.tabs || item.tabs.length > 0);
   return { ...space, groups: space.groups.map((group) => ({ ...group, items: keep(group.items) })).filter((group) => group.items.length > 0) };
 }
 
@@ -2460,73 +2483,64 @@ export function withGivenApps(me: Me, space: Space): Space {
 }
 
 function adminPanel(me: Me): Space {
+  void me;
   return {
     key: "desk",
-    label: "Admin panel",
+    label: "Admin Console",
     icon: Settings,
     tone: "bg-slate-700 text-white",
+    // Seven links in three groups (PLAN 52, UI guide, 23 Dec 2026), each one's pages as tabs over
+    // them. Organization and Company flow left this menu: the chart is HR's to build and the CEO's
+    // to read. Every page of the old menu is still a tab here.
     groups: [
       {
+        title: "General",
         items: [
           // The Admin's Home: users online, sign-ins, account security, the system (30 Nov).
-          { to: APP_HOME, label: "Overview", icon: LayoutDashboard },
+          { to: APP_HOME, label: "Dashboard", icon: LayoutDashboard },
           // Users: each login and its sign-in security.
-          { to: "/admin/accounts", label: "Users", icon: KeyRound },
-          // The structure is HR's to build; here it is read (the org chart).
-          { to: "/company", label: "Organization", icon: Building2 },
-          // The company's flow, live (8 Dec): read here as the CEO reads it.
-          { to: "/company/flow", label: "Company flow", icon: Workflow },
-          // No Company tree, Who approves what or Targets here (1 Dec): the tree is HR's to build and
-          // everyone's to read, a screen is opened from Accounts ("View as user"), and who approves
-          // which Division and the targets are the CEO's business rules.
-          // The 2026 paper chart typed out on 17 Nov ("/admin/company-chart") is no longer listed:
-          // it was a second picture of who is under whom, typed by hand, and the Company tree is
-          // the one place (Aryan, 23 Nov: "no two or three hierarchies"). The page stays at its
-          // address, saying what it is, with a link to the tree.
+          { to: "/admin/accounts", label: "Users", icon: KeyRound, hint: "Every user account and its sign-in security" },
         ],
       },
-      // Access (5 Dec 2026, docs/architecture-v2/17), worded for a new Admin (9 Dec): each link says
-      // what it is for, the everyday ones first; the rules few companies need wait under More rules.
       {
-        title: "Who can do what",
+        title: "Security",
         items: [
-          { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
-          { to: "/admin/assignments", label: "Accessibility", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
-          { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
+          // Access (5 Dec 2026, docs/architecture-v2/17), worded for a new Admin (9 Dec).
+          tabbed({ label: "Access Control", icon: ShieldCheck, hint: "Who can see and do what" }, [
+            { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
+            { to: "/admin/assignments", label: "Assignments", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
+            { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
+            { to: "/admin/apps", label: "App access", icon: LayoutGrid, permission: "iam.app_access.view", hint: "Give apps on top of a person's own department" },
+            { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
+            { to: "/admin/data-access", label: "Data access", icon: ListFilter, permission: ACCESS_VIEW, hint: "Keep a role to one area, channel or team" },
+            { to: "/admin/policies", label: "Policies", icon: Ban, permission: ACCESS_VIEW, hint: "Refuse an action outright, or after hours" },
+            { to: "/admin/reviews", label: "Reviews", icon: ClipboardCheck, permission: ACCESS_VIEW, hint: "Go through who has extra roles: keep or remove" },
+          ]),
           // The company's security policy (PLAN 45): passwords, locks, sign-in length, two-step.
-          { to: "/admin/security", label: "Security policy", icon: KeyRound, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
-          { to: "/admin/apps", label: "App access", icon: LayoutGrid, permission: "iam.app_access.view", hint: "Give apps on top of a person's own department" },
-          {
-            ...folder("More rules", SlidersHorizontal, [
-              { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
-              { to: "/admin/data-access", label: "Limit by area", icon: ListFilter, permission: ACCESS_VIEW, hint: "Keep a role to one area, channel or team" },
-              { to: "/admin/policies", label: "Blocking rules", icon: Ban, permission: ACCESS_VIEW, hint: "Refuse an action outright, or after hours" },
-              { to: "/admin/reviews", label: "Access check-ups", icon: ClipboardCheck, permission: ACCESS_VIEW, hint: "Go through who has extra roles: keep or remove" },
-            ]),
-            hint: "Rarely needed: bundles, limits, blocks and check-ups",
-          },
+          { to: "/admin/security", label: "Security", icon: Lock, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
+          tabbed({ label: "Audit", icon: History, hint: "Who did what, and what was removed" }, [
+            { to: "/audit", label: "Activity log", icon: History, permission: "audit.audit.view", hint: "Who did what, and when" },
+            // What the Admin removed waits here: restored, or deleted for good with their password.
+            { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete", hint: "Bring back what was removed, or delete it for good" },
+          ]),
         ],
       },
       {
-        title: "History",
+        title: "System",
         items: [
-          { to: "/audit", label: "Activity log", icon: History, permission: "audit.audit.view", hint: "Who did what, and when" },
-          // What the Admin removed waits here: restored, or deleted for good with their password.
-          { to: "/admin/recycle-bin", label: "Recycle bin", icon: Trash2, permission: "iam.recycle_bin.delete", hint: "Bring back what was removed, or delete it for good" },
-        ],
-      },
-      {
-        title: "Company",
-        items: [
-          { to: "/settings", label: "Company details", icon: Building2 },
-          // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
-          { to: "/settings/apps/orders", label: "Orders settings", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
-          { to: "/admin/customer-form", label: "Customer form", icon: SlidersHorizontal, permission: "crm.customer_form.update", hint: "The questions each Customer Type is asked" },
-          { to: "/channels", label: "Online pages & mail", icon: Radio },
-          // The data checked against itself: every bill, payment, return and shelf adds up.
-          { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
-          { to: "/admin/slow-screens", label: "Slow screens", icon: Gauge },
-          { to: "/calls", label: "Calls", icon: PhoneCall },
+          tabbed({ label: "Settings", icon: SlidersHorizontal, hint: "The company's details, sales rules and connections" }, [
+            { to: "/settings", label: "Company", icon: Building2 },
+            // Each app's own settings (PLAN 45): fields, dropdown lists and rules the form follows.
+            { to: "/settings/apps/orders", label: "Orders", icon: SlidersHorizontal, permission: "sales.settings.manage", hint: "Fields, dropdown lists and rules of the order form" },
+            { to: "/admin/customer-form", label: "Customer form", icon: SlidersHorizontal, permission: "crm.customer_form.update", hint: "The questions each Customer Type is asked" },
+            { to: "/channels", label: "Online pages & mail", icon: Radio },
+            { to: "/calls", label: "Calls", icon: PhoneCall },
+          ]),
+          tabbed({ label: "System Health", icon: Gauge, hint: "Data checks and slow screens" }, [
+            // The data checked against itself: every bill, payment, return and shelf adds up.
+            { to: "/admin/data-checks", label: "Data checks", icon: ShieldCheck },
+            { to: "/admin/slow-screens", label: "Performance", icon: Gauge },
+          ]),
         ],
       },
     ],
@@ -2610,11 +2624,10 @@ const aljeanBidding: Space = {
 
 /** The menu for the page that is open: an app's while inside it, else the person's desk. */
 export function spaceFor(me: Me, pathname: string): Space {
-  if (hasPortal(me) && (inPortal(pathname) || inTeamPortal(me, pathname))) {
-    // HR's own pages keep HR's sidebar, with its My Workspace on top, as in the HR Portal (12 Dec).
-    if (me.role === "hr" && me.workspace !== "bidding") return withPortalBack(me, deskFor(me));
-    return portalSpace(me);
-  }
+  // Everyone's own pages, HR's too, open in the Employee portal's menu (PLAN 52, 23 Dec 2026: HR's
+  // My Workspace left HR's sidebar for the account menu; 12 Dec had kept HR's sidebar there); so do
+  // a supervisor's team pages, where their My Team is (HR-PLAN step 7.14).
+  if (hasPortal(me) && (inPortal(pathname) || inTeamPortal(me, pathname))) return portalSpace(me);
   const space = withPortalBack(me, appSpaceFor(me, pathname));
   return hasPap(me) ? space : withoutPap(space);
 }

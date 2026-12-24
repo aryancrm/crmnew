@@ -1206,7 +1206,19 @@ export async function personLeaves(
 ): Promise<{ vacant: string[] }> {
   allow(me, roles, "mark people as left");
   if (personId === me.id) throw new Refusal(400, "invalid", "You can't mark yourself as left.");
-  return change(db, async (tx, today) => {
+  return change(db, (tx, today) => personLeavesIn(tx, me, personId, input, today));
+}
+
+/** personLeaves' work inside a change already open (HR's Reassign designation, PLAN 52: the one
+ *  who leaves and the successor in one step). The caller has checked who may. */
+export async function personLeavesIn(
+  tx: Runner,
+  me: Me,
+  personId: number,
+  input: { reason?: string | null; lastDay?: string | null },
+  today: string,
+): Promise<{ vacant: string[] }> {
+  {
     const person = await activePerson(tx, personId);
     if (person.role === "ceo" && me.role !== "ceo")
       throw new Refusal(403, "not_allowed", "Only the CEO can change the CEO's seat.");
@@ -1246,7 +1258,7 @@ export async function personLeaves(
         where person_id = ${person.id}`,
     );
     return { vacant: vacant.map((seat) => seat.title) };
-  });
+  }
 }
 
 /** A new password for someone who forgot theirs, shown once; they change it when they sign in. */

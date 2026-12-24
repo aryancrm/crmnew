@@ -90,9 +90,9 @@ describe("more than one account on one browser", () => {
       sql`select h.person_id::int as id, s.login from seat_holder h join seat s on s.id = h.seat_id and s.active
         where h.kind = 'holder' and h.ends_on is null and s.login is not null`,
     );
-    for (const a of both.accounts as { id: number; login: string | null }[])
+    for (const a of both.accounts as unknown as { id: number; login: string | null }[])
       expect(a.login).toBe(seats.find((seat) => seat.id === a.id)?.login ?? null);
-    expect((both.accounts as { login: string | null }[]).some((a) => a.login)).toBe(true);
+    expect((both.accounts as unknown as { login: string | null }[]).some((a) => a.login)).toBe(true);
 
     const ryan = both.accounts.find((a) => a.name === "Ryan");
     expect((await one.post("/api/auth/switch", { personId: ryan?.id })).status).toBe(200);

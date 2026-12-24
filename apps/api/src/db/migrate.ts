@@ -40,6 +40,11 @@ export const RENAMED: Record<string, string> = {
   // 15 Dec 2026: main used 0210-0217 (marketing, promos, the CRM, the field app) while hr used 0210
   // for a leave's days; hr's moves after main's (only computer copies ran the old name).
   "0210_leave_days.sql": "0218_leave_days.sql",
+  // 23 Dec 2026: main used 0221-0223 (delivery options, incentives, points requests) while structure
+  // used 0221 for the Administrator's pending actions; structure's moves after main's.
+  "0221_pending_action.sql": "0224_pending_action.sql",
+  // 24 Dec 2026: hr used 0221 too, for the employee record; it moves after structure's.
+  "0221_hr_record_as_portal.sql": "0225_hr_record_as_portal.sql",
 };
 
 export async function migrate(db: Database, dir = DIR): Promise<string[]> {

@@ -69,6 +69,9 @@ const hasCompanyWide = (me: Me) => [...extraRolesOf(me.id)].some((role) => holde
 /** Who sees people's records and pay: HR and the CEO (docs/PLAN.md 34). The Admin, the system's
  *  keeper, reads them only by acting through HR's account, logged. */
 export const HR_ROLES: Role[] = ["hr", "ceo"];
+/** Who reads every employee record: HR, the CEO, and the Administrator (PLAN 52, 23 Dec 2026: "full
+ *  data sa side ni admin at syempre ni hr"; what each may change stays as before). */
+export const RECORD_READERS: Role[] = [...HR_ROLES, "admin"];
 /** Who does HR's work (joiners, records, moves, leaving, pay): HR alone; the Admin by acting
  *  through HR's account. The CEO reads. */
 export const HR_WRITE_ROLES: Role[] = ["hr"];
@@ -128,7 +131,7 @@ export async function hrPeople(
   filter: { q?: string | null; stage?: string | null } = {},
 ): Promise<HrPeople> {
   // A role given over part of the company (phase C) sees the people of that part.
-  allow(me, HR_ROLES, "see people's records", { scoped: true });
+  allow(me, RECORD_READERS, "see people's records", { scoped: true });
   const limit = scopeOf(me, RECORDS);
   await ensureRecords(db);
   const today = todayManila();
@@ -213,10 +216,11 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       ? holdersOf(RECORDS).has(me.role) || hasCompanyWide(me)
       : !coversNothing(limit) &&
       (await rows(db, sql`select 1 from person p where p.id = ${personId} and ${inScope(limit, personScope(todayManila()))}`)).length > 0;
-  const hr = HR_ROLES.includes(me.role) || reaches;
+  // HR, the CEO and the Administrator read every record (PLAN 52: the Admin sees what HR sees).
+  const hr = RECORD_READERS.includes(me.role) || reaches;
   const works = HR_WRITE_ROLES.includes(me.role);
   if (!hr && me.id !== personId)
-    throw new Refusal(403, "not_allowed", "Only HR sees other people's records.");
+    throw new Refusal(403, "not_allowed", "Only HR, the CEO and the Administrator see other people's records.");
   await ensureRecords(db);
   const today = todayManila();
   const [one] = await rows<{
@@ -365,7 +369,9 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
         )
       )[0]?.name ?? null)
     : null;
-  const pay = hr || me.id === personId;
+  // Pay, bank and government IDs stay with HR, the CEO and the person themselves (PLAN 34); the
+  // Administrator reads the rest of the record (PLAN 52), and pay only by acting through HR, logged.
+  const pay = (hr && me.role !== "admin") || me.id === personId;
   const holidayPlace = (await placesOf(db, [personId])).get(personId) ?? null;
   return {
     personId: one.personId,

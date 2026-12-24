@@ -98,7 +98,7 @@ const TONES: Record<Tone, string> = {
 export function Pill({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) {
   return (
     <span
-      className={`inline-block rounded-full border px-2 py-px text-xs font-semibold whitespace-nowrap ${TONES[tone]}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${TONES[tone]}`}
     >
       {children}
     </span>
@@ -128,7 +128,7 @@ const DOT_TONES: Record<Tone, string> = {
 export function Status({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${TEXT_TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${TEXT_TONES[tone]}`}
     >
       <span className={`size-2 rounded-full ${DOT_TONES[tone]}`} aria-hidden="true" />
       {children}
@@ -138,7 +138,7 @@ export function Status({ tone = "plain", children }: { tone?: Tone; children: Re
 
 /** A box of the page, drawn as the old CRM's case page draws its boxes: a fine slate border,
  *  a 16px radius, a whisper of shadow. Every page's boxes are this one. */
-export const CARD = "rounded-2xl border border-slate-200/90 bg-white";
+export const CARD = "rounded-xl border border-border bg-card text-card-foreground shadow-sm";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <section className={`${CARD} ${className}`}>{children}</section>;
@@ -147,7 +147,8 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 /** A small grey capital heading over a box's content ("CASE JOURNEY", "STEPS"). */
 export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <h2 className={`text-xs font-bold tracking-wider text-stone-500 uppercase ${className}`}>
+    // As shadcn/ui's card title (PLAN 52, the mock): plain words, semibold, not small capitals.
+    <h2 className={`text-sm font-semibold tracking-tight text-foreground ${className}`}>
       {children}
     </h2>
   );
@@ -169,8 +170,8 @@ export function Panel({
 }) {
   return (
     <Card className={className}>
-      <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5">
+        <h2 className="text-base leading-none font-semibold tracking-tight text-foreground">
           {title}
           {counted !== undefined && (
             <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 tabular-nums">
@@ -187,10 +188,10 @@ export function Panel({
 }
 
 const BUTTONS = {
-  primary: "bg-brand text-white hover:bg-brand-dark",
-  plain: "text-slate-700 hover:bg-slate-100 hover:text-slate-900",
-  quiet: "text-slate-600 hover:bg-head hover:text-ink",
-  danger: "text-rose-700 hover:bg-rose-50",
+  primary: "bg-primary text-primary-foreground shadow-xs hover:bg-brand-dark",
+  plain: "border border-border bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground",
+  quiet: "text-slate-600 hover:bg-accent hover:text-accent-foreground",
+  danger: "text-destructive hover:bg-bad-tint",
 };
 
 export function Button({
@@ -206,8 +207,8 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`inline-flex items-center justify-center gap-2 rounded-[10px] font-semibold whitespace-nowrap transition-colors disabled:opacity-50 ${
-        small ? "h-8 px-2.5 text-[length:var(--button-small,13px)]" : "h-10 px-4 text-sm"
+      className={`inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 ${
+        small ? "h-8 px-3 text-[length:var(--button-small,13px)]" : "h-9 px-4 text-sm"
       } pointer-coarse:h-11 ${BUTTONS[variant]} ${className}`}
     />
   );
@@ -218,7 +219,7 @@ export const INPUT = "field";
 /** A page top's buttons and boxes, all one size: 32 high, rounded, 14px words (Aryan, 2 Dec: as
  *  All my customers' Table and Add customer). */
 export const HEAD_ACTIONS =
-  "[&_a]:h-8 [&_a]:rounded-lg [&_a]:px-3 [&_a]:text-sm [&_button]:h-8 [&_button]:rounded-lg [&_button]:px-3 [&_button]:text-sm [&_input]:h-8 [&_select]:h-8 [&_input]:rounded-lg [&_select]:rounded-lg";
+  "[&_a]:h-9 [&_a]:rounded-md [&_a]:px-4 [&_a]:text-sm [&_button]:h-9 [&_button]:rounded-md [&_button]:px-4 [&_button]:text-sm [&_input]:h-9 [&_select]:h-9 [&_input]:rounded-md [&_select]:rounded-md";
 
 /** The page's top band: its title, what it holds, its buttons, and tabs under it. */
 export function PageHead({
@@ -235,17 +236,17 @@ export function PageHead({
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-col gap-3">
+    <div className="mb-6 flex flex-col gap-4">
       {/* The buttons sit level with the bottom of the title and its line (Aryan, 27 Nov). */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-slate-900">
+            <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
               {title}
             </h1>
             {tags}
           </div>
-          {sub && <div className="text-sm text-slate-500">{sub}</div>}
+          {sub && <div className="text-muted-foreground">{sub}</div>}
         </div>
         {/* Never wider than the screen: a row of buttons too long for a phone scrolls inside itself.
             Every button and box here one size, as All my customers' Table and Add customer (Aryan, 2 Dec). */}
@@ -276,8 +277,8 @@ export function Tabs<T extends string>({
       role="tablist"
       className={
         wrap
-          ? "flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-1"
-          : "flex gap-0.5 overflow-x-auto rounded-lg bg-slate-100 p-1 [scrollbar-width:none]"
+          ? "flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-[3px]"
+          : "flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-[3px] [scrollbar-width:none]"
       }
     >
       {tabs.map((tab) => {
@@ -289,10 +290,10 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={picked}
             onClick={() => onChange(tab.key)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] whitespace-nowrap transition-colors ${
+            className={`flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors ${
               picked
-                ? "bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
-                : "text-slate-500 hover:text-slate-800"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {tab.label}
@@ -442,7 +443,7 @@ export function Tile({
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <div className="text-xs font-semibold text-slate-500">{label}</div>
+        <div className="text-sm font-medium text-foreground">{label}</div>
         {Icon && (
           <Icon
             size={18}
@@ -452,14 +453,14 @@ export function Tile({
         )}
       </div>
       <div
-        className={`mt-2 text-[28px] leading-none font-semibold tracking-tight ${tone === "plain" ? "text-ink" : TEXT_TONES[tone]}`}
+        className={`mt-3 text-2xl leading-none font-bold tracking-tight ${tone === "plain" ? "text-foreground" : TEXT_TONES[tone]}`}
       >
         {value}
       </div>
-      <div className="mt-1.5 min-h-[1.2em] text-xs text-ink-2">{sub}</div>
+      <div className="mt-1.5 min-h-[1.2em] text-xs text-muted-foreground">{sub}</div>
     </>
   );
-  const frame = `flex min-w-0 flex-col p-4 transition-shadow ${CARD}`;
+  const frame = `flex min-w-0 flex-col p-6 transition-shadow ${CARD}`;
   return to ? (
     <Link to={to} className={`${frame} hover:border-slate-300 hover:shadow-sm`}>
       {body}
@@ -476,7 +477,7 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
   if (shown.length === 0) return null;
   return (
-    <dl className={`flex flex-wrap gap-x-10 gap-y-3 px-4.5 py-4 ${CARD}`}>
+    <dl className={`flex flex-wrap gap-x-10 gap-y-4 px-6 py-5 ${CARD}`}>
       {shown.map(([label, value]) => (
         <div key={label} className="flex min-w-0 flex-col gap-0.5">
           <dt className="text-xs text-slate-500">{label}</dt>
@@ -502,8 +503,8 @@ export function Field({
 }) {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-semibold text-slate-600">
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <label htmlFor={id} className="text-sm leading-none font-medium text-foreground">
         {label}
       </label>
       {children({
@@ -575,13 +576,13 @@ export function Dialog({
         if (pressedOutside.current && event.target === event.currentTarget && !busy) onClose();
         pressedOutside.current = false;
       }}
-      className={`m-auto ${small ? `${narrow ? "w-[min(20rem,calc(100vw-2rem))]" : "w-[min(24rem,calc(100vw-2rem))]"} rounded-xl` : `${wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(40rem,calc(100vw-2rem))]"} rounded-[28px]`} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain border border-slate-200 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-900/40`}
+      className={`m-auto ${small ? (narrow ? "w-[min(20rem,calc(100vw-2rem))]" : "w-[min(24rem,calc(100vw-2rem))]") : wide ? "w-[min(48rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50`}
     >
-      <div className={small ? "p-4 text-sm" : "p-5 text-sm sm:p-6"}>
-        <header className={`${small ? "mb-3" : "mb-5"} flex items-start justify-between gap-3`}>
+      <div className={small ? "p-5 text-sm" : "p-6 text-sm"}>
+        <header className={`${small ? "mb-4" : "mb-6"} flex items-start justify-between gap-3`}>
           <div className="min-w-0">
-            <h2 className={`${small ? "text-base" : "text-lg"} font-semibold tracking-tight text-slate-900`}>{title}</h2>
-            {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
+            <h2 className={`${small ? "text-base" : "text-lg"} leading-none font-semibold tracking-tight text-foreground`}>{title}</h2>
+            {sub && <p className="mt-2 text-sm text-muted-foreground">{sub}</p>}
           </div>
           <button
             type="button"
@@ -756,8 +757,8 @@ export function useOpenOnPress(): (to: string, more?: Record<string, unknown>) =
 export function Label({ text, error, children }: { text: string; error?: string; children: ReactNode }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control comes in as the children.
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">{text}</span>
+    <label className="flex min-w-0 flex-col gap-2">
+      <span className="text-sm leading-none font-medium text-foreground">{text}</span>
       {children}
       {error && <span className="text-xs font-medium text-rose-700">{error}</span>}
     </label>

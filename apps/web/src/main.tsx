@@ -3,6 +3,7 @@ import { CleanUpPage } from "./crm/clean-up";
 import { CrmTodayPage } from "./crm/today";
 import { DealsPage } from "./crm/deals";
 import { hasPap, readsMarketing } from "./menus";
+import "@fontsource-variable/inter";
 import "@fontsource/poppins/300.css";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -43,7 +44,7 @@ import { FieldReportPage } from "./field/report";
 import { TodayPage } from "./field/today";
 import { FieldDashboardPage } from "./field/dashboard";
 import { Home } from "./home/home";
-import { HrPeoplePage, HrPersonPage } from "./hr/people";
+import { HrNewEmployeePage, HrPeoplePage, HrPersonPage } from "./hr/people";
 import { HrPositionsPage } from "./hr/positions";
 import { VacantSeatsPage } from "./org/vacant-seats";
 import { HrSchedulesPage } from "./hr/schedules";
@@ -515,6 +516,7 @@ createRoot(root).render(
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="people-overview" element={<PeopleOverviewPage />} />
             <Route path="hr/people" element={<HrPeoplePage />} />
+            <Route path="hr/people/new" element={<HrNewEmployeePage />} />
             <Route path="hr/people/:id" element={<HrPersonPage key="person" />} />
             <Route path="hr/positions" element={<HrPositionsPage />} />
             <Route path="vacant-seats" element={<VacantSeatsPage />} />

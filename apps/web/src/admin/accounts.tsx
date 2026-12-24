@@ -5,7 +5,7 @@
 // act after typing its own password again). Every change is in the activity log (Audit > Sign-ins
 // and acting).
 
-import type { AdminAccount, AdminAccounts } from "@2mg/api/types";
+import type { AdminAccount, AdminAccounts, HrPeople } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
@@ -26,30 +26,34 @@ import {
   Search,
   ShieldCheck,
   ShieldOff,
+  Ellipsis,
+  UserRound,
+  X,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { employeeRow } from "../hr/people";
+import { type PeopleRow, PeopleTable } from "../people/people-table";
 import { api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
 import { lookAs } from "../shell";
-import { Button, Dialog, Field, PageHead, PageState, Problem, Status, Tabs, timeLabel, useAction } from "../ui";
+import { Badge } from "../components/ui/badge";
+import { Button as UiButton } from "../components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { FacetedFilter } from "../components/ui/faceted-filter";
+import { Input, NativeSelect } from "../components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { Button, Dialog, Field, PageState, Problem, Status, timeLabel, useAction } from "../ui";
 
 const ACCOUNTS = ["admin", "accounts"] as const;
-type View = "all" | "open" | "no_two_step" | "closed";
-type Where = "any" | "field" | "office";
 const PER_PAGE = [10, 25, 50, 100] as const;
 
 export function AdminAccountsPage() {
-  const [q, setQ] = useState("");
-  const query = useQuery({
-    queryKey: [...ACCOUNTS, q],
-    queryFn: () => api<AdminAccounts>(`/api/admin/accounts${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`),
-    // Typing in the search keeps the table on screen while the next answer comes.
-    placeholderData: (previous) => previous,
-  });
-  const [view, setView] = useState<View>("all");
-  const [where, setWhere] = useState<Where>("any");
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState<number>(25);
+  const navigate = useNavigate();
+  const query = useQuery({ queryKey: [...ACCOUNTS], queryFn: () => api<AdminAccounts>("/api/admin/accounts") });
+  // The same people HR sees (PLAN 52, 23 Dec 2026: "dapat same sila ng nakikita"): HR's list of
+  // employees, read by the Admin too; the accounts without an employee record are the rest.
+  const employees = useQuery({ queryKey: ["hr", "people", "all"], queryFn: () => api<HrPeople>("/api/hr/people?stage=all"), retry: false });
   const [making, setMaking] = useState(false);
   const [given, setGiven] = useState<{ title: string; login: string; password: string } | null>(null);
   const [emailOf, setEmailOf] = useState<AdminAccount | null>(null);
@@ -57,21 +61,25 @@ export function AdminAccountsPage() {
   const queries = useQueryClient();
   const action = useAction();
   const data = query.data;
-  if (!data) return <PageState query={query} what="the accounts" />;
+  if (!data || employees.isPending) return <PageState query={query} what="the users" />;
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
-  const shown = data.accounts.filter(
-    (one) =>
-      (view === "open" ? one.open : view === "no_two_step" ? one.active && !one.twoStep : view === "closed" ? !one.active : one.active) &&
-      (where === "any" || one.works === where),
-  );
-  const pages = Math.max(1, Math.ceil(shown.length / perPage));
-  const current = Math.min(page, pages);
-  const rowsHere = shown.slice((current - 1) * perPage, current * perPage);
-  const pick = (next: View) => {
-    setView(next);
-    setPage(1);
-  };
-
+  const accountOf = new Map(data.accounts.map((one) => [one.id, one]));
+  const hrRows = (employees.data?.rows ?? []).map(employeeRow);
+  const inHr = new Set(hrRows.map((row) => row.id));
+  const others: PeopleRow[] = data.accounts
+    .filter((one) => !inHr.has(one.id))
+    .map((one) => ({
+      id: one.id,
+      name: one.open ? "Unassigned account" : one.name,
+      email: one.email,
+      employeeCode: one.employeeCode,
+      designation: one.seat,
+      department: one.roleLabel,
+      hireDate: null,
+      status: !one.active ? { key: "left", label: "Deactivated", tone: "bad" } : one.open ? { key: "open", label: "Unassigned", tone: "warn" } : { key: "active", label: "Active", tone: "good" },
+      words: one.roleLabel,
+    }));
+  const rows = [...hrRows, ...others];
   const newPassword = (one: AdminAccount) =>
     action.run(async () => {
       const made = await api<{ login: string | null; email: string | null; password: string }>(`/api/org/people/${one.id}/password`, { body: {} });
@@ -83,209 +91,111 @@ export function AdminAccountsPage() {
       await api(`/api/admin/accounts/${one.id}/sessions/end`, { body: {} });
       await refresh();
     });
+  const signIn = (row: PeopleRow) => {
+    const one = accountOf.get(row.id);
+    if (!one) return <span className="text-muted-foreground">No user account</span>;
+    const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
+    return (
+      <div className="flex flex-col gap-1">
+        <span>{one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-muted-foreground">Never</span>}</span>
+        {locked ? <Badge variant="bad">Locked</Badge> : one.mustChangePassword ? <Badge variant="info">Temporary password</Badge> : null}
+      </div>
+    );
+  };
 
   return (
-    <div>
-      <PageHead
-        title="Accounts"
-        sub="Sign-in security for everyone: passwords, two-step sign-in, signed-in devices and switching logins off. Employees get their login when HR adds them on People."
-        actions={
-          <Button onClick={() => setMaking(true)}>
-            <Plus size={16} aria-hidden="true" /> New HR or CEO login
-          </Button>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs
-            value={view}
-            onChange={pick}
-            tabs={[
-              { key: "all", label: "Active", count: data.counts.all },
-              ...(data.counts.open || view === "open" ? [{ key: "open" as const, label: "Unassigned", count: data.counts.open }] : []),
-              { key: "no_two_step", label: "Two-step off", count: data.counts.noTwoStep },
-              { key: "closed", label: "Deactivated", count: data.accounts.filter((one) => !one.active).length },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-          <div role="radiogroup" aria-label="Where they work" className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[13px]">
-            {(
-              [
-                { key: "any", label: "Everyone", icon: null, count: null },
-                { key: "field", label: "Field", icon: MapPin, count: data.counts.field },
-                { key: "office", label: "Office", icon: Building2, count: data.counts.office },
-              ] as const
-            ).map((one) => {
-              const on = where === one.key;
-              const Icon = one.icon;
-              return (
-                <button
-                  key={one.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => {
-                    setWhere(one.key);
-                    setPage(1);
-                  }}
-                  className={`inline-flex h-full items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                    on ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {Icon && <Icon size={14} aria-hidden="true" />}
-                  {one.label}
-                  {one.count !== null && <span className={`tabular-nums ${on ? "text-white/70" : "text-slate-400"}`}>{one.count}</span>}
-                </button>
-              );
-            })}
-          </div>
-          <label className="relative">
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-            <input
-              aria-label="Search accounts"
-              type="search"
-              value={q}
-              onChange={(event) => {
-                setQ(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Search by name or email"
-              className="field h-9 w-72 pl-9"
-            />
-          </label>
-          </div>
-        </div>
-      </PageHead>
+    <>
       <Problem message={action.problem?.message} />
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1120px] text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              <tr>
-                <th scope="col" className="min-w-[16rem] px-4 py-3">
-                  Role and position
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Employee ID
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Email
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Status
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Two-step sign-in
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Last sign-in
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Created
-                </th>
-                <th scope="col" className="w-14 px-4 py-3">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rowsHere.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                    {q.trim()
-                      ? `No account matches "${q.trim()}".`
-                      : view === "open"
-                        ? "Every account is assigned to an employee."
-                        : "No accounts in this view."}
-                  </td>
-                </tr>
+      {/* The same table as HR's Employees, with the sign-in columns (PLAN 52). */}
+      <PeopleTable
+        title="Users"
+        description="Every user account and its sign-in security. Employees come from HR (an Employee ID); non-employee accounts are the Admin's alone."
+        noun="users"
+        rows={rows}
+        startWith={{ status: ["active", "joining", "missing", "open"] }}
+        facets={[
+          {
+            key: "status",
+            title: "Status",
+            options: [
+              { value: "active", label: "Active", count: rows.filter((row) => row.status.key === "active").length },
+              { value: "joining", label: "New hire", count: rows.filter((row) => row.status.key === "joining").length },
+              { value: "missing", label: "Incomplete record", count: rows.filter((row) => row.status.key === "missing").length },
+              { value: "open", label: "Unassigned", count: rows.filter((row) => row.status.key === "open").length },
+              { value: "left", label: "Separated / deactivated", count: rows.filter((row) => row.status.key === "left").length },
+            ],
+            test: (row, value) => row.status.key === value,
+          },
+          {
+            key: "type",
+            title: "Type",
+            options: [
+              { value: "employee", label: "Employee", count: rows.filter((row) => row.employeeCode).length },
+              { value: "nonemployee", label: "Non-employee", count: rows.filter((row) => !row.employeeCode).length },
+            ],
+            test: (row, value) => (value === "employee") === Boolean(row.employeeCode),
+          },
+          {
+            key: "twostep",
+            title: "Two-step",
+            options: [
+              { value: "on", label: "On", count: data.accounts.filter((one) => one.twoStep).length },
+              { value: "off", label: "Off", count: data.accounts.filter((one) => one.active && !one.twoStep).length },
+            ],
+            test: (row, value) => (value === "on") === Boolean(accountOf.get(row.id)?.twoStep),
+          },
+        ]}
+        extraColumns={[
+          { head: "Two-step", cell: (row) => (accountOf.get(row.id)?.twoStep ? <Badge variant="good">On</Badge> : <Badge variant="outline">Off</Badge>) },
+          { head: "Last sign-in", cell: signIn },
+        ]}
+        actions={
+          <UiButton onClick={() => setMaking(true)}>
+            <Plus /> New HR or CEO login
+          </UiButton>
+        }
+        menu={(row) => {
+          const one = accountOf.get(row.id);
+          return (
+            <>
+              {inHr.has(row.id) && (
+                <DropdownMenuItem onSelect={() => navigate(`/hr/people/${row.id}`)}>
+                  <UserRound /> View employee record
+                </DropdownMenuItem>
               )}
-              {rowsHere.map((one) => {
-                const locked = Boolean(one.lockedUntil && new Date(one.lockedUntil) > new Date());
-                return (
-                  <tr key={one.id} className="border-t border-slate-100 hover:bg-slate-50/60">
-                    <td className="px-4 py-3">
-                      {one.open ? (
-                        <span className="text-slate-400">Waiting for HR</span>
-                      ) : (
-                        <>
-                          <div className="font-semibold text-slate-900">{one.roleLabel}</div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                            <WorkTag works={one.works} />
-                            <span className="min-w-0">{one.seat || "Not on the org chart yet"}</span>
-                          </div>
-                        </>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <WhoTip name={one.open ? "Unassigned account" : one.name} sub={one.open ? "Not given to an employee yet" : one.roleLabel}>
-                        {one.employeeCode ? (
-                          <span className="font-medium text-slate-900 tabular-nums">{one.employeeCode}</span>
-                        ) : (
-                          <span className="text-slate-400">No employee ID</span>
-                        )}
-                      </WhoTip>
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">{one.email ?? <span className="text-slate-400">No login email</span>}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-col items-start gap-1">
-                        {!one.active ? (
-                          <Status>Deactivated</Status>
-                        ) : locked ? (
-                          <Status tone="bad">Locked</Status>
-                        ) : one.open ? (
-                          <Status tone="warn">Unassigned</Status>
-                        ) : (
-                          <Status tone="good">Active</Status>
-                        )}
-                        {one.active && one.mustChangePassword && <span className="text-xs text-slate-500">Temporary password</span>}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">{one.twoStep ? <Status tone="good">On</Status> : <Status>Off</Status>}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">
-                      {one.lastSignInAt ? timeLabel(one.lastSignInAt) : <span className="text-slate-400">Never</span>}
-                      {one.sessions > 0 && (
-                        <div className="text-xs text-slate-500">
-                          {one.sessions} active {one.sessions === 1 ? "session" : "sessions"}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-700">{timeLabel(one.madeAt)}</td>
-                    <td className="px-4 py-3 text-right">
-                      {one.active && (
-                        <RowMenu
-                          label={`Actions for ${one.email ?? one.name}`}
-                          items={[
-                            !one.open && one.role !== "admin"
-                              ? { icon: Eye, label: "View as user", hint: "Look only; act after your own password", onSelect: () => void lookAs(one.id) }
-                              : null,
-                            { icon: Mail, label: "Change login email", onSelect: () => setEmailOf(one) },
-                            { icon: KeyRound, label: "Reset password", disabled: action.busy, onSelect: () => void newPassword(one) },
-                            one.sessions > 0
-                              ? { icon: LogOut, label: "Sign out of all devices", disabled: action.busy, onSelect: () => void signOut(one) }
-                              : null,
-                            one.twoStep ? { icon: ShieldOff, label: "Reset two-step sign-in", danger: true, onSelect: () => setTwoStepOf(one) } : null,
-                          ]}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <Pager
-          page={current}
-          perPage={perPage}
-          total={shown.length}
-          onPage={setPage}
-          onPer={(per) => {
-            setPerPage(per);
-            setPage(1);
-          }}
-        />
-      </div>
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
+              {one?.active && !one.open && one.role !== "admin" && (
+                <DropdownMenuItem onSelect={() => void lookAs(one.id)}>
+                  <Eye /> View as user
+                </DropdownMenuItem>
+              )}
+              {one?.active && (
+                <>
+                  <DropdownMenuItem onSelect={() => setEmailOf(one)}>
+                    <Mail /> Change work email
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
+                    <KeyRound /> Reset password
+                  </DropdownMenuItem>
+                  {one.sessions > 0 && (
+                    <DropdownMenuItem disabled={action.busy} onSelect={() => void signOut(one)}>
+                      <LogOut /> Sign out of all devices
+                    </DropdownMenuItem>
+                  )}
+                  {one.twoStep && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onSelect={() => setTwoStepOf(one)}>
+                        <ShieldOff /> Reset two-step verification
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          );
+        }}
+      />
+      <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck size={14} aria-hidden="true" /> Every change on this page is recorded in the Audit under your name.
       </p>
 
@@ -310,7 +220,7 @@ export function AdminAccountsPage() {
         />
       )}
       {given && <Given {...given} onClose={() => setGiven(null)} />}
-    </div>
+    </>
   );
 }
 

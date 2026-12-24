@@ -15,6 +15,7 @@ import { allow, type Env, idParam, readBody, Refusal } from "../http";
 import type { ApiError } from "../types";
 import { endAccountSessions, listAccounts, makeAccount, STARTING_ROLES } from "./admin-accounts";
 import { adminDashboard } from "./admin-dashboard";
+import { accountsAttention, completeTransfer, pendingActions } from "../hr/reassign";
 import { accountEvent } from "./events";
 import { setLogin } from "../hr/people";
 import { addEmail, ownOnly, PHOTO_MAX_BYTES, profileOf, readPhoto, removeEmail, removePhoto, saveContact, savePersonal, savePhoto } from "./profile";
@@ -200,4 +201,11 @@ export function accountRoutes(
   app.post("/api/admin/accounts/:id/sessions/end", signedIn, async (c) =>
     c.json(await endAccountSessions(db, c.get("me"), idParam(c))),
   );
+  // The Administrator's pending actions and accounts requiring attention (PLAN 52, 23 Dec 2026).
+  app.get("/api/admin/pending-actions", signedIn, async (c) => c.json(await pendingActions(db, c.get("me"))));
+  app.post("/api/admin/pending-actions/:id/complete", signedIn, async (c) => {
+    const input = await readBody(c, z.object({ mailboxChanged: z.boolean() }));
+    return c.json(await completeTransfer(db, c.get("me"), idParam(c), input));
+  });
+  app.get("/api/admin/attention", signedIn, async (c) => c.json(await accountsAttention(db, c.get("me"))));
 }

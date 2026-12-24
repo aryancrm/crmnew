@@ -88,6 +88,7 @@ describe("HR's work and the CEO's report", () => {
     const joiner = {
       name: "Not Allowed",
       mobile: "0917 555 0199",
+      employeeCode: "E-9001",
       company: "2mg",
       seatId: 1,
       startsOn: todayManila(),

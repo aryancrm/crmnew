@@ -1,33 +1,65 @@
-// HR's sidebar as the HR Portal's admins have it (the user, 12 Dec 2026): their own pages under My
-// Workspace on top, and opening one keeps HR's sidebar instead of switching to the Employee portal.
+// HR's sidebar and the Admin Console's after PLAN 52 (UI guide, 23 Dec 2026): eight and seven links,
+// pages about one thing as tabs, HR's own pages in the account menu. Every page of the old menus is
+// still reached, as a link or a tab.
 
 import type { Me } from "@2mg/api/types";
 import { describe, expect, it } from "vitest";
-import { allItems, spaceFor } from "./menus";
+import { allItems, spaceFor, tabsHere } from "./menus";
 
 const person = (role: string): Me =>
   ({ id: 7, name: "Test Person", email: null, title: "HR Staff", role, roleLabel: "HR", channel: null, divisions: [], reportsTo: null }) as unknown as Me;
 
-const groupTitles = (path: string, role = "hr") => spaceFor(person(role), path).groups.map((group) => group.title ?? "");
+// Links every desk gets on top of its own (Territory Map, Messages, Marketing activities) are not
+// this menu's; they are left out here.
+const SHARED = ["Territory Map", "Messages", "Marketing activities"];
+const linksOf = (role: string) =>
+  spaceFor(person(role), "/hr/people").groups.flatMap((group) => group.items.map((item) => item.label)).filter((label) => !SHARED.includes(label));
+const titlesOf = (role: string, path: string) => spaceFor(person(role), path).groups.map((group) => group.title).filter(Boolean);
+const reached = (role: string) => new Set(spaceFor(person(role), "/").groups.flatMap((group) => allItems(group.items).map((item) => item.to)));
 
-describe("HR's sidebar, as the HR Portal's", () => {
-  it("has My Workspace right under HR Dashboard, with HR's own pages", () => {
-    const space = spaceFor(person("hr"), "/hr/people");
-    expect(groupTitles("/hr/people").slice(0, 3)).toEqual(["", "My Workspace", "People"]);
-    const mine = space.groups.find((group) => group.title === "My Workspace");
-    expect(allItems(mine?.items ?? []).map((item) => item.label)).toEqual(["My Dashboard", "My Payslips", "My Leave", "Request a Form", "My Documents"]);
+describe("HR's sidebar (PLAN 52)", () => {
+  it("has eight links in General, People and Organization", () => {
+    expect(titlesOf("hr", "/hr/people")).toEqual(["General", "People", "Organization"]);
+    expect(linksOf("hr")).toEqual(["Dashboard", "Employees", "Requests", "Time & Attendance", "Payroll", "Organization", "Documents", "Reports"]);
   });
 
-  it("keeps HR's sidebar on HR's own pages", () => {
-    for (const path of ["/me", "/me/leave", "/me/payslips", "/me/documents", "/profile"]) {
-      expect(groupTitles(path)).toContain("My Workspace");
-      expect(groupTitles(path)).toContain("People");
+  it("still reaches every page of the old menu, as a link or a tab", () => {
+    const old = ["/hr/people", "/hr/sign-ups", "/hr/leave", "/hr/leave?of=forms", "/hr/holidays", "/hr/payroll", "/hr/timekeeping", "/hr/attendance",
+      "/hr/report", "/hr/schedules", "/approvals", "/people", "/people?tab=seats", "/vacant-seats", "/hr/positions", "/hr/channels",
+      "/people?tab=areas", "/approvers", "/hr/documents", "/hr/reports", "/reports/app/hr"];
+    const have = reached("hr");
+    expect(old.filter((to) => !have.has(to))).toEqual([]);
+  });
+
+  it("draws a section's tabs on each of its pages, the closest one picked", () => {
+    const space = spaceFor(person("hr"), "/hr/leave");
+    expect(tabsHere(space, "/hr/leave", "")?.at).toBe("/hr/leave");
+    expect(tabsHere(space, "/hr/leave", "?of=forms")?.at).toBe("/hr/leave?of=forms");
+    expect(tabsHere(space, "/hr/timekeeping", "")?.tabs.map((tab) => tab.label)).toEqual(["Today", "Timesheets (DTR)", "Schedules", "Holidays"]);
+    expect(tabsHere(space, "/people", "?tab=seats")?.at).toBe("/people?tab=seats");
+    expect(tabsHere(space, "/hr/people", "")).toBeNull();
+  });
+
+  it("opens HR's own pages in the Employee portal, as everyone's", () => {
+    for (const path of ["/me", "/me/leave", "/me/payslips", "/me/documents"]) {
+      expect(spaceFor(person("hr"), path).key).toBe("portal");
+      expect(spaceFor(person("finance"), path).key).toBe("portal");
     }
   });
+});
 
-  it("gives everyone else their Employee portal, without HR's pages", () => {
-    expect(spaceFor(person("finance"), "/me/leave").key).toBe("portal");
-    expect(groupTitles("/me/leave", "finance")).not.toContain("People");
+describe("The Admin Console (PLAN 52)", () => {
+  it("has seven links in General, Security and System", () => {
+    expect(titlesOf("admin", "/admin/accounts")).toEqual(["General", "Security", "System"]);
+    expect(linksOf("admin")).toEqual(["Dashboard", "Users", "Access Control", "Security", "Audit", "Settings", "System Health"]);
+  });
+
+  it("still reaches every page of the old Admin panel but Organization and Company flow", () => {
+    const old = ["/admin/accounts", "/admin/roles", "/admin/assignments", "/admin/groups", "/admin/security", "/admin/apps", "/admin/permission-sets",
+      "/admin/data-access", "/admin/policies", "/admin/reviews", "/audit", "/admin/recycle-bin", "/settings", "/settings/apps/orders",
+      "/admin/customer-form", "/channels", "/admin/data-checks", "/admin/slow-screens", "/calls"];
+    const have = reached("admin");
+    expect(old.filter((to) => !have.has(to))).toEqual([]);
   });
 
   it("opens a supervisor's team pages in the Employee portal, not in Sales Hub (22 Dec)", () => {

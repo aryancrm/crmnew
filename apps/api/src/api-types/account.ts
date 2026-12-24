@@ -91,3 +91,24 @@ export type SignUpList = { rows: SignUpRow[]; mailFrom: string | null };
 /** `link` only when the email didn't go, for the Admin to pass on. */
 export type SignUpSent = { email: string; emailed: boolean; problem: string | null; link: string | null };
 export type WelcomeInfo = { firstName: string; email: string; seatLogin: string | null; department: string | null };
+
+/** HR's Reassign designation and the Administrator's pending actions (PLAN 52, hr/reassign.ts). */
+export type ReassignResult = { seat: string; successor: string | null; pendingActionId: number | null };
+
+export type PendingAction = {
+  id: number;
+  kind: "transfer_email";
+  email: string;
+  from: { id: number; name: string } | null;
+  to: { id: number; name: string };
+  seat: string | null;
+  reason: string | null;
+  requestedBy: string;
+  requestedAt: string;
+  doneBy: string | null;
+  doneAt: string | null;
+};
+
+export type AttentionRow = { id: number; name: string; role: string; email: string | null };
+
+export type Attention = { noEmployeeId: AttentionRow[]; noAccount: AttentionRow[]; sameEmail: AttentionRow[] };

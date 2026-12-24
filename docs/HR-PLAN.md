@@ -428,7 +428,7 @@ One feature per commit, each with its tests; `checks/integrity.ts` and `scale.te
       fields and names in its order, edited in place (Edit, then Save or Cancel on top). It asks what
       the HR Portal asked: the employee ID, the first and the last name; the name is kept in parts
       (the profile's), so the person's profile opens filled in. The HR Portal's fields the record
-      lacked are added (migration 0221): training date, new designation, position category, the
+      lacked are added (migration 0225): training date, new designation, position category, the
       onboarding papers done or pending, Zoho / work / personal email (up to three each), contact
       number, current address, a third gender, the reasons for leaving. **Reports To** is picked by
       HR as in the HR Portal (the user chose "pick by hand"): a supervisor and up to four more

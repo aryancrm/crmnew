@@ -5,6 +5,10 @@
 // asks before saving is what the HR Portal asked: the employee ID, the first and the last name.
 // Reports To is the HR Portal's too: a supervisor and up to four more approvers, each getting the
 // person's leave and forms, the first to decide closing it.
+//
+// Drawn inside the employee record of PLAN 52 (24 Dec 2026, the two joined): the record's left
+// sub-menu picks the part shown, its head and its other parts (User account, Documents, Leave,
+// History) are the page's; these are the three parts HR fills in, edited together.
 
 import type {
   CivilStatus,
@@ -19,7 +23,6 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Briefcase,
-  CalendarDays,
   ClipboardList,
   Clock,
   DoorOpen,
@@ -33,17 +36,14 @@ import {
   Phone,
   ShieldCheck,
   Users,
-  Wallet,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Avatar } from "../account/avatar";
 import { api } from "../api";
 import { ComboPick, PickNote, type PickRow } from "../combo-pick";
 import { FIELD } from "../org/dialogs";
 import { sayNext } from "../toast";
-import { Button, CARD, Dialog, Problem, peso, useAction } from "../ui";
-import { LeaveCreditsBox } from "./credits";
+import { Button, Dialog, Problem, peso, useAction } from "../ui";
 import { type WorkTown, WorkTownPicker } from "./work-town";
 
 const CLASS: Record<Classification, string> = {
@@ -81,16 +81,6 @@ const longDay = (day: string | null) =>
         timeZone: "UTC",
       })
     : null;
-const signedWhen = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat("en-PH", {
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: "Asia/Manila",
-      }).format(new Date(iso))
-    : "not yet";
 const manilaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
 /** "6 years, 3 months" between two days; null when either is missing. */
 function tenure(from: string | null, to: string | null): string | null {
@@ -607,29 +597,45 @@ function SeparationReason({ value, onChange, error }: { value: string; onChange:
 
 // ------------------------------------------------------------------ The details
 
-type Tab = "employment" | "personal" | "credits" | "comp";
+export type Tab = "employment" | "personal" | "comp";
+
+const PART_ABOUT: Record<Tab, string> = {
+  employment: "Managed by HR. The Administrator can view.",
+  personal: "How to reach them, their family and schooling, and who to call in an emergency.",
+  comp: "Salary, bank and government IDs.",
+};
 
 export function EmployeeDetails({
   data,
+  part,
+  onPart,
+  hidden = false,
+  editAsked = 0,
+  onEditing,
   actions,
-  notice,
-  showCredits,
   onChangeSchedule,
 }: {
   data: HrPerson;
-  /** The page's other buttons (Login, Documents, Move, Mark as left…), beside Edit. */
+  /** The part the record's sub-menu shows. */
+  part: Tab;
+  /** Opens another part (after saving; to the field a refused save names). */
+  onPart: (part: Tab) => void;
+  /** Another part of the record is open: kept, not shown, so nothing typed is lost. */
+  hidden?: boolean;
+  /** Goes up by one each time Edit is pressed outside these parts (the Overview's). */
+  editAsked?: number;
+  /** Told when editing starts and ends, so the page says so on its other parts. */
+  onEditing?: (editing: boolean) => void;
+  /** The Employment part's other buttons (Reassign designation, Move, Schedule), beside Edit. */
   actions?: ReactNode;
-  /** Shown under the header (what the record still lacks). */
-  notice?: ReactNode;
-  /** The Credits tab: HR's, as in the HR Portal. */
-  showCredits: boolean;
   /** Change schedule (Time In / Time Out), when HR may. */
   onChangeSchedule?: () => void;
 }) {
   const queries = useQueryClient();
   const action = useAction();
   const r = data.record;
-  const [tab, setTab] = useState<Tab>("employment");
+  const tab = part;
+  const setTab = onPart;
   const [form, setForm] = useState<Form | null>(null);
   const [workTown, setWorkTown] = useState<WorkTown>(null);
   const [sensitive, setSensitive] = useState(false);
@@ -641,11 +647,10 @@ export function EmployeeDetails({
   });
   const offered = (positions.data?.positions ?? []).filter((one) => !one.archived || one.name === r.position);
   const pay = r.payExempt !== null;
-  const tabs: [Tab, string, string, ReactNode][] = [
-    ["employment", "Employment", "Work", <Briefcase key="e" size={14} />],
-    ["personal", "Personal & Contact", "Personal", <Users key="p" size={14} />],
-    ...(showCredits ? ([["credits", "Credits", "Credits", <CalendarDays key="c" size={14} />]] as [Tab, string, string, ReactNode][]) : []),
-    ...(pay ? ([["comp", "Compensation & IDs", "Pay & IDs", <Wallet key="w" size={14} />]] as [Tab, string, string, ReactNode][]) : []),
+  const tabs: [Tab, string][] = [
+    ["employment", "Employment details"],
+    ["personal", "Personal & contact"],
+    ...(pay ? ([["comp", "Compensation & IDs"]] as [Tab, string][]) : []),
   ];
 
   // Asked first (22 Dec, the user): Save shows what changed; Cancel with changes asks before dropping them.
@@ -656,6 +661,12 @@ export function EmployeeDetails({
     setForm(formOf(data));
     setWorkTown(savedTown);
   }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new press of Edit starts it.
+  useEffect(() => {
+    if (editAsked > 0 && data.can.edit && !form) start();
+  }, [editAsked]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the change of state is told.
+  useEffect(() => onEditing?.(editing), [editing]);
   function cancel() {
     if (changed.length) setAsking("drop");
     else setForm(null);
@@ -716,94 +727,48 @@ export function EmployeeDetails({
   const lengthNow = tenure(r.hireDate, r.leftOn ?? manilaToday());
 
   return (
-    <article className={`${CARD} overflow-hidden`}>
-      {editing && (
-        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-800">
-          <Pencil size={13} /> Editing record — remember to save
-        </div>
-      )}
-      <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-4">
-          <Avatar person={{ id: data.personId, name: data.name, photo: data.photo }} size="lg" />
-          <div className="min-w-0">
-            <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-balance text-slate-900">{data.name}</h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
-                {r.employeeCode ?? "No employee ID"}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${
-                  data.stage === "left"
-                    ? "bg-slate-100 text-slate-600 ring-slate-200"
-                    : "bg-emerald-50 text-emerald-800 ring-emerald-200"
-                }`}
-              >
-                <span className={`size-1.5 rounded-full ${data.stage === "left" ? "bg-slate-400" : "bg-emerald-500"}`} />
-                {stageWord}
-                {data.stage === "joining" && r.hireDate ? ` ${longDay(r.hireDate)}` : ""}
-              </span>
-              <span className="text-xs text-slate-500">
-                {[
-                  data.seat ? `${data.seat.title} · ${data.seat.team}` : "No seat",
-                  data.loginId ? `Login ${data.loginId}` : null,
-                  data.login === "off" ? "Login switched off" : `Last signed in ${signedWhen(data.lastSignIn)}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </div>
-          </div>
+    <section className="flex flex-col gap-5" hidden={hidden}>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">{tabs.find(([key]) => key === tab)?.[1]}</h2>
+          <p className="text-sm text-slate-500">{PART_ABOUT[tab]}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
             <>
-              <Button onClick={cancel} disabled={action.busy}>
+              <Button small onClick={cancel} disabled={action.busy}>
                 Cancel
               </Button>
-              <Button variant="primary" onClick={() => (changed.length ? setAsking("save") : setForm(null))} disabled={action.busy}>
+              <Button small variant="primary" onClick={() => (changed.length ? setAsking("save") : setForm(null))} disabled={action.busy}>
                 {action.busy ? "Saving…" : "Save"}
               </Button>
             </>
           ) : (
             <>
+              {tab === "employment" && actions}
               {data.can.edit && (
-                <Button onClick={start}>
-                  <Pencil size={15} /> Edit
+                <Button small onClick={start}>
+                  <Pencil size={14} /> Edit
                 </Button>
               )}
-              {actions}
             </>
           )}
         </div>
       </div>
-      {notice && !editing && <div className="px-5 sm:px-6">{notice}</div>}
-      <div role="tablist" aria-label="Employee details" className="mt-5 flex gap-1.5 overflow-x-auto border-b border-slate-100 px-5 pb-3 sm:px-6">
-        {tabs.map(([key, label, short, icon]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition-colors ${
-              tab === key ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
-          >
-            {icon}
-            <span className="max-sm:hidden">{label}</span>
-            <span className="sm:hidden">{short}</span>
-          </button>
-        ))}
-      </div>
+      {editing && (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800">
+          <Pencil size={13} /> Editing the record: remember to save. One Save covers all its parts.
+        </div>
+      )}
       {editing && action.problem && (
         // A refused save says so on top, whichever tab the field is on, with a link to it (22 Dec:
         // "why when I saved it, I was still in this window?").
-        <div className="px-5 pt-4 sm:px-6">
+        <div>
           <Problem
             message={(() => {
               const where = FIELD_WORDS[action.problem.field ?? ""]?.[1];
               const tabName = where && where !== tab ? tabs.find(([key]) => key === where)?.[1] : undefined;
-              return `Not saved: ${action.problem.message}${tabName ? ` (on the ${tabName} tab)` : ""}`;
+              return `Not saved: ${action.problem.message}${tabName ? ` (in ${tabName})` : ""}`;
             })()}
           />
         </div>
@@ -842,7 +807,7 @@ export function EmployeeDetails({
           </div>
         </Dialog>
       )}
-      <div className="flex flex-col gap-4 bg-slate-50/60 p-4 sm:p-6">
+      <div className="flex flex-col gap-4">
         {tab === "employment" && (
           <>
             {data.stage === "left" && (
@@ -1016,6 +981,15 @@ export function EmployeeDetails({
                         </a>
                       )}
                     </Shown>
+                    {/* The second number was typed but never shown (24 Dec). */}
+                    {r.contactNumber && r.mobile && r.mobile !== r.contactNumber && (
+                      <Shown label="Mobile Number">
+                        <a href={`tel:${r.mobile}`} className="inline-flex items-center gap-1.5 font-semibold text-sky-700 hover:underline">
+                          <Phone size={13} aria-hidden="true" />
+                          {r.mobile}
+                        </a>
+                      </Shown>
+                    )}
                   </>
                 )}
               </Grid>
@@ -1060,8 +1034,6 @@ export function EmployeeDetails({
             </Card>
           </>
         )}
-
-        {tab === "credits" && showCredits && <LeaveCreditsBox personId={data.personId} />}
 
         {tab === "comp" && pay && (
           <section className="rounded-xl border border-slate-200 bg-white">
@@ -1152,6 +1124,6 @@ export function EmployeeDetails({
           </section>
         )}
       </div>
-    </article>
+    </section>
   );
 }
