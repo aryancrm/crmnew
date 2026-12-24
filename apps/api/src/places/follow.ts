@@ -8,6 +8,7 @@
 import { sql } from "drizzle-orm";
 import { rows } from "../db/index";
 import type { Runner } from "../inventory/service";
+import { townWord } from "./area-names";
 import { chainOf } from "./holders";
 
 /** The kinds the map moves: the field's doctors and hospitals (not patients, drugstores, distributors). */
@@ -56,6 +57,11 @@ export function territoryOfTown(map: { grants: Map<string, number>; splits: Spli
   return null;
 }
 
+/** The HQ whose place on the map a town lies in; null when none holds it. */
+export async function areaOnMap(db: Runner, town: string): Promise<number | null> {
+  return territoryOfTown(await mapNow(db), town)?.area ?? null;
+}
+
 /** Ends the splits whose seat is no longer in its place's business (it was given to another), or is
  *  closed; says how many. */
 export async function endStaleSplits(db: Runner, byPerson: number): Promise<number> {
@@ -101,6 +107,25 @@ export async function grantPlace(tx: Runner, byPerson: number, code: string, uni
   await tx.execute(sql`insert into place_grant (place_code, unit_id, by_person) values (${code}, ${unitId}, ${byPerson})`);
 }
 
+/** A headquarter's own list of towns (`area.cities`) says what it holds on the map: the CEO's Home,
+ *  the team pages, the local holidays and the day's towns read that list, and it kept the towns
+ *  typed long ago after the Admin drew new places (found 25 Dec 2026, the whole check). One that
+ *  gave its places back holds none; one never on the map keeps the list typed for it. */
+async function townsFollowMap(db: Runner, splits: Split[]): Promise<void> {
+  const held = new Map<number, string[]>();
+  for (const one of [...splits].sort((a, b) => a.code.localeCompare(b.code)))
+    if (one.area !== null) held.set(one.area, [...(held.get(one.area) ?? []), one.code]);
+  const areas = await rows<{ id: number; cities: string[] }>(
+    db,
+    sql`select a.id::int as id, to_json(a.cities) as cities from area a
+      where exists (select 1 from seat s join place_seat ps on ps.seat_id = s.id where s.area_id = a.id and s.active)`,
+  );
+  for (const area of areas) {
+    const towns = (held.get(area.id) ?? []).map(townWord).filter((word): word is string => word !== null);
+    if (JSON.stringify(towns) !== JSON.stringify(area.cities)) await db.execute(sql`update area set cities = array(select jsonb_array_elements_text(${JSON.stringify(towns)}::jsonb)) where id = ${area.id}`);
+  }
+}
+
 /**
  * Puts each doctor and hospital (or one customer) in the territory the map gives its town; returns
  * how many moved. `why`: 'map' when a place was split or moved, 'town' when the customer's own town
@@ -113,6 +138,7 @@ export async function followMap(
   options: { customerId?: number; why?: "map" | "town"; added?: boolean } = {},
 ): Promise<number> {
   const map = await mapNow(db);
+  if (options.customerId === undefined) await townsFollowMap(db, map.splits);
   const customers = await rows<{ id: number; town: string; area: number | null; seat: number | null }>(
     db,
     sql`select id::int as id, town_code as town, area_id::int as area, map_seat_id::int as seat from customer

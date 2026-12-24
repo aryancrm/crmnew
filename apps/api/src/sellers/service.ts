@@ -66,6 +66,10 @@ export async function pulse(db: Database, me: Me): Promise<Pulse> {
   const dso = values.dso ?? null;
   const late = slipping.counts.filter((one) => one.state === "late" || one.state === "at_risk").reduce((sum, one) => sum + one.customers, 0);
   const invoiced = invoicedRow[0]?.n ?? 0;
+  // A day before they joined is nobody's zero-sales day (25 Dec, the whole check: every new seller's
+  // first morning opened on a red one).
+  const [joined] = await rows<{ after: boolean }>(db, sql`select hire_date > ${lastDay}::date as after from employee where person_id = ${me.id}`);
+  const newHere = !invoiced && joined?.after === true;
   const round = (value: number | null) => (value === null ? null : Math.round(value));
   const dayWords = new Date(`${lastDay}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const salesTile: Pulse["tiles"][number] = {
@@ -79,9 +83,9 @@ export async function pulse(db: Database, me: Me): Promise<Pulse> {
   const invoiceTile: Pulse["tiles"][number] = {
     key: "invoice",
     label: "Invoice on the last working day",
-    value: invoiced ? "Yes" : "No",
-    sub: invoiced ? `${invoiced} invoice${invoiced === 1 ? "" : "s"} on ${dayWords}` : `None on ${dayWords}: a zero-sales day`,
-    tone: invoiced ? "green" : "red",
+    value: newHere ? "—" : invoiced ? "Yes" : "No",
+    sub: newHere ? `You joined after ${dayWords}` : invoiced ? `${invoiced} invoice${invoiced === 1 ? "" : "s"} on ${dayWords}` : `None on ${dayWords}: a zero-sales day`,
+    tone: newHere ? "none" : invoiced ? "green" : "red",
     to: "/orders?stage=all",
   };
   // MD Telesales (Rx Team & Training Playbook): the sales number, the refills due in 48 hours,
@@ -143,14 +147,7 @@ export async function pulse(db: Database, me: Me): Promise<Pulse> {
         tone: late === 0 ? "green" : late <= 2 ? "amber" : "red",
         to: "/to-call?state=late",
       },
-      {
-        key: "invoice",
-        label: "Invoice on the last working day",
-        value: invoiced ? "Yes" : "No",
-        sub: invoiced ? `${invoiced} invoice${invoiced === 1 ? "" : "s"} on ${dayWords}` : `None on ${dayWords}: a zero-sales day`,
-        tone: invoiced ? "green" : "red",
-        to: "/orders?stage=all",
-      },
+      invoiceTile,
     ],
   };
 }

@@ -5,6 +5,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import { drawMap } from "../places/draw-map";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { asData, BASEMAP, type Box, type Collection, EMPTY, type Feature, fetchJson, PHILIPPINES, type Place, placeWord } from "../places/geo";
 
@@ -69,7 +70,7 @@ export function AreasMap({
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
-    const map = new maplibregl.Map({
+    const map = drawMap({
       container: holder.current,
       style: BASEMAP,
       bounds: PHILIPPINES as LngLatBoundsLike,
@@ -78,6 +79,7 @@ export function AreasMap({
       maxZoom: 14,
       attributionControl: { compact: true },
     });
+    if (!map) return;
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("load", () => {

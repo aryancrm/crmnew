@@ -13,8 +13,8 @@ import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { barangayByCode } from "../places/barangays";
-import { followMap } from "../places/follow";
-import { describePlace, pickedPlace, placeByCode, readPlaces } from "../places/psgc";
+import { areaOnMap, followMap } from "../places/follow";
+import { describePlace, pickedPlace, placeByCode, placeNamed, readPlaces } from "../places/psgc";
 import { hqOf } from "../team/hq-name";
 import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
@@ -1029,7 +1029,14 @@ export async function areaFor(tx: Runner, me: Me, city: string | null, townCode:
 /** The one area whose towns (read by the CRM's one reading rule) name this town, else the one
  *  naming its province; none when none or several do. */
 export async function areaOfTown(tx: Runner, townCode: string): Promise<number | null> {
-  const areas = await rows<{ id: number; cities: string[] }>(tx, sql`select id::int as id, cities from area where cardinality(cities) > 0`);
+  // The Territory Map says it first (25 Dec); an HQ's typed towns only for one not on the map.
+  const drawn = await areaOnMap(tx, townCode);
+  if (drawn !== null) return drawn;
+  const areas = await rows<{ id: number; cities: string[] }>(
+    tx,
+    sql`select a.id::int as id, a.cities from area a where cardinality(a.cities) > 0
+      and not exists (select 1 from seat s join place_seat ps on ps.seat_id = s.id and ps.ended_at is null where s.area_id = a.id and s.active)`,
+  );
   const read = areas.map((one) => ({ id: one.id, codes: readPlaces(one.cities).places.map((place) => place.code) }));
   const town = placeByCode(townCode);
   for (const code of [townCode, town?.province ?? null]) {
@@ -1044,6 +1051,9 @@ export async function areaOfTown(tx: Runner, townCode: string): Promise<number |
 /** The one area whose towns name this city (none when no area or several do). */
 export async function areaOfCity(tx: Runner, city: string | null): Promise<number | null> {
   if (!city) return null;
+  const named = placeNamed(city).place;
+  const drawn = named ? await areaOnMap(tx, named.code) : null;
+  if (drawn !== null) return drawn;
   const found = await rows<{ id: number }>(
     tx,
     sql`select id::int as id from area where exists (select 1 from unnest(cities) as place where lower(place) = ${city.toLowerCase()})`,

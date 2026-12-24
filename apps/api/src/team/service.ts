@@ -18,7 +18,7 @@ import { STATUS_LABEL } from "../orders/rules";
 import { inForce, ledUnits, menuUnits } from "../org/service";
 import { VACANT_LEAD_DAYS, vacantSince } from "../org/vacancies";
 import { ROLE_LABEL, type Role } from "../people/roles";
-import { mapAreasOf, readPlaces } from "../places/psgc";
+import { mapAreasOf, placeByCode, readPlaces } from "../places/psgc";
 import type {
   Me,
   OrderStatus,
@@ -1030,6 +1030,7 @@ export async function territories(
         area: string;
         channel: string | null;
         cities: string[];
+        codes: string[];
         holder: string | null;
         lead: string | null;
       }>(
@@ -1037,6 +1038,8 @@ export async function territories(
         sql`select s.id::int as "seatId", s.title, a.id::int as "areaId", a.name as area,
             -- The target sheet's channel of the seat (CLIDP, MD Telesales…); PAP as PAP.
             (case when ch.code = 'PAP' then ch.code else coalesce(seat_division(s.id), ch.code) end) as channel, a.cities,
+            -- What it holds on the Territory Map, exactly; its typed towns are read only without.
+            coalesce((select to_json(array_agg(ps.place_code order by ps.place_code)) from place_seat ps where ps.seat_id = s.id and ps.ended_at is null), '[]'::json) as codes,
             (select p.name from seat_holder h join person p on p.id = h.person_id
               where h.seat_id = s.id and h.kind = 'holder' and ${inForce("h", todayManila())} order by h.starts_on desc limit 1) as holder,
             -- Their lead: the seat it reports to, else the nearest lead seat up its boxes.
@@ -1055,9 +1058,13 @@ export async function territories(
       )
     : [];
   return {
-    territories: found.map((one) => {
+    territories: found.map(({ codes, ...one }) => {
       // An area with no cities (a telesales line sells everywhere) is on no shape of the map.
-      const read = one.cities.length ? readPlaces(one.cities) : { places: [], unread: [] };
+      const read = codes.length
+        ? { places: codes.map((code) => placeByCode(code)).filter((place) => place !== undefined), unread: [] }
+        : one.cities.length
+          ? readPlaces(one.cities)
+          : { places: [], unread: [] };
       return {
         ...one,
         places: read.places.map((place) => place.name),

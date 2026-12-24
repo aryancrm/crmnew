@@ -140,6 +140,9 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
         where x.person_id = ${me.id} order by x.net desc, x.invoice`,
     ),
   ]);
+  // A day before they joined is nobody's zero-sales day (25 Dec, the whole check).
+  const [joined] = await rows<{ after: boolean }>(db, sql`select hire_date > ${lastDay}::date as after from employee where person_id = ${me.id}`);
+  const newHere = !invoices.length && joined?.after === true;
   const c = counts[0] as NonNullable<(typeof counts)[0]>;
   const lateToday = late.length;
   const prospects = waiting.filter((row) => row.prospect).length;
@@ -182,9 +185,11 @@ export async function b2cDay(db: Database, me: Me): Promise<B2cDay> {
       {
         key: "invoice",
         question: `An invoice on ${dayWords}`,
-        value: invoices.length ? "Yes" : "No",
-        green: invoices.length > 0,
-        action: invoices.length
+        value: invoices.length ? "Yes" : newHere ? "—" : "No",
+        green: invoices.length > 0 || newHere,
+        action: newHere
+          ? "You joined after that day."
+          : invoices.length
           ? `${invoices.length} invoice${invoices.length === 1 ? "" : "s"}.`
           : "A zero-sales day: today's first task is a call to a lapsed customer before noon.",
         to: !invoices.length ? "/to-call?state=late" : oneInvoice ? `/orders/${oneInvoice}` : "",

@@ -6,6 +6,7 @@ import type { VisitCard } from "@2mg/api/mr";
 import { useQueryClient } from "@tanstack/react-query";
 import { LocateFixed, MapPin } from "lucide-react";
 import maplibregl, { type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import { drawMap } from "../places/draw-map";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -80,7 +81,8 @@ export function DayMap({ visits, focusId, onPick }: { visits: VisitCard[]; focus
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
-    const map = new maplibregl.Map({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    const map = drawMap({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    if (!map) return;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, fitBoundsOptions: { maxZoom: 14 } }), "top-right");
     map.on("load", () => {
@@ -152,13 +154,14 @@ export function PinPicker({
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
     const start = lngLat(near);
-    const map = new maplibregl.Map({
+    const map = drawMap({
       container: holder.current,
       style: BASEMAP,
       center: start ?? [121.03, 14.58],
       zoom: start ? 15 : 11,
       attributionControl: { compact: true },
     });
+    if (!map) return;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("movestart", () => setMoving(true));
     map.on("moveend", () => {
