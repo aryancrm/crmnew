@@ -6,26 +6,19 @@
 // and acting).
 
 import type { AdminAccount, AdminAccounts, HrPeople } from "@2mg/api/types";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Building2,
-  Check,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Copy,
-  Eye,
-  KeyRound,
-  LogOut,
   MapPin,
   type LucideIcon,
-  Mail,
   MoreHorizontal,
   Plus,
   Search,
   ShieldCheck,
-  ShieldOff,
   Ellipsis,
   UserRound,
   X,
@@ -35,17 +28,15 @@ import { useNavigate } from "react-router-dom";
 import { employeeRow } from "../hr/people";
 import { type PeopleRow, PeopleTable } from "../people/people-table";
 import { api } from "../api";
-import { ResetTwoStep } from "../account/two-step";
-import { lookAs } from "../shell";
+import { ACCOUNTS, useAccountActions } from "./account-actions";
 import { Badge } from "../components/ui/badge";
 import { Button as UiButton } from "../components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { FacetedFilter } from "../components/ui/faceted-filter";
 import { Input, NativeSelect } from "../components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 import { Button, Dialog, Field, PageState, Problem, Status, timeLabel, useAction } from "../ui";
 
-const ACCOUNTS = ["admin", "accounts"] as const;
 const PER_PAGE = [10, 25, 50, 100] as const;
 
 export function AdminAccountsPage() {
@@ -55,14 +46,9 @@ export function AdminAccountsPage() {
   // employees, read by the Admin too; the accounts without an employee record are the rest.
   const employees = useQuery({ queryKey: ["hr", "people", "all"], queryFn: () => api<HrPeople>("/api/hr/people?stage=all"), retry: false });
   const [making, setMaking] = useState(false);
-  const [given, setGiven] = useState<{ title: string; login: string; password: string } | null>(null);
-  const [emailOf, setEmailOf] = useState<AdminAccount | null>(null);
-  const [twoStepOf, setTwoStepOf] = useState<AdminAccount | null>(null);
-  const queries = useQueryClient();
-  const action = useAction();
+  const account = useAccountActions();
   const data = query.data;
   if (!data || employees.isPending) return <PageState query={query} what="the users" />;
-  const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
   const accountOf = new Map(data.accounts.map((one) => [one.id, one]));
   const hrRows = (employees.data?.rows ?? []).map(employeeRow);
   const inHr = new Set(hrRows.map((row) => row.id));
@@ -80,17 +66,6 @@ export function AdminAccountsPage() {
       words: one.roleLabel,
     }));
   const rows = [...hrRows, ...others];
-  const newPassword = (one: AdminAccount) =>
-    action.run(async () => {
-      const made = await api<{ login: string | null; email: string | null; password: string }>(`/api/org/people/${one.id}/password`, { body: {} });
-      setGiven({ title: `Temporary password for ${one.name}`, login: made.login ?? made.email ?? "", password: made.password });
-      await refresh();
-    });
-  const signOut = (one: AdminAccount) =>
-    action.run(async () => {
-      await api(`/api/admin/accounts/${one.id}/sessions/end`, { body: {} });
-      await refresh();
-    });
   const signIn = (row: PeopleRow) => {
     const one = accountOf.get(row.id);
     if (!one) return <span className="text-muted-foreground">No user account</span>;
@@ -105,7 +80,7 @@ export function AdminAccountsPage() {
 
   return (
     <>
-      <Problem message={action.problem?.message} />
+      <Problem message={account.problem} />
       {/* The same table as HR's Employees, with the sign-in columns (PLAN 52). */}
       <PeopleTable
         title="Users"
@@ -163,34 +138,7 @@ export function AdminAccountsPage() {
                   <UserRound /> View employee record
                 </DropdownMenuItem>
               )}
-              {one?.active && !one.open && one.role !== "admin" && (
-                <DropdownMenuItem onSelect={() => void lookAs(one.id)}>
-                  <Eye /> View as user
-                </DropdownMenuItem>
-              )}
-              {one?.active && (
-                <>
-                  <DropdownMenuItem onSelect={() => setEmailOf(one)}>
-                    <Mail /> Change work email
-                  </DropdownMenuItem>
-                  <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
-                    <KeyRound /> Reset password
-                  </DropdownMenuItem>
-                  {one.sessions > 0 && (
-                    <DropdownMenuItem disabled={action.busy} onSelect={() => void signOut(one)}>
-                      <LogOut /> Sign out of all devices
-                    </DropdownMenuItem>
-                  )}
-                  {one.twoStep && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onSelect={() => setTwoStepOf(one)}>
-                        <ShieldOff /> Reset two-step verification
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </>
-              )}
+              {account.items(one)}
             </>
           );
         }}
@@ -204,22 +152,12 @@ export function AdminAccountsPage() {
           onClose={() => setMaking(false)}
           onMade={async (made) => {
             setMaking(false);
-            setGiven({ title: "Account created", login: made.email, password: made.password });
-            await refresh();
+            account.setGiven({ title: "Account created", login: made.email, password: made.password });
+            await account.refresh();
           }}
         />
       )}
-      {emailOf && <ChangeLogin account={emailOf} onClose={() => setEmailOf(null)} onDone={refresh} />}
-      {twoStepOf && (
-        <ResetTwoStep
-          person={{ id: twoStepOf.id, name: twoStepOf.name }}
-          onClose={() => {
-            setTwoStepOf(null);
-            void refresh();
-          }}
-        />
-      )}
-      {given && <Given {...given} onClose={() => setGiven(null)} />}
+      {account.dialogs}
     </>
   );
 }
@@ -502,69 +440,6 @@ function NewAccount({ onClose, onMade }: { onClose: () => void; onMade: (made: {
           </Button>
         </div>
       </form>
-    </Dialog>
-  );
-}
-
-function ChangeLogin({ account, onClose, onDone }: { account: AdminAccount; onClose: () => void; onDone: () => Promise<unknown> }) {
-  const [email, setEmail] = useState(account.email ?? "");
-  const action = useAction();
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const ok = await action.run(async () => {
-      await api(`/api/admin/accounts/${account.id}/email`, { body: { email } });
-      await onDone();
-    });
-    if (ok) onClose();
-  }
-  return (
-    <Dialog title="Change login email" sub={`The email ${account.name} signs in with.`} onClose={onClose} busy={action.busy}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Login email" error={action.at("loginEmail")}>
-          {(props) => <input {...props} type="email" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} className="field" />}
-        </Field>
-        <Problem message={action.general(["loginEmail"])} />
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Saving…" : "Save"}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-/** A login and its temporary password, shown once, to hand over. */
-function Given({ title, login, password, onClose }: { title: string; login: string; password: string; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Dialog title={title} sub="Shown only once. Share it with the user directly; they set their own password at first sign-in." onClose={onClose}>
-      <div className="flex flex-col gap-4">
-        <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm">
-          <dt className="text-slate-500">Login email</dt>
-          <dd className="font-semibold text-slate-900 select-all">{login}</dd>
-          <dt className="text-slate-500">Temporary password</dt>
-          <dd className="font-mono font-semibold tracking-wide text-slate-900 select-all">{password}</dd>
-        </dl>
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button
-            onClick={async () => {
-              await navigator.clipboard
-                ?.writeText(`Login email: ${login}\nTemporary password: ${password}\nSign in at: ${window.location.origin}`)
-                .catch(() => undefined);
-              setCopied(true);
-            }}
-          >
-            {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy"}
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </div>
-      </div>
     </Dialog>
   );
 }

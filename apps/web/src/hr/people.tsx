@@ -55,6 +55,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/ui/dropdo
 import { EMPLOYEE_STATUS, type PeopleRow, PeopleTable } from "../people/people-table";
 import { FIELD } from "../org/dialogs";
 import { ReassignDialog } from "./reassign-dialog";
+import { RecordAccountMenu } from "../admin/account-actions";
 import { smaller } from "../photo";
 import { LeaveCreditsBox } from "./credits";
 import { EmployeeDetails, type Tab as DetailsPart } from "./employee-details";
@@ -877,16 +878,16 @@ export function HrPersonPage() {
             </p>
           </div>
         </div>
-        {(data.can.leave || data.can.back) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {data.can.leave && (
-              <UiButton variant="outline" onClick={() => setOpen("left")}>
-                <UserX /> Separate employee
-              </UiButton>
-            )}
-            {data.can.back && <BackAtWork personId={data.personId} />}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {data.can.leave && (
+            <UiButton variant="outline" onClick={() => setOpen("left")}>
+              <UserX /> Separate employee
+            </UiButton>
+          )}
+          {data.can.back && <BackAtWork personId={data.personId} />}
+          {/* The Users list's ••• here too (25 Dec 2026): view as user, work email, password. */}
+          {!mine && <RecordAccountMenu personId={data.personId} />}
+        </div>
       </header>
 
       {data.missing.length > 0 && data.stage !== "left" && (
