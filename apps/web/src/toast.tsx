@@ -51,6 +51,11 @@ const DONE: [RegExp, string][] = [
   [/^\/api\/inventory\/medicines(\/\d+)?$/, "Medicine saved"],
   [/^\/api\/inventory\/medicines\/\d+\/(prices|offers)$/, "Prices saved"],
   [/^\/api\/org\/approvers\/\d+$/, "Saved"],
+  // A user account's changes (26 Dec 2026, the developer: "asan na mga alerts natin?").
+  [/^\/api\/admin\/accounts\/\d+\/email$/, "Work email changed"],
+  [/^\/api\/hr\/people\/\d+\/login$/, "Work email saved"],
+  [/^\/api\/admin\/accounts\/\d+\/sessions\/end$/, "Signed out of all devices"],
+  [/^\/api\/auth\/two-step\/reset\/\d+$/, "Two-step verification reset"],
 ];
 
 type Listener = (word: string) => void;

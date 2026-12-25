@@ -2,11 +2,11 @@
 // for the Admin's Users list and the employee record's head (PLAN 52, 25 Dec 2026, the developer:
 // the ••• menu's options "wala sa loob" of the record). Same items, same dialogs, both pages.
 
-import type { AdminAccount, AdminAccounts } from "@2mg/api/types";
+import type { AdminAccount, AdminAccounts, HrPeople, HrPerson } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Ellipsis, Eye, KeyRound, LogOut, Mail, ShieldOff } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { api } from "../api";
+import { ApiFailure, api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
 import { useMe } from "../auth";
 import { Button as UiButton } from "../components/ui/button";
@@ -21,7 +21,8 @@ export function useAccountActions() {
   const queries = useQueryClient();
   const action = useAction();
   const [given, setGiven] = useState<{ title: string; login: string; password: string } | null>(null);
-  const [emailOf, setEmailOf] = useState<AdminAccount | null>(null);
+  // The email dialog: the account, and after a refused save the email typed and why (25 Dec).
+  const [emailOf, setEmailOf] = useState<{ account: AdminAccount; email?: string; problem?: string } | null>(null);
   const [twoStepOf, setTwoStepOf] = useState<AdminAccount | null>(null);
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
   const newPassword = (one: AdminAccount) =>
@@ -30,6 +31,37 @@ export function useAccountActions() {
       setGiven({ title: `Temporary password for ${one.name}`, login: made.login ?? made.email ?? "", password: made.password });
       await refresh();
     });
+  // Saved on the assumption it goes through (26 Dec 2026, the developer: "assumption is better
+  // ux"): the dialog closes and the new email shows at once on the Users list and the record; the
+  // toast says it is done. If the server refuses, everything goes back and the dialog opens again
+  // with the email typed and the reason.
+  const saveEmail = async (one: AdminAccount, email: string) => {
+    setEmailOf(null);
+    if (email.trim().toLowerCase() === (one.email ?? "").toLowerCase()) return;
+    await queries.cancelQueries({ queryKey: ACCOUNTS });
+    await queries.cancelQueries({ queryKey: ["hr"] });
+    const before = [
+      ...queries.getQueriesData({ queryKey: ACCOUNTS }),
+      ...queries.getQueriesData({ queryKey: ["hr", "people"] }),
+      ...queries.getQueriesData({ queryKey: ["hr", "person"] }),
+    ];
+    queries.setQueriesData<AdminAccounts>({ queryKey: ACCOUNTS }, (now) =>
+      now && { ...now, accounts: now.accounts.map((row) => (row.id === one.id ? { ...row, email } : row)) },
+    );
+    queries.setQueriesData<HrPeople>({ queryKey: ["hr", "people"] }, (now) =>
+      now?.rows ? { ...now, rows: now.rows.map((row) => (row.personId === one.id ? { ...row, loginId: email } : row)) } : now,
+    );
+    queries.setQueriesData<HrPerson>({ queryKey: ["hr", "person"] }, (now) => (now?.personId === one.id ? { ...now, loginId: email } : now));
+    try {
+      await api(`/api/admin/accounts/${one.id}/email`, { body: { email } });
+    } catch (error) {
+      for (const [key, data] of before) queries.setQueryData(key, data);
+      setEmailOf({ account: one, email, problem: error instanceof ApiFailure ? error.message : "That didn't work. Try again." });
+      return;
+    }
+    void queries.invalidateQueries({ queryKey: ACCOUNTS });
+    void queries.invalidateQueries({ queryKey: ["hr"] });
+  };
   const signOut = (one: AdminAccount) =>
     action.run(async () => {
       await api(`/api/admin/accounts/${one.id}/sessions/end`, { body: {} });
@@ -45,7 +77,7 @@ export function useAccountActions() {
       )}
       {one?.active && (
         <>
-          <DropdownMenuItem onSelect={() => setEmailOf(one)}>
+          <DropdownMenuItem onSelect={() => setEmailOf({ account: one })}>
             <Mail /> Change work email
           </DropdownMenuItem>
           <DropdownMenuItem disabled={action.busy} onSelect={() => void newPassword(one)}>
@@ -71,7 +103,7 @@ export function useAccountActions() {
 
   const dialogs = (
     <>
-      {emailOf && <ChangeLogin account={emailOf} onClose={() => setEmailOf(null)} onDone={refresh} />}
+      {emailOf && <ChangeLogin {...emailOf} onClose={() => setEmailOf(null)} onSave={(email) => void saveEmail(emailOf.account, email)} />}
       {twoStepOf && (
         <ResetTwoStep
           person={{ id: twoStepOf.id, name: twoStepOf.name }}
@@ -119,30 +151,34 @@ export function RecordAccountMenu({ personId }: { personId: number }) {
   );
 }
 
-function ChangeLogin({ account, onClose, onDone }: { account: AdminAccount; onClose: () => void; onDone: () => Promise<unknown> }) {
-  const [email, setEmail] = useState(account.email ?? "");
-  const action = useAction();
-  async function submit(event: FormEvent) {
+function ChangeLogin({
+  account,
+  email: typed,
+  problem,
+  onClose,
+  onSave,
+}: {
+  account: AdminAccount;
+  email?: string;
+  problem?: string;
+  onClose: () => void;
+  onSave: (email: string) => void;
+}) {
+  const [email, setEmail] = useState(typed ?? account.email ?? "");
+  function submit(event: FormEvent) {
     event.preventDefault();
-    const ok = await action.run(async () => {
-      await api(`/api/admin/accounts/${account.id}/email`, { body: { email } });
-      await onDone();
-    });
-    if (ok) onClose();
+    onSave(email.trim());
   }
   return (
-    <Dialog title="Change login email" sub={`The email ${account.name} signs in with.`} onClose={onClose} busy={action.busy}>
+    <Dialog title="Change work email" sub={`The email ${account.name} signs in with.`} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Login email" error={action.at("loginEmail")}>
-          {(props) => <input {...props} type="email" autoFocus value={email} onChange={(event) => setEmail(event.target.value)} className="field" />}
+        <Field label="Work email" error={problem}>
+          {(props) => <input {...props} type="email" required autoFocus value={email} onChange={(event) => setEmail(event.target.value)} className="field" />}
         </Field>
-        <Problem message={action.general(["loginEmail"])} />
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <Button onClick={onClose} disabled={action.busy}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={action.busy}>
-            {action.busy ? "Saving…" : "Save"}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary">
+            Save
           </Button>
         </div>
       </form>
