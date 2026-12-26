@@ -25,6 +25,7 @@ import { alignDemoMoneyDates } from "../orders/seed-times";
 import { fillOrderSeats, projectOrg } from "../org/service";
 import { seedRegulatory } from "../regulatory/seed";
 import { seedRxTeam } from "../rx/seed";
+import { hashPassword } from "../auth/password";
 import { blankDetails, companyNow } from "./context";
 import { lockDue } from "../scores/service";
 import { seedDemo } from "../seed";
@@ -112,6 +113,7 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
     if (!password) throw new Error("SEED_DEMO=1 needs SEED_PASSWORD (the demo people's password).");
     await seedDemoCompany(db, password, say);
   }
+  await devSamePassword(db, say);
 
   // The tree writes each person's role, boss and area; a cover that ended yesterday stops today.
   await projectOrg(db);
@@ -122,6 +124,28 @@ export async function readyCompany(db: Database, start: CompanyStart): Promise<v
   void automate(db, start);
   // Files read in the background: reads cut short by a restart go back in line (ocr/jobs.ts).
   ocrTick(db).catch((error) => console.error("ocr: couldn't look at the line", error));
+}
+
+/**
+ * A developer's own computer (26 Dec 2026, the developer: "all accounts to be the same password on
+ * dev"): with SEED_DEMO=1 and a database on this computer, every account in every company signs in
+ * with SEED_PASSWORD from apps/api/.env, unlocked and with no change asked. Done at every start, so a
+ * password given while testing goes back to it on the next start. Never on a server.
+ */
+export async function devSamePassword(db: Database, say: (line: string) => void): Promise<void> {
+  const password = process.env.SEED_PASSWORD;
+  const url = process.env.DATABASE_URL;
+  const local = !url || /^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)[:/]/.test(url);
+  if (process.env.SEED_DEMO !== "1" || !password || !local || process.env.NODE_ENV === "production") return;
+  const hash = await hashPassword(password);
+  const [done] = await rows<{ n: number }>(
+    db,
+    sql`with changed as (
+          update person set password_hash = ${hash}, must_change_password = false, failed_logins = 0, locked_until = null
+          where email is not null returning 1)
+        select count(*)::int as n from changed`,
+  );
+  say(`dev: ${done?.n ?? 0} accounts sign in with the practice password`);
 }
 
 /** Every quarter of an hour: the tree, the month's scorecards, the days left open, the planner's sizes, the messages. */
