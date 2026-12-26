@@ -166,7 +166,7 @@ function PharmacyStock({ one }: { one: Pharmacy }) {
         )}
         {!one.customer && (
           <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800">
-            This warehouse is not one pharmacy (Zoho's Consignment warehouse): its sales can't be billed from here. Add each pharmacy, move its stock to it, then record its sales.
+            This warehouse is not one pharmacy (the old system's Consignment warehouse): its sales can't be billed from here. Add each pharmacy, move its stock to it, then record its sales.
           </p>
         )}
       </div>

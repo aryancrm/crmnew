@@ -593,7 +593,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
       <section className={`${CARD} min-w-0 overflow-x-auto`}>
         <header className="flex flex-wrap items-baseline justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
           <h2 className="text-sm font-semibold text-slate-900">New business (NBD)</h2>
-          <span className="text-xs text-slate-500">Accounts from each seat's invoices, here and in Zoho</span>
+          <span className="text-xs text-slate-500">Accounts from each seat's invoices, here and in the old system</span>
         </header>
         <table className="w-full text-[13px]">
           <thead>
@@ -635,7 +635,7 @@ export function B2bTeamCard({ unit = null }: { unit?: number | null } = {}) {
                     ) : (
                       <span className="font-semibold text-amber-700">Vacant seat</span>
                     )}
-                    {!row.name && row.zoho && <span className="block text-[11px] text-slate-500">customers of Zoho's {row.zoho}</span>}
+                    {!row.name && row.zoho && <span className="block text-[11px] text-slate-500">customers of the old system's {row.zoho}</span>}
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{row.active || "—"}</td>
                   <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{row.opened || "—"}</td>

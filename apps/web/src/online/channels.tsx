@@ -21,6 +21,7 @@ import {
 import { EmptyState } from "../no-results";
 import { Notice } from "../notice";
 import { DeliveryOptions } from "./delivery-options";
+import { PasswordInput } from "../components/password-input";
 
 const PRESETS: { key: string; label: string; imapHost: string; smtpHost: string }[] = [
   {
@@ -29,10 +30,10 @@ const PRESETS: { key: string; label: string; imapHost: string; smtpHost: string 
     imapHost: "imap.gmail.com",
     smtpHost: "smtp.gmail.com",
   },
-  { key: "zoho", label: "Zoho Mail", imapHost: "imap.zoho.com", smtpHost: "smtp.zoho.com" },
+  { key: "zoho", label: "Company mail service", imapHost: "imap.zoho.com", smtpHost: "smtp.zoho.com" },
   {
     key: "zoho_in",
-    label: "Zoho Mail (India)",
+    label: "Company mail service (India)",
     imapHost: "imap.zoho.in",
     smtpHost: "smtp.zoho.in",
   },
@@ -300,10 +301,10 @@ function ConnectPage({ webhook }: { webhook: ChannelsData["webhook"] }) {
       </h2>
       <Field label="Page access token" error={action.at("token")}>
         {(field) => (
-          <input
+          <PasswordInput
             {...field}
             className={INPUT}
-            type="password"
+           
             autoComplete="off"
             value={token}
             onChange={(event) => setToken(event.target.value)}
@@ -440,10 +441,10 @@ function ConnectMailbox() {
       </div>
       <Field label="App password" error={action.at("password")}>
         {(field) => (
-          <input
+          <PasswordInput
             {...field}
             className={INPUT}
-            type="password"
+           
             autoComplete="off"
             value={form.password}
             onChange={(event) => set({ password: event.target.value })}
@@ -771,9 +772,9 @@ function ConnectWebsite({ path }: { path: string }) {
       <div className="flex flex-col gap-1">
         <Field label="Its secret now (optional)" error={action.at("secret")}>
           {(field) => (
-            <input
+            <PasswordInput
               {...field}
-              type="password"
+             
               autoComplete="off"
               className={INPUT}
               value={secret}

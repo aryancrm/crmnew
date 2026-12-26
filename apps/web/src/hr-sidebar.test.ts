@@ -55,11 +55,18 @@ describe("The Admin Console (PLAN 52)", () => {
   });
 
   it("still reaches every page of the old Admin panel but Organization and Company flow", () => {
-    const old = ["/admin/accounts", "/admin/roles", "/admin/assignments", "/admin/groups", "/admin/security", "/admin/apps", "/admin/permission-sets",
-      "/admin/data-access", "/admin/policies", "/admin/reviews", "/audit", "/admin/recycle-bin", "/settings", "/settings/apps/orders",
+    const old = ["/admin/accounts", "/admin/roles", "/admin/security", "/audit", "/admin/recycle-bin", "/settings", "/settings/apps/orders",
       "/admin/customer-form", "/channels", "/admin/data-checks", "/admin/slow-screens", "/calls"];
     const have = reached("admin");
     expect(old.filter((to) => !have.has(to))).toEqual([]);
+  });
+
+  it("has Access Control in two tabs: Roles and App permissions (26 Dec)", () => {
+    const have = reached("admin");
+    expect(have.has("/admin/app-permissions")).toBe(true);
+    // A person's extra role or app is on their account now; these pages are off the menu.
+    for (const gone of ["/admin/assignments", "/admin/groups", "/admin/apps", "/admin/permission-sets", "/admin/data-access", "/admin/policies", "/admin/reviews"])
+      expect(have.has(gone)).toBe(false);
   });
 
   it("opens a supervisor's team pages in the Employee portal, not in Sales Hub (22 Dec)", () => {

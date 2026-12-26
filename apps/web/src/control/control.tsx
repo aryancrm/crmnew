@@ -39,6 +39,7 @@ import { Button, Dialog, Field, PageHead, Problem, Status, Tabs, timeLabel, useA
 import { RowMenu } from "../admin/accounts";
 import { avatarSolid, initials } from "../look";
 import { Notice } from "../notice";
+import { PasswordInput as EyePassword } from "../components/password-input";
 
 type PanelRole = "super_admin" | "support";
 const PANEL_ROLES: Record<PanelRole, string> = { super_admin: "Super Admin", support: "Platform Support" };
@@ -889,7 +890,7 @@ function ChangeLoginId({ me, onClose }: { me: PanelMe; onClose: () => void }) {
           )}
         </Field>
         <Field label="Your password, to confirm" error={action.at("current")}>
-          {(props) => <input {...props} type="password" autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
+          {(props) => <EyePassword {...props} autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
         </Field>
         <Problem message={action.general(["loginId", "current"])} />
         <div className="flex justify-end gap-2">
@@ -930,13 +931,13 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
     <Dialog title="Change my password" onClose={onClose} busy={action.busy}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field label="Current password" error={action.at("current")}>
-          {(props) => <input {...props} type="password" autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
+          {(props) => <EyePassword {...props} autoComplete="current-password" className="field" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />}
         </Field>
         <Field label="New password (at least 8 characters)" error={action.at("password")}>
-          {(props) => <input {...props} type="password" autoComplete="new-password" className="field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
+          {(props) => <EyePassword {...props} autoComplete="new-password" className="field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />}
         </Field>
         <Field label="New password again" error={mismatch ?? undefined}>
-          {(props) => <input {...props} type="password" autoComplete="new-password" className="field" value={form.again} onChange={(e) => setForm({ ...form, again: e.target.value })} />}
+          {(props) => <EyePassword {...props} autoComplete="new-password" className="field" value={form.again} onChange={(e) => setForm({ ...form, again: e.target.value })} />}
         </Field>
         <Problem message={action.general(["current", "password"])} />
         <div className="flex justify-end gap-2">

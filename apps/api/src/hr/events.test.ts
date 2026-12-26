@@ -99,7 +99,7 @@ describe("HR's trail", () => {
   it("writes down a login changed by the Admin, leaving and coming back", async () => {
     const marco = ids.marco as number;
     // HR changes a login too since 7 Dec; HR's trail says the login changed either way.
-    expect((await send("admin", `/api/admin/accounts/${marco}/email`, { email: "marco.new@2mginc.com" })).status).toBe(200);
+    expect((await send("admin", `/api/admin/accounts/${marco}/email`, { email: "marco.new@2mginc.com", password: PASSWORD })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/left`, { reason: "Resigned" })).status).toBe(200);
     expect((await send("helen", `/api/hr/people/${marco}/back`)).status).toBe(200);
     const trail = await read<HrHistory>("helen", `/api/hr/people/${marco}/history`);

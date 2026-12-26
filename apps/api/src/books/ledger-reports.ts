@@ -111,7 +111,7 @@ async function arAging(db: Database, asked: Asked, detail: boolean): Promise<Ins
           coalesce(to_char(ar.due_on, 'YYYY-MM-DD'), '') as due, greatest(ar.late, 0)::int as late,
           ar.balance::float8 as balance, ar.source,
           case when ar.source = 'CRM' then '/invoices/' || ar.doc_id
-            when ar.source in ('Books', 'Zoho') then '/books/invoices/' || ar.doc_id
+            when ar.source in ('Books', 'Old system') then '/books/invoices/' || ar.doc_id
             else '/customers/' || ar.customer_id end as "_link"
         from ${arOpenSql(asOf)} ar
         join customer c on c.id = ar.customer_id

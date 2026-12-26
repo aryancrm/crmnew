@@ -123,6 +123,9 @@ export type AdminAccount = {
   works: SeatWorks | null;
 };
 
+/** One account's history on the record (26 Dec 2026): what was done to it and by whom. */
+export type AccountHistory = { events: { id: number; what: string; detail: string | null; by: string | null; at: string }[] };
+
 export type AdminAccounts = {
   accounts: AdminAccount[];
   counts: { all: number; open: number; noTwoStep: number; field: number; office: number };

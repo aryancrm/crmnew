@@ -6,14 +6,14 @@
 // activity log (http.ts) and on the person's own Security list (account/events.ts).
 
 import { sql } from "drizzle-orm";
-import { hashPassword } from "../auth/password";
+import { hashPassword, passwordMatches } from "../auth/password";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { checkLoginEmail } from "../hr/people";
 import { ROLE_LABEL, type Role } from "../people/roles";
 import { ACCOUNT_ROLES, freshPassword } from "../org/service";
-import type { AdminAccount, AdminAccounts, Me } from "../types";
-import { accountEvent } from "./events";
+import type { AccountHistory, AdminAccount, AdminAccounts, Me } from "../types";
+import { ACCOUNT_EVENT, type AccountEventKind, accountEvent } from "./events";
 
 export async function listAccounts(db: Database, me: Me, asked: { q?: string | null } = {}): Promise<AdminAccounts> {
   allow(me, ACCOUNT_ROLES, "see the sign-in accounts");
@@ -131,4 +131,44 @@ export async function endAccountSessions(db: Database, me: Me, personId: number)
   );
   await accountEvent(db, personId, me.id, "devices", "Signed out everywhere by the Admin");
   return { ended: ended.length };
+}
+
+/** Opens an account locked by wrong passwords (26 Dec 2026, the developer: Unlock on the record's
+ *  User account, in a small window as Zoho does). The tries start again from zero. */
+export async function unlockAccount(db: Database, me: Me, personId: number): Promise<{ ok: true }> {
+  allow(me, ACCOUNT_ROLES, "unlock accounts");
+  if (personId === me.id) throw new Refusal(400, "invalid", "Nobody unlocks their own account: ask another Admin.");
+  const done = await rows<{ id: number }>(
+    db,
+    sql`update person set failed_logins = 0, locked_until = null where id = ${personId} returning id::int as id`,
+  );
+  if (!done.length) throw new Refusal(404, "not_found", "No such account.");
+  await accountEvent(db, personId, me.id, "unlocked", "Unlocked by the Admin");
+  return { ok: true };
+}
+
+/** One account's history for the record's History part (26 Dec 2026): what was done to the account
+ *  and by whom, newest first. Never a secret or a code. */
+export async function accountHistory(db: Database, me: Me, personId: number): Promise<AccountHistory> {
+  allow(me, ACCOUNT_ROLES, "see the sign-in accounts");
+  const events = await rows<{ id: number; kind: AccountEventKind; detail: string | null; by: string | null; at: string }>(
+    db,
+    sql`select a.id::int as id, a.kind, a.detail,
+        case when a.by_person <> a.person_id then b.name end as by,
+        to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at
+      from account_event a left join person b on b.id = a.by_person
+      where a.person_id = ${personId} order by a.id desc limit 50`,
+  );
+  return { events: events.map((one) => ({ id: one.id, what: ACCOUNT_EVENT[one.kind] ?? one.kind, detail: one.detail, by: one.by, at: one.at })) };
+}
+
+/** The Admin's own password, typed again before a change to someone's account (26 Dec 2026, the
+ *  developer: the small window asks the Admin's password "bago mag continue"). Checked here, on the
+ *  server, so a hidden field is never the only guard. Someone acting through an account types the
+ *  password of the Admin behind it. */
+export async function confirmOwnPassword(db: Database, me: Me, password: string | undefined): Promise<void> {
+  const own = me.viewedBy?.id ?? me.id;
+  const [row] = await rows<{ hash: string | null }>(db, sql`select password_hash as hash from person where id = ${own}`);
+  if (!password || !row?.hash || !(await passwordMatches(password, row.hash)))
+    throw new Refusal(403, "wrong_password", "That isn't your password.", "password");
 }

@@ -39,7 +39,7 @@ function FindBox({ value, onChange, label }: { value: string; onChange: (value: 
   );
 }
 
-const useRoles = () => useQuery({ queryKey: ["access", "roles"], queryFn: () => api<AccessRoles>("/api/access/roles") });
+export const useRoles = () => useQuery({ queryKey: ["access", "roles"], queryFn: () => api<AccessRoles>("/api/access/roles") });
 
 // ------------------------------------------------------------------ Roles
 
@@ -172,12 +172,12 @@ export function RolesPage() {
   );
 }
 
-function NewRoleDialog({ data, onClose }: { data: AccessRoles; onClose: () => void }) {
+export function NewRoleDialog({ data, onClose, from }: { data: AccessRoles; onClose: () => void; from?: string }) {
   const queries = useQueryClient();
   const navigate = useNavigate();
   const action = useAction();
   const presets = data.sets.filter((one) => one.preset);
-  const [values, setValues] = useState({ label: "", description: "", from: presets[0] ? `preset:${presets[0].id}` : "empty" });
+  const [values, setValues] = useState({ label: "", description: "", from: from ?? (presets[0] ? `preset:${presets[0].id}` : "empty") });
   async function submit(event: FormEvent) {
     event.preventDefault();
     const [kind, value] = values.from.split(":");
@@ -484,6 +484,11 @@ export function SetsPage() {
 
 export function SetPage() {
   const { id } = useParams();
+  return <SetEditor id={id ?? ""} />;
+}
+
+/** A permission set's grid with its save bar; on a role's page (inline) without the page head. */
+export function SetEditor({ id, inline = false }: { id: string; inline?: boolean }) {
   const queries = useQueryClient();
   const action = useAction();
   const query = useQuery({ queryKey: ["access", "set", id], queryFn: () => api<AccessSetDetail>(`/api/access/sets/${id}`) });
@@ -518,7 +523,7 @@ export function SetPage() {
   }
   return (
     <div className="flex flex-col gap-4">
-      <PageHead
+      {!inline && <PageHead
         title={data.set.label}
         sub={
           data.set.preset
@@ -532,7 +537,7 @@ export function SetPage() {
             </Button>
           ) : null
         }
-      />
+      />}
       {deleting && (
         <RemoveDialog
           target={{ kind: "set", id: data.set.id, label: data.set.label }}

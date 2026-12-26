@@ -1576,7 +1576,7 @@ export function PhilippinesMapPage() {
         {showKey && showHospitals && canRead && (
           <label className="inline-flex items-center gap-1.5 text-[11.5px] text-slate-700">
             <input type="checkbox" checked={colourBefore} onChange={(event) => setColourBefore(event.target.checked)} className="size-3.5 accent-slate-700" />
-            Colour hospitals by who sold them before (Zoho, to 16 Nov)
+            Colour hospitals by who sold them before (the old system, to 16 Nov)
           </label>
         )}
         {showKey && showHospitals && canRead && colourBefore && holders.data && (
@@ -2513,7 +2513,7 @@ function HospitalPanel({
       {canRead && card.data?.before && (
         <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[12.5px] text-slate-700">
           <p className="font-semibold text-slate-900">
-            Before this CRM (Zoho): {peso(card.data.before.total)} · {words(card.data.before.invoices, "invoice", "invoices")}
+            Before this CRM (old system): {peso(card.data.before.total)} · {words(card.data.before.invoices, "invoice", "invoices")}
           </p>
           <p className="text-[11px] text-slate-500">
             {card.data.before.first && card.data.before.last ? `${dayLabel(card.data.before.first)} to ${dayLabel(card.data.before.last)}` : ""}

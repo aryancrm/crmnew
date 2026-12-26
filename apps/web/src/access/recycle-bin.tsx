@@ -10,6 +10,7 @@ import { type FormEvent, useState } from "react";
 import { api } from "../api";
 import { Choice, Dropdown } from "../popover";
 import { Button, Dialog, PageHead, PageState, Problem, useAction } from "../ui";
+import { PasswordInput } from "../components/password-input";
 
 type Item = RecycleBin["items"][number];
 const KIND_ICON = { role: ShieldCheck, set: Layers, group: Users, policy: ShieldOff, pair: Split } as const;
@@ -266,8 +267,8 @@ function PurgeDialog({ items, onClose, onDone }: { items: Item[]; onClose: () =>
         )}
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-slate-700">
           Your password
-          <input
-            type="password"
+          <PasswordInput fillInDev={setPassword}
+           
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}

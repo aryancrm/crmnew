@@ -2009,7 +2009,7 @@ export async function owedInvoices(db: Database, me: Me): Promise<OwedInvoices> 
     sql`select -d.id::int as "invoiceId", d.number as "invoiceCode", null::int as "orderId", false as checking, null as "agencyKey", 0 as "riderCash",
         (select string_agg(so.number, ', ') from book_link k join book_doc so on so.id = k.to_doc and so.kind = 'sales_order' where k.from_doc = d.id) as "orderCode",
         c.id::int as "customerId", c.name as customer, c.kind, c.city, h.person_id::int as "medrepId",
-        coalesce(p.name, d.fields->>'salesperson_name', d.fields->>'Sales Person', 'Zoho') as medrep, u.name as team,
+        coalesce(p.name, d.fields->>'salesperson_name', d.fields->>'Sales Person', 'Old system') as medrep, u.name as team,
         ${day("d.doc_date")} as "issuedOn", ${day("d.due_date")} as "dueOn", null as "deliveredOn", 'zoho' as "termsKey", null::int as days,
         round(d.total * d.fx_rate)::float8 as total, round((d.total - d.balance) * d.fx_rate)::float8 as paid, round(d.balance * d.fx_rate)::float8 as balance,
         case when d.due_date < ${today}::date then 'late' else 'due' end as state,

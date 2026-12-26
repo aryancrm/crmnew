@@ -175,7 +175,7 @@ export function MtHome() {
       </section>
       <section className={`${CARD} min-w-0 overflow-x-auto`}>
         <h3 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">
-          The chains <span className="font-normal text-slate-400">· with Modern Trade, here and in Zoho</span>
+          The chains <span className="font-normal text-slate-400">· with Modern Trade, here and in the old system</span>
         </h3>
         {shown.length === 0 ? (
           <EmptyState title="No chain with orders yet.">Each pharmacy chain shows here with what it bought, owes and sent back.</EmptyState>

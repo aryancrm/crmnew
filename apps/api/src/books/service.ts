@@ -134,7 +134,7 @@ export async function bookList(
   const all = views.reduce((sum, v) => sum + v.count, 0);
   if (kind === "sales_order") {
     const [open] = await rows<{ n: number }>(db, sql`select count(*)::int as n from ${light} r where r.open`);
-    if (open?.n) views.unshift({ key: "zoho_to_finish", count: open.n });
+    if (open?.n) views.unshift({ key: "old_to_finish", count: open.n });
   }
   // Bills to pay: every bill with money still to pay, part paid and overdue ones too, as the CEO's
   // "Supplier bills unpaid" and Books' payables count them (29 Nov, R6), its count even when none.
@@ -150,7 +150,7 @@ export async function bookList(
   const q = asked.q?.trim();
   const where = sql.join(
     [
-      view === "all" ? sql`true` : view === "zoho_to_finish" ? sql`r.open` : view === "unpaid" ? UNPAID : sql`r.status = ${view}`,
+      view === "all" ? sql`true` : view === "old_to_finish" || view === "zoho_to_finish" ? sql`r.open` : view === "unpaid" ? UNPAID : sql`r.status = ${view}`,
       q ? sql`(r.number ilike ${`%${q}%`} or r.reference ilike ${`%${q}%`} or r.party ilike ${`%${q}%`})` : sql`true`,
       asked.party ? sql`r."partyId" = ${asked.party}` : sql`true`,
       // The Purchases board's stages (a purchase order still to come in, or come in and not billed).

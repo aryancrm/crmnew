@@ -528,7 +528,7 @@ const LIST_WORDS: Record<KpiList, string> = {
   sales: "The invoices behind the sales, without VAT",
   invoiced: "Each invoice of the month, without VAT",
   new: "Customers whose first order with us was invoiced this month",
-  raised: "Orders placed in the month (not cancelled), here and in Zoho",
+  raised: "Orders placed in the month (not cancelled), here and in the old system",
   held: "Orders put on hold or flagged in the month",
   waiting: "Placed, waiting for Management's approval: not invoiced, not counted yet",
   others: "Invoices of orders someone else typed for you: counted on your KPI",
@@ -562,7 +562,7 @@ function KpiListSheet({ list, month, running, onClose }: { list: KpiList; month:
         key: `${one.source}-${one.code}`,
         orderId: one.orderId,
         name: one.customer || "—",
-        line: [one.code, dayLabel(one.day), one.source === "zoho" ? "Zoho" : null].filter(Boolean).join(" · "),
+        line: [one.code, dayLabel(one.day), one.source === "zoho" ? "Old system" : null].filter(Boolean).join(" · "),
         amount: one.total,
         tag: one.status,
       }));

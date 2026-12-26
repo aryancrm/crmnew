@@ -33,7 +33,7 @@ import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
 import { GroupsPage, PoliciesPage, ReviewPage, ReviewsPage } from "./access/governance-pages";
 import { RecycleBinPage } from "./access/recycle-bin";
-import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
+import { AssignmentsPage, DataAccessPage, SetPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { CompanyChartPage } from "./admin/company-chart";
 import { StartFreshPage } from "./admin/start-fresh";
@@ -125,7 +125,7 @@ import { PointsAccountPage, PointsPage } from "./customers/points";
 import { Purchase } from "./buying/purchase";
 import { Purchases } from "./buying/purchases";
 import { PurchasesBoard } from "./buying/board";
-import { ZohoReportsPage } from "./company/zoho-reports";
+import { OldReportsRedirect, ZohoReportsPage } from "./company/zoho-reports";
 import { KeyReportPage } from "./company/key-report";
 import { TargetSheetPage } from "./company/target-sheet";
 import { DocListPage, DocPage, NewBillOrCredit, NewVendorPayment } from "./buying/docs";
@@ -146,6 +146,7 @@ import { SettingsPage } from "./admin/settings";
 import { AppSettingsPage } from "./admin/app-settings";
 import { SecurityPage } from "./admin/security";
 import { AppAccessPage } from "./admin/apps";
+import { AppPermissionsPage, RoleDetailPage, RolesListPage } from "./access/control";
 import { CustomerFormPage } from "./admin/customer-form";
 import { OpenApp } from "./account/open-app";
 import { AddressSlip, DeliveryReceipt, Shipments } from "./dispatch/shipments";
@@ -363,9 +364,11 @@ createRoot(root).render(
             <Route path="admin/start-fresh" element={<StartFreshPage />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="admin/access" element={<Navigate to="/admin/roles" replace />} />
-            <Route path="admin/roles" element={<RolesPage />} />
-            <Route path="admin/roles/:code" element={<RolePage />} />
-            <Route path="admin/permission-sets" element={<SetsPage />} />
+            {/* Access Control in two pages (26 Dec 2026): App permissions and Roles. */}
+            <Route path="admin/app-permissions" element={<AppPermissionsPage />} />
+            <Route path="admin/roles" element={<RolesListPage />} />
+            <Route path="admin/roles/:code" element={<RoleDetailPage />} />
+            <Route path="admin/permission-sets" element={<Navigate to="/admin/app-permissions" replace />} />
             <Route path="admin/permission-sets/:id" element={<SetPage />} />
             <Route path="admin/assignments" element={<AssignmentsPage />} />
             <Route path="admin/data-access" element={<DataAccessPage />} />
@@ -594,8 +597,10 @@ createRoot(root).render(
             {/* The CEO's key reports, in the CRM's frame (the books' report page). */}
             <Route path="key-reports/target-sheet" element={<TargetSheetPage />} />
             <Route path="key-reports/:report" element={<KeyReportPage />} />
-            <Route path="zoho-reports" element={<ZohoReportsPage />} />
-            <Route path="zoho-reports/:group" element={<ZohoReportsPage />} />
+            <Route path="old-reports" element={<ZohoReportsPage />} />
+            <Route path="old-reports/:group" element={<ZohoReportsPage />} />
+            <Route path="zoho-reports" element={<Navigate to="/old-reports" replace />} />
+            <Route path="zoho-reports/:group" element={<OldReportsRedirect />} />
             <Route path="purchases" element={<PurchasesBoard />} />
             <Route path="purchases/new" element={<Navigate to="/purchases/orders/new" replace />} />
             <Route path="purchases/orders" element={<PurchaseOrdersPage />} />

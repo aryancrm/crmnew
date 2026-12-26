@@ -102,6 +102,7 @@ import {
   addJoiner,
   hrPeople,
   hrPerson,
+  hrPersonPay,
   joinerForm,
   markLeft,
   movePerson,
@@ -471,6 +472,10 @@ export function hrRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHandl
     c.json(await hrPeople(db, c.get("me"), { q: c.req.query("q"), stage: c.req.query("stage") })),
   );
   app.get("/api/hr/people/:id", async (c) => c.json(await hrPerson(db, c.get("me"), idParam(c))));
+  app.post("/api/hr/people/:id/pay", async (c) => {
+    const input = await readBody(c, z.object({ password: z.string().max(200).optional() }));
+    return c.json(await hrPersonPay(db, c.get("me"), idParam(c), input.password));
+  });
   app.get("/api/hr/people/:id/history", async (c) =>
     c.json(await hrHistory(db, c.get("me"), idParam(c))),
   );

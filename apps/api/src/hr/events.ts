@@ -37,7 +37,7 @@ export const FIELD_LABEL: Record<string, string> = {
   leftReason: "Reason for leaving",
   mobile: "Mobile",
   contactNumber: "Contact number",
-  zohoEmail: "Zoho email",
+  zohoEmail: "Company mailbox",
   workEmail: "Work email",
   personalEmail: "Personal email",
   birthDate: "Birth date",

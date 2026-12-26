@@ -14,7 +14,8 @@ import type { Database } from "../db/index";
 import { person } from "../db/schema";
 import { allow, type Env, idParam, readBody, Refusal } from "../http";
 import type { ApiError } from "../types";
-import { endAccountSessions, listAccounts, makeAccount, STARTING_ROLES } from "./admin-accounts";
+import { resetPassword } from "../org/service";
+import { endAccountSessions, listAccounts, makeAccount, STARTING_ROLES, accountHistory, confirmOwnPassword, unlockAccount } from "./admin-accounts";
 import { adminDashboard } from "./admin-dashboard";
 import { accountsAttention, completeTransfer, pendingActions } from "../hr/reassign";
 import { accountEvent } from "./events";
@@ -197,13 +198,26 @@ export function accountRoutes(
     );
     return c.json(await makeAccount(db, c.get("me"), input));
   });
+  // A change to someone's account asks the Admin's own password first (26 Dec 2026).
+  const ownPassword = z.object({ password: z.string().max(200).optional() });
   app.post("/api/admin/accounts/:id/email", signedIn, async (c) => {
-    const input = await readBody(c, z.object({ email: z.string().max(200) }));
+    const input = await readBody(c, z.object({ email: z.string().max(200), password: z.string().max(200).optional() }));
+    await confirmOwnPassword(db, c.get("me"), input.password);
     return c.json(await setLogin(db, c.get("me"), idParam(c), { email: input.email }));
   });
-  app.post("/api/admin/accounts/:id/sessions/end", signedIn, async (c) =>
-    c.json(await endAccountSessions(db, c.get("me"), idParam(c))),
-  );
+  app.post("/api/admin/accounts/:id/sessions/end", signedIn, async (c) => {
+    await confirmOwnPassword(db, c.get("me"), (await readBody(c, ownPassword)).password);
+    return c.json(await endAccountSessions(db, c.get("me"), idParam(c)));
+  });
+  app.post("/api/admin/accounts/:id/unlock", signedIn, async (c) => {
+    await confirmOwnPassword(db, c.get("me"), (await readBody(c, ownPassword)).password);
+    return c.json(await unlockAccount(db, c.get("me"), idParam(c)));
+  });
+  app.post("/api/admin/accounts/:id/password", signedIn, async (c) => {
+    await confirmOwnPassword(db, c.get("me"), (await readBody(c, ownPassword)).password);
+    return c.json(await resetPassword(db, c.get("me"), idParam(c)));
+  });
+  app.get("/api/admin/accounts/:id/history", signedIn, async (c) => c.json(await accountHistory(db, c.get("me"), idParam(c))));
   // The Administrator's pending actions and accounts requiring attention (PLAN 52, 23 Dec 2026).
   app.get("/api/admin/pending-actions", signedIn, async (c) => c.json(await pendingActions(db, c.get("me"))));
   app.post("/api/admin/pending-actions/:id/complete", signedIn, async (c) => {

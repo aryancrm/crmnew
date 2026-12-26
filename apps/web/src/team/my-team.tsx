@@ -1710,7 +1710,7 @@ export function TeamSeatPage() {
                           <span className="block truncate text-xs text-slate-500">
                             {row.invoice}
                             {row.orderCode ? ` · order ${row.orderCode}` : ""} · {short(row.day)}
-                            {row.source === "zoho" ? " · Zoho's history" : ""}
+                            {row.source === "zoho" ? " · old system's history" : ""}
                           </span>
                         </span>
                         <span className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums" title={exactPeso(row.sales)}>
@@ -1748,7 +1748,7 @@ export function TeamSeatPage() {
                 <span>
                   Orders placed · {placedIn.from === placedIn.to ? short(placedIn.from) : `${short(placedIn.from)} – ${short(placedIn.to)}`} ·{" "}
                   {count(data.total)}
-                  {seat.placed > data.total ? ` · ${count(seat.placed - data.total)} more placed in Zoho, counted above, not listed` : ""}
+                  {seat.placed > data.total ? ` · ${count(seat.placed - data.total)} more placed in the old system, counted above, not listed` : ""}
                 </span>
                 <button
                   type="button"

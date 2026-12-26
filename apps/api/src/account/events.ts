@@ -22,6 +22,7 @@ export const ACCOUNT_EVENT = {
   recovery_used: "Recovery code used",
   recovery_renewed: "New recovery codes made",
   devices: "Other devices signed out",
+  unlocked: "Account unlocked",
 } as const;
 
 export type AccountEventKind = keyof typeof ACCOUNT_EVENT;
