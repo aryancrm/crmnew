@@ -58,7 +58,7 @@ import { ReassignDialog } from "./reassign-dialog";
 import { RecordAccountMenu } from "../admin/account-actions";
 import { smaller } from "../photo";
 import { LeaveCreditsBox } from "./credits";
-import { EmployeeDetails, type Tab as DetailsPart } from "./employee-details";
+import { EmployeeDetails, type Tab as DetailsPart, ViewOnly } from "./employee-details";
 import { weekdaysWords } from "./schedules";
 import {
   Button,
@@ -919,7 +919,7 @@ export function HrPersonPage() {
         <div className="flex min-w-0 flex-1 flex-col gap-10 lg:max-w-4xl">
           {current === "overview" && (
             <>
-              {part("Employment details", "Managed by HR. The Administrator can view.", fields(employment), <>{employmentActions}{editButton}</>)}
+              {part("Employment details", "Managed by HR. The Administrator can view.", fields(employment), <>{employmentActions}{editButton || (!mine && <ViewOnly />)}</>)}
               {part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions)}
             </>
           )}

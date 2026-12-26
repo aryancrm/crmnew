@@ -749,10 +749,12 @@ export function EmployeeDetails({
           ) : (
             <>
               {tab === "employment" && actions}
-              {data.can.edit && (
+              {data.can.edit ? (
                 <Button small onClick={start}>
                   <Pencil size={14} /> Edit
                 </Button>
+              ) : (
+                <ViewOnly />
               )}
             </>
           )}
@@ -1128,5 +1130,18 @@ export function EmployeeDetails({
         )}
       </div>
     </section>
+  );
+}
+
+/** Said where a reader has no Edit (26 Dec 2026, the developer: "wala man lang notice saan man lang
+ *  makapag edit"): who keeps it, and to ask them. */
+export function ViewOnly({ who = "HR" }: { who?: string }) {
+  return (
+    <span
+      title={`${who} keeps this. Ask ${who} to change it.`}
+      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
+    >
+      <Lock size={13} aria-hidden="true" /> View only · {who} edits this
+    </span>
   );
 }
