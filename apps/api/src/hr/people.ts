@@ -5,6 +5,7 @@
 
 import { extraRolesOf, holdersOf, scopeOf } from "../access/rules";
 import { coversNothing, inScope } from "../access/scope";
+import { confirmOwnPassword } from "../account/admin-accounts";
 import { accountEvent } from "../account/events";
 import { COMPANY_CODES } from "../companies";
 import { askPayChange } from "./approvals";
@@ -43,6 +44,7 @@ import type {
   HrLoginInput,
   HrPeople,
   HrPerson,
+  HrPersonPay,
   HrPersonRow,
   HrRecordInput,
   JoinerForm,
@@ -206,8 +208,10 @@ export async function hrPeople(
   };
 }
 
-/** One person's record: HR, the CEO and the Admin see all of it; a person their own, pay too. */
-export async function hrPerson(db: Database, me: Me, personId: number): Promise<HrPerson> {
+/** One person's record: HR, the CEO and the Admin see all of it; a person their own, pay too.
+ *  The pay, bank and government IDs come only with `withPay` (26 Dec 2026, the developer: "showing
+ *  the data should be in needing password of the user, sensitive"): hrPersonPay, after the reader's own password. */
+export async function hrPerson(db: Database, me: Me, personId: number, withPay = false): Promise<HrPerson> {
   // Their seat's role, or a role given to them that holds the records: over the whole company, or
   // over the part this person is in (phase C, read only).
   const limit = scopeOf(me, RECORDS);
@@ -446,14 +450,14 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
       companyPhone: one.companyPhone,
       issuedEquipment: one.issuedEquipment,
       jobDescription: one.jobDescription,
-      salary: pay ? one.salary : null,
-      allowance: pay ? one.allowance : null,
-      bankName: pay ? one.bankName : null,
-      bankAccount: pay ? one.bankAccount : null,
-      sss: pay ? one.sss : null,
-      philhealth: pay ? one.philhealth : null,
-      pagibig: pay ? one.pagibig : null,
-      tin: pay ? one.tin : null,
+      salary: pay && withPay ? one.salary : null,
+      allowance: pay && withPay ? one.allowance : null,
+      bankName: pay && withPay ? one.bankName : null,
+      bankAccount: pay && withPay ? one.bankAccount : null,
+      sss: pay && withPay ? one.sss : null,
+      philhealth: pay && withPay ? one.philhealth : null,
+      pagibig: pay && withPay ? one.pagibig : null,
+      tin: pay && withPay ? one.tin : null,
       payExempt: pay
         ? { sss: one.noSss, philhealth: one.noPhilhealth, pagibig: one.noPagibig, tax: one.noTax }
         : null,
@@ -473,6 +477,15 @@ export async function hrPerson(db: Database, me: Me, personId: number): Promise<
     },
     schedule: schedule[0] ?? { id: null, name: "Office hours", start: "07:00", end: "16:00", days: [1, 2, 3, 4, 5, 6] },
   };
+}
+
+/** A record's pay, bank and government IDs, once the reader types their own password. */
+export async function hrPersonPay(db: Database, me: Me, personId: number, password: string | undefined): Promise<HrPersonPay> {
+  await confirmOwnPassword(db, me, password);
+  const { record } = await hrPerson(db, me, personId, true);
+  if (record.payExempt === null) throw new Refusal(403, "forbidden", "You can't see this person's pay.");
+  const { salary, allowance, bankName, bankAccount, sss, philhealth, pagibig, tin } = record;
+  return { salary, allowance, bankName, bankAccount, sss, philhealth, pagibig, tin };
 }
 
 /** The vacant seats a joiner can take: nobody in them now and nobody joining them. */

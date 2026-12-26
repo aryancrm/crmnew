@@ -11,7 +11,7 @@ import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { addDays, todayManila } from "../inventory/rules";
 import { seedDemo } from "../seed";
-import type { HrPeople, HrPerson, JoinerForm, Me, PayApprovals } from "../types";
+import type { HrPeople, HrPerson, HrPersonPay, JoinerForm, Me, PayApprovals } from "../types";
 
 const PASSWORD = "test-password-1";
 let db: Database;
@@ -99,9 +99,15 @@ describe("HR's people", () => {
       ).status,
     ).toBe(200);
     // The salary waits for the CEO's yes (1 Dec); the rest is saved at once.
+    // The record never carries them; they come after the reader's own password (26 Dec 2026).
     const waiting = await read<HrPerson>("ryan", `/api/hr/people/${ids.ryan}`);
-    expect(waiting.record?.sss).toBe("34-1234567-8");
-    expect(waiting.record?.salary).not.toBe(3_000_000);
+    expect(waiting.record).toMatchObject({ sss: null, salary: null, bankAccount: null });
+    expect((await send("ryan", `/api/hr/people/${ids.ryan}/pay`, {})).status).toBe(403);
+    expect((await send("ryan", `/api/hr/people/${ids.ryan}/pay`, { password: "not-it" })).status).toBe(403);
+    const shown = (await (await send("ryan", `/api/hr/people/${ids.ryan}/pay`, { password: PASSWORD })).json()) as HrPersonPay;
+    expect(shown.sss).toBe("34-1234567-8");
+    expect(shown.salary).not.toBe(3_000_000);
+    expect((await send("admin", `/api/hr/people/${ids.ryan}/pay`, { password: PASSWORD })).status).toBe(403);
     // Only the CEO says yes.
     expect((await get("helen", "/api/hr/approvals")).status).toBe(200);
     const [change] = (await read<PayApprovals>("naresh", "/api/hr/approvals")).changes;
@@ -111,7 +117,7 @@ describe("HR's people", () => {
     expect((await send("naresh", `/api/hr/approvals/change/${change?.id}/decide`, { approve: false })).status).toBe(400);
     expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
     const own = await read<HrPerson>("ryan", `/api/hr/people/${ids.ryan}`);
-    expect(own.record).toMatchObject({ salary: 3_000_000, sss: "34-1234567-8" });
+    expect(await (await send("helen", `/api/hr/people/${ids.ryan}/pay`, { password: PASSWORD })).json()).toMatchObject({ salary: 3_000_000, sss: "34-1234567-8" });
     expect(own.can).toEqual({ edit: false, login: false, password: false, leave: false, back: false, schedule: false });
     expect((await get("ryan", `/api/hr/people/${ids.daniel}`)).status).toBe(403);
     expect((await send("ryan", `/api/hr/people/${ids.ryan}`, { salary: 9 }, "PATCH")).status).toBe(
@@ -176,7 +182,7 @@ describe("HR's people", () => {
     // The first salary waits for the CEO's yes (1 Dec).
     expect(before.record).toMatchObject({ employeeCode: "E-1001", salary: null });
     expect(await approveAllPay(app, cookies.naresh as string)).toBe(1);
-    expect((await read<HrPerson>("helen", `/api/hr/people/${added.personId}`)).record).toMatchObject({ salary: 2_500_000 });
+    expect(await (await send("helen", `/api/hr/people/${added.personId}/pay`, { password: PASSWORD })).json()).toMatchObject({ salary: 2_500_000 });
     expect(before.missing).toContain("address");
 
     const first = await signIn("mia.santos@2mginc.com", mia.password);
@@ -300,8 +306,8 @@ describe("HR's people", () => {
     expect(record.record).toMatchObject({
       leftReason: "Resigned",
       leftOn: todayManila(),
-      salary: 2_500_000,
     });
+    expect(await (await send("helen", `/api/hr/people/${mia?.personId}/pay`, { password: PASSWORD })).json()).toMatchObject({ salary: 2_500_000 });
     expect(
       (await read<HrPeople>("helen", "/api/hr/people")).rows.some(
         (one) => one.name === "Mia Santos",

@@ -15,6 +15,7 @@ import type {
   Classification,
   Gender,
   HrPerson,
+  HrPersonPay,
   HrPositions,
   HrRecordInput,
   PaperStatus,
@@ -44,6 +45,7 @@ import { ComboPick, PickNote, type PickRow } from "../combo-pick";
 import { FIELD } from "../org/dialogs";
 import { sayNext } from "../toast";
 import { Button, Dialog, Problem, peso, useAction } from "../ui";
+import { PasswordStep } from "../admin/account-actions";
 import { type WorkTown, WorkTownPicker } from "./work-town";
 
 const CLASS: Record<Classification, string> = {
@@ -238,8 +240,9 @@ function formOf(data: HrPerson): Form {
   };
 }
 
-/** What Save sends: the whole record as the form holds it. */
-function bodyOf(form: Form, data: HrPerson, workTown: WorkTown): HrRecordInput {
+/** What Save sends: the whole record as the form holds it. The pay, bank and government IDs only
+ *  when they were shown after the password (`withPay`): never sent, they stay as they are. */
+function bodyOf(form: Form, data: HrPerson, workTown: WorkTown, withPay = false): HrRecordInput {
   const text = (value: string) => value.trim() || null;
   const emails = (list: string[]) => list.map((one) => one.trim()).filter(Boolean).join(" / ") || null;
   const left = data.stage === "left";
@@ -288,7 +291,7 @@ function bodyOf(form: Form, data: HrPerson, workTown: WorkTown): HrRecordInput {
     emergencyPhone: text(form.emergencyPhone),
     companyPhone: text(form.companyPhone),
     issuedEquipment: text(form.issuedEquipment),
-    ...(data.record.payExempt
+    ...(data.record.payExempt && withPay
       ? {
           salary: centavos(form.salary),
           allowance: centavos(form.allowance),
@@ -298,6 +301,10 @@ function bodyOf(form: Form, data: HrPerson, workTown: WorkTown): HrRecordInput {
           philhealth: text(form.philhealth),
           pagibig: text(form.pagibig),
           tin: text(form.tin),
+        }
+      : {}),
+    ...(data.record.payExempt
+      ? {
           noSss: form.noSss,
           noPhilhealth: form.noPhilhealth,
           noPagibig: form.noPagibig,
@@ -633,7 +640,14 @@ export function EmployeeDetails({
 }) {
   const queries = useQueryClient();
   const action = useAction();
-  const r = data.record;
+  // The pay, bank and government IDs: asked from the server with the reader's own password (26 Dec
+  // 2026, the developer: "needing password of the user, sensitive"), forgotten on Hide and on save.
+  const [paid, setPaid] = useState<HrPersonPay | null>(null);
+  const [askPay, setAskPay] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another person's record forgets them.
+  useEffect(() => setPaid(null), [data.personId]);
+  const full: HrPerson = paid ? { ...data, record: { ...data.record, ...paid } } : data;
+  const r = full.record;
   const tab = part;
   const setTab = onPart;
   const [form, setForm] = useState<Form | null>(null);
@@ -656,9 +670,9 @@ export function EmployeeDetails({
   // Asked first (22 Dec, the user): Save shows what changed; Cancel with changes asks before dropping them.
   const [asking, setAsking] = useState<"save" | "drop" | null>(null);
   const savedTown: WorkTown = r.workTown && r.workProvince ? { town: r.workTown, province: r.workProvince } : null;
-  const changed = form ? changedWords(bodyOf(formOf(data), data, savedTown), bodyOf(form, data, workTown)) : [];
+  const changed = form ? changedWords(bodyOf(formOf(full), data, savedTown, Boolean(paid)), bodyOf(form, data, workTown, Boolean(paid))) : [];
   function start() {
-    setForm(formOf(data));
+    setForm(formOf(full));
     setWorkTown(savedTown);
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new press of Edit starts it.
@@ -674,11 +688,11 @@ export function EmployeeDetails({
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((now) => (now ? { ...now, [key]: value } : now));
   async function save() {
     if (!form) return;
-    const body = bodyOf(form, data, workTown);
+    const body = bodyOf(form, data, workTown, Boolean(paid));
     // Reports To is saved only when HR changed it: sending the company chart's supervisor back would
     // fix them as picked, and the person's requests would stop following a later move (24 Dec).
     if (JSON.stringify(body.reportsTo) === JSON.stringify(data.reportsTo.people.map((one) => one.id))) delete body.reportsTo;
-    const payMoved = pay && ((body.salary ?? null) !== r.salary || (body.allowance ?? null) !== r.allowance);
+    const payMoved = pay && Boolean(paid) && ((body.salary ?? null) !== r.salary || (body.allowance ?? null) !== r.allowance);
     sayNext(`/api/hr/people/${data.personId}`, payMoved ? "Saved · the pay change waits for the CEO's yes" : null);
     const done = await action.run(() => api(`/api/hr/people/${data.personId}`, { method: "PATCH", body }));
     setAsking(null);
@@ -686,8 +700,33 @@ export function EmployeeDetails({
       await queries.invalidateQueries({ queryKey: ["hr"] });
       await queries.invalidateQueries({ queryKey: ["me"] });
       setForm(null);
+      setPaid(null);
+      setSensitive(false);
       setTab("employment");
     }
+  }
+
+  /** Asks the server for the pay, bank and IDs with the reader's own password; an open form gets them too. */
+  async function reveal(password: string) {
+    const got = await api<HrPersonPay>(`/api/hr/people/${data.personId}/pay`, { method: "POST", body: { password } });
+    setPaid(got);
+    setSensitive(true);
+    const filled = formOf({ ...data, record: { ...data.record, ...got } });
+    setForm((now) =>
+      now
+        ? {
+            ...now,
+            salary: filled.salary,
+            allowance: filled.allowance,
+            bankName: filled.bankName,
+            bankAccount: filled.bankAccount,
+            sss: filled.sss,
+            philhealth: filled.philhealth,
+            pagibig: filled.pagibig,
+            tin: filled.tin,
+          }
+        : now,
+    );
   }
 
   // A field: read, or typed while editing.
@@ -1055,13 +1094,39 @@ export function EmployeeDetails({
               </span>
             </div>
             <div className="p-4 sm:px-5">
-              {!form && (
-                <Button small onClick={() => setSensitive((now) => !now)} aria-expanded={sensitive}>
-                  {sensitive ? <EyeOff size={14} /> : <Eye size={14} />}
-                  {sensitive ? "Hide" : "Show"} Sensitive Information
+              {!form && paid && sensitive ? (
+                <Button
+                  small
+                  onClick={() => {
+                    setSensitive(false);
+                    setPaid(null);
+                  }}
+                  aria-expanded
+                >
+                  <EyeOff size={14} /> Hide Sensitive Information
                 </Button>
+              ) : !paid ? (
+                <>
+                  <Button small onClick={() => setAskPay(true)} aria-expanded={false}>
+                    <Eye size={14} /> Show Sensitive Information
+                  </Button>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {form ? "To change the salary, bank or IDs, show them first. " : ""}Your password is asked first.
+                  </p>
+                </>
+              ) : null}
+              {askPay && (
+                <PasswordStep
+                  sub="Type the password you signed in with to see the salary, bank and government IDs."
+                  label="Your password"
+                  button="Show"
+                  onClose={() => setAskPay(false)}
+                  run={reveal}
+                  onDone={() => setAskPay(false)}
+                  onOther={() => setAskPay(false)}
+                />
               )}
-              {(sensitive || form) && (
+              {paid && (sensitive || form) && (
                 <div className="mt-4 flex flex-col gap-5">
                   <div>
                     <h4 className="mb-3 text-xs font-bold tracking-wider text-slate-400 uppercase">Compensation</h4>

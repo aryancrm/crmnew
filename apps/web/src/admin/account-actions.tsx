@@ -224,12 +224,18 @@ function ConfirmStep({
 
 /** The Admin's own password, asked over the window when its change is saved. A wrong password stays
  *  here to be typed again; any other refusal goes back to the window that asked. */
-function PasswordStep({
+export function PasswordStep({
   onClose,
   run,
   onDone,
   onOther,
+  sub = "Type the password you signed in with as the Admin, not theirs.",
+  label = "Your Admin password",
+  button = "Confirm",
 }: {
+  sub?: string;
+  label?: string;
+  button?: string;
   onClose: () => void;
   run: (password: string) => Promise<void>;
   onDone: () => void;
@@ -253,9 +259,9 @@ function PasswordStep({
     }
   }
   return (
-    <Dialog title="Confirm it's you" sub="Type the password you signed in with as the Admin, not theirs." onClose={onClose} busy={busy} small>
+    <Dialog title="Confirm it's you" sub={sub} onClose={onClose} busy={busy} small>
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Your Admin password" error={wrong ?? undefined}>
+        <Field label={label} error={wrong ?? undefined}>
           {(props) => (
             <PasswordInput fillInDev={setPassword} {...props} autoComplete="current-password" required autoFocus value={password} onChange={(event) => setPassword(event.target.value)} className="field" />
           )}
@@ -265,7 +271,7 @@ function PasswordStep({
             Cancel
           </UiButton>
           <UiButton type="submit" disabled={busy || !password}>
-            {busy ? "Saving…" : "Confirm"}
+            {busy ? "Checking…" : button}
           </UiButton>
         </div>
       </form>

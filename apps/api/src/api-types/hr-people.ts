@@ -283,3 +283,15 @@ export type JoinerMade = { personId: number; loginEmail: string | null; password
 
 /** HR changes the email a person signs in with, or gives a new password (both typed by HR). */
 export type HrLoginInput = { email?: string | null; password?: string | null };
+
+/** A record's pay, bank and government IDs: sent only after the reader's own password (26 Dec 2026). */
+export type HrPersonPay = {
+  salary: number | null;
+  allowance: number | null;
+  bankName: string | null;
+  bankAccount: string | null;
+  sss: string | null;
+  philhealth: string | null;
+  pagibig: string | null;
+  tin: string | null;
+};
