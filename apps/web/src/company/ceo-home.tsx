@@ -94,7 +94,7 @@ function WeOwe({ money }: { money: Data["money"] }) {
                 label: `Owed to suppliers from before (${num(money.openingPayables.suppliers)})`,
                 value: money.openingPayables.amount,
                 to: "/books/vendors?sort=payables&dir=desc",
-                note: "Zoho Books' opening balances",
+                note: "Opening balances (old system)",
               },
             ]
           : []),

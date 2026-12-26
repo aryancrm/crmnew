@@ -162,7 +162,7 @@ export async function freshStart(db: Database, me: Me): Promise<FreshStart> {
       line("Quotations", n?.quotations),
       line("Bills", n?.bills),
       line("Payments", n?.payments),
-      line("Old Zoho orders", n?.past),
+      line("Old orders", n?.past),
       line("Stock batches", n?.batches),
       line("Pieces of stock", n?.pieces),
       line("Warehouses", n?.warehouses),

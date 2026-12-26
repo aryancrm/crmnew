@@ -332,7 +332,7 @@ const FIELD_WORDS: Record<string, [string, Tab]> = {
   jobDescription: ["Job Description Notes", "employment"],
   leftReason: ["Reason for Leaving", "employment"],
   leftOn: ["Last Day", "employment"],
-  zohoEmail: ["Zoho Email", "personal"],
+  zohoEmail: ["Company mailbox", "personal"],
   workEmail: ["Work Email", "personal"],
   personalEmail: ["Personal Email", "personal"],
   contactNumber: ["Contact Number", "personal"],
@@ -956,7 +956,7 @@ export function EmployeeDetails({
               <Grid>
                 {form ? (
                   <>
-                    <EmailBox label="Zoho Email" list={form.zohoEmail} onChange={(list) => set("zohoEmail", list)} error={action.at("zohoEmail")} />
+                    <EmailBox label="Company mailbox" list={form.zohoEmail} onChange={(list) => set("zohoEmail", list)} error={action.at("zohoEmail")} />
                     <EmailBox label="Work Email" list={form.workEmail} onChange={(list) => set("workEmail", list)} error={action.at("workEmail")} />
                     <EmailBox
                       label="Personal Email"
@@ -969,7 +969,7 @@ export function EmployeeDetails({
                   </>
                 ) : (
                   <>
-                    <Shown label="Zoho Email">
+                    <Shown label="Company mailbox">
                       <EmailLinks value={r.zohoEmail} />
                     </Shown>
                     <Shown label="Work Email">

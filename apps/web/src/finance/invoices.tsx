@@ -64,7 +64,7 @@ export function Invoices() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [typed, setTyped] = useState(params.get("q") ?? "");
-  const source = params.get("source") === "zoho" ? "zoho" : "crm";
+  const source = ["historical", "zoho"].includes(params.get("source") ?? "") ? "zoho" : "crm";
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(changes)) {
@@ -115,7 +115,7 @@ export function Invoices() {
       <div className="mx-auto max-w-[88rem]">
         <PageHead
           title="Invoices"
-          sub={`Historical invoices brought over from Zoho Books, under ${ownName}`}
+          sub={`Historical invoices brought over from the old system, under ${ownName}`}
           actions={
             <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
               <button
@@ -129,7 +129,7 @@ export function Invoices() {
                 type="button"
                 className="rounded-lg bg-white px-3 py-1.5 text-slate-900 shadow-sm"
               >
-                Historical (Zoho)
+                Historical
               </button>
             </div>
           }
@@ -230,10 +230,10 @@ export function Invoices() {
             </button>
             <button
               type="button"
-              onClick={() => set({ source: "zoho" })}
+              onClick={() => set({ source: "historical" })}
               className="rounded-lg px-3 py-1.5 text-slate-600 hover:text-slate-900"
             >
-              Historical (Zoho)
+              Historical
             </button>
           </div>
         }

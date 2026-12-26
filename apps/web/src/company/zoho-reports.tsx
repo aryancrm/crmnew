@@ -1,7 +1,7 @@
 // The CEO's "Zoho CRM reports": every report Zoho CRM had, by name, in its group (Aryan, 18 Nov:
 // "just make all their names for now"; no "not built" label). The company's own come first.
 
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { CARD, PageHead, Pill } from "../ui";
 import { ZOHO_REPORT_GROUPS } from "../zoho-reports";
 
@@ -20,7 +20,7 @@ export function ZohoReportsPage() {
         {ZOHO_REPORT_GROUPS.map((one) => (
           <Link
             key={one.key}
-            to={`/zoho-reports/${one.key}`}
+            to={`/old-reports/${one.key}`}
             className={`rounded-lg px-3 py-1.5 text-[12.5px] font-semibold ${one.key === group.key ? "bg-brand text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}
           >
             {one.label} <span className="opacity-70">{one.reports.length}</span>
@@ -40,4 +40,10 @@ export function ZohoReportsPage() {
       </ul>
     </div>
   );
+}
+
+/** The page's earlier address, kept so old links still land on the same group. */
+export function OldReportsRedirect() {
+  const group = useParams().group;
+  return <Navigate to={group ? `/old-reports/${group}` : "/old-reports"} replace />;
 }

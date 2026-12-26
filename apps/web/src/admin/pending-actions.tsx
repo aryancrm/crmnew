@@ -153,7 +153,7 @@ function TransferEmail({ action, onClose }: { action: PendingAction; onClose: ()
           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 ${changed ? "border-brand bg-brand-tint" : "border-slate-200"}`}>
             <input type="checkbox" checked={changed} onChange={(event) => setChanged(event.target.checked)} className="mt-1 accent-[#1d9fda]" />
             <span>
-              <span className="font-medium text-slate-900">Mailbox password changed in Zoho Mail</span>
+              <span className="font-medium text-slate-900">Mailbox password changed in the mail service</span>
               <span className="block text-[12.5px] text-slate-500">Done in the mail admin console, so {action.from?.name ?? "the previous employee"} can no longer read the mailbox.</span>
             </span>
           </label>

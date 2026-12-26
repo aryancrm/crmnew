@@ -55,7 +55,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/ui/dropdo
 import { EMPLOYEE_STATUS, type PeopleRow, PeopleTable } from "../people/people-table";
 import { FIELD } from "../org/dialogs";
 import { ReassignDialog } from "./reassign-dialog";
-import { RecordAccountMenu } from "../admin/account-actions";
+import { AccountHistoryList, AdminAccountPanel, RecordAccountMenu } from "../admin/account-actions";
 import { smaller } from "../photo";
 import { LeaveCreditsBox } from "./credits";
 import { EmployeeDetails, type Tab as DetailsPart, ViewOnly } from "./employee-details";
@@ -783,10 +783,14 @@ export function HrPersonPage() {
     </section>
   );
   const trail = Boolean(me && TRAIL_ROLES.includes(me.role));
-  const hasHistory = data.history.length > 0 || data.career.length > 0 || trail;
+  // The Administrator's record (26 Dec 2026, the developer): Overview, Personal & contact (view
+  // only), User account with sign-in, security and access, and History with the account's changes.
+  // Employment details are HR's: the Overview shows them, read only, with no part of their own.
+  const adminView = !mine && (me?.role === "admin" || me?.viewedBy?.role === "admin");
+  const hasHistory = data.history.length > 0 || data.career.length > 0 || trail || adminView;
   const parts: { key: string; label: string; icon: typeof FileText }[] = [
     { key: "overview", label: "Overview", icon: LayoutGrid },
-    { key: "employment", label: "Employment details", icon: Briefcase },
+    ...(adminView ? [] : [{ key: "employment", label: "Employment details", icon: Briefcase }]),
     { key: "personal", label: "Personal & contact", icon: UserRound },
     // Pay, bank and IDs: HR, the CEO and the person themselves (PLAN 34); the server sends none to others.
     ...(r.payExempt !== null ? [{ key: "comp", label: "Compensation & IDs", icon: Wallet }] : []),
@@ -920,7 +924,9 @@ export function HrPersonPage() {
           {current === "overview" && (
             <>
               {part("Employment details", "Managed by HR. The Administrator can view.", fields(employment), <>{employmentActions}{editButton || (!mine && <ViewOnly />)}</>)}
-              {part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions)}
+              {(adminView
+                ? part("User account", "Sign-in, security and access. Each change asks your own password.", <AdminAccountPanel personId={data.personId} />)
+                : part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions))}
             </>
           )}
           {editing && !detailsPart && (
@@ -942,7 +948,9 @@ export function HrPersonPage() {
             actions={employmentActions}
             onChangeSchedule={data.can.schedule ? () => setOpen("schedule") : undefined}
           />
-          {current === "account" && part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions)}
+          {current === "account" && (adminView
+                ? part("User account", "Sign-in, security and access. Each change asks your own password.", <AdminAccountPanel personId={data.personId} />)
+                : part("User account", "Sign-in and security. The Administrator or HR changes the work email; passwords are the Administrator's.", fields(account), accountActions))}
           {current === "documents" &&
             part(
               "Documents",
@@ -990,6 +998,7 @@ export function HrPersonPage() {
                     </ul>
                   </div>
                 )}
+                {adminView && <AccountHistoryList personId={data.personId} />}
                 {trail && <HrTrail personId={data.personId} />}
               </div>,
             )}

@@ -276,12 +276,12 @@ describe("HR's people", () => {
     expect((await signIn("ryan@2mg.test", PASSWORD)).status).toBe(401);
     expect((await signIn("ryan@2mg.test", password)).status).toBe(200);
     expect(
-      (await send("admin", `/api/admin/accounts/${ids.ryan}/email`, { email: "ryan.cruz@2mginc.com" }))
+      (await send("admin", `/api/admin/accounts/${ids.ryan}/email`, { email: "ryan.cruz@2mginc.com", password: PASSWORD }))
         .status,
     ).toBe(200);
     expect((await signIn("ryan.cruz@2mginc.com", password)).status).toBe(200);
     // The Admin's own is changed from its profile.
-    expect((await send("admin", `/api/admin/accounts/${ids.admin}/email`, { email: "a@2mginc.com" })).status).toBe(400);
+    expect((await send("admin", `/api/admin/accounts/${ids.admin}/email`, { email: "a@2mginc.com", password: PASSWORD })).status).toBe(400);
   });
 
   it("marks someone as left: the login stops, the seat falls vacant, the record stays", async () => {

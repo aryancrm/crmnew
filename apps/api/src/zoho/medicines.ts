@@ -297,7 +297,7 @@ export async function importOpeningStock(
         qty,
         kind: "receive",
         ref: "ZOHO",
-        note: "Opening stock from Zoho",
+        note: "Opening stock from the old system",
         by: admin,
       });
     });

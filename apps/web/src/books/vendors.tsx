@@ -230,7 +230,7 @@ function Vendor({ id, onClose }: { id: number; onClose: () => void }) {
                   .filter(([key, value]) => !(/ ID$/.test(key) && !key.startsWith("CF.")) && !/^(0+(\.0+)?|false)$/i.test(String(value)))
                   .map(([key, value]) => (
                   <div key={key} className="contents">
-                    <dt className="text-slate-500">{key.replace(/^CF\./, "")}</dt>
+                    <dt className="text-slate-500">{key === "Other Zoho records" ? "Other old records" : key.replace(/^CF\./, "")}</dt>
                     <dd className="break-words">{String(value)}</dd>
                   </div>
                 ))}

@@ -22,7 +22,7 @@ export const AUDIT_KINDS: Record<string, string> = {
   setup: "Setup (settings, security policy, app access)",
   access: "Roles and permissions",
   account: "Accounts (passwords, two-step, profile)",
-  zoho: "Zoho's own log",
+  historical: "The old system's log",
 };
 
 /** Every line any log holds: when, who, what kind, about which record, what happened. */
@@ -70,7 +70,7 @@ export const TRAIL = sql`(
   select e.at, p.name, 'complaint', k.code, '/complaints?open=' || k.id, e.message
     from complaint_event e join person p on p.id = e.by_person join complaint k on k.id = e.complaint_id
   union all
-  select a.at, coalesce(a.user_name, 'Zoho'), 'zoho', a.transaction_name, null,
+  select a.at, coalesce(a.user_name, 'Old system'), 'historical', a.transaction_name, null,
       concat_ws(' · ', a.operation, a.transaction_type, a.customer_name, a.description)
     from book_activity a where a.at is not null
   union all

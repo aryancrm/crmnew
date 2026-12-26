@@ -314,7 +314,7 @@ function Item({ id, onClose }: { id: number; onClose: () => void }) {
           </table>
           {item.zohoBatches.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-slate-500">Zoho's batch records ({item.zohoBatches.length})</summary>
+              <summary className="cursor-pointer text-slate-500">The old system's batch records ({item.zohoBatches.length})</summary>
               <ul className="mt-1 space-y-0.5 text-[12.5px]">
                 {item.zohoBatches.map((b, i) => (
                   <li key={i}>{Object.entries(b).map(([k, v]) => `${k}: ${String(v)}`).join(" · ")}</li>

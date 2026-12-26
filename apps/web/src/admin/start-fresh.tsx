@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { FIELD } from "../org/dialogs";
 import { Button, CARD, Label, PageHead, PageState, Problem, useAction } from "../ui";
+import { PasswordInput } from "../components/password-input";
 
 export function StartFreshPage() {
   const query = useQuery({ queryKey: ["admin", "fresh-start"], queryFn: () => api<FreshStart>("/api/admin/fresh-start") });
@@ -123,7 +124,7 @@ function Form({ data, done }: { data: FreshStart; done: (removed: number) => voi
               <input value={name} onChange={(event) => setName(event.target.value)} className={FIELD} required autoComplete="off" />
             </Label>
             <Label text="Your own password" error={action.at("password")}>
-              <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} className={FIELD} required autoComplete="current-password" />
+              <PasswordInput fillInDev={setPassword} value={password} onChange={(event) => setPassword(event.target.value)} className={FIELD} required autoComplete="current-password" />
             </Label>
           </div>
           <Problem message={action.general(["leadsTo", "name", "password"])} />

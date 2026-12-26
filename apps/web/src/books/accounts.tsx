@@ -354,7 +354,7 @@ export function BankingPage() {
           </div>
         )}
         <p className="text-[12px] text-slate-500">
-          Amount in Books is what the documents put into and took out of each account up to today: payments (less their bank charges), expenses, transfers, deposits, refunds and journals. Checked on 17 Nov against Zoho Books' own Banking: every account the same to the centavo but for what was entered in Zoho after its backup.
+          Amount in Books is what the documents put into and took out of each account up to today: payments (less their bank charges), expenses, transfers, deposits, refunds and journals. Checked on 17 Nov against the old system's own Banking: every account the same to the centavo but for what was entered in the old system after its backup.
         </p>
       </div>
     </div>

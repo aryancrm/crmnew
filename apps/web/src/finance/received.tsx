@@ -114,7 +114,7 @@ export function MoneyReceivedPage() {
   const open = useOpenOnPress();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
-  const source = params.get("source") === "zoho" ? "zoho" : "crm";
+  const source = ["historical", "zoho"].includes(params.get("source") ?? "") ? "zoho" : "crm";
   const asked = params.get("month") ?? "";
   const month = /^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth();
   // Days picked (from the CEO's Collected card): read as its Home reads them, a whole month as that month.
@@ -164,10 +164,10 @@ export function MoneyReceivedPage() {
       </button>
       <button
         type="button"
-        onClick={() => change({ source: "zoho" })}
+        onClick={() => change({ source: "historical" })}
         className={`rounded-lg px-3 py-1.5 ${source === "zoho" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
       >
-        Historical (Zoho)
+        Historical
       </button>
     </div>
   );
@@ -189,7 +189,7 @@ export function MoneyReceivedPage() {
       <div className="mx-auto max-w-[88rem]">
         <PageHead
           title="Money received"
-          sub="Historical customer payments & advances brought over from Zoho Books."
+          sub="Historical customer payments & advances brought over from the old system."
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {sourceToggle}

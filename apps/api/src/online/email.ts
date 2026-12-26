@@ -146,7 +146,7 @@ function explain(stage: "imap" | "smtp", error: unknown, m: Mailbox): string {
   if (auth && /gmail|google/i.test(host))
     return `Google didn't accept the sign-in for ${m.user}. Make an app password for this account at myaccount.google.com/apppasswords (2-Step Verification on) and paste it here; the normal password doesn't work.`;
   if (auth && /zoho/i.test(host))
-    return `Zoho didn't accept the sign-in for ${m.user}. With two-factor sign-in on, Zoho needs an app password (My Account → Security → App Passwords).`;
+    return `The mail server didn't accept the sign-in for ${m.user}. With two-factor sign-in on, your mail provider needs an app password (My Account → Security → App Passwords).`;
   if (auth)
     return `${what}: the server didn't accept the sign-in or the password for ${m.user}. Many providers need an app password here.`;
   return `${what} failed: ${words}`;

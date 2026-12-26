@@ -55,6 +55,7 @@ const DONE: [RegExp, string][] = [
   [/^\/api\/admin\/accounts\/\d+\/email$/, "Work email changed"],
   [/^\/api\/hr\/people\/\d+\/login$/, "Work email saved"],
   [/^\/api\/admin\/accounts\/\d+\/sessions\/end$/, "Signed out of all devices"],
+  [/^\/api\/admin\/accounts\/\d+\/unlock$/, "Account unlocked"],
   [/^\/api\/auth\/two-step\/reset\/\d+$/, "Two-step verification reset"],
   // Access Control (26 Dec 2026): roles, permission sets, a person's extra roles and apps.
   [/^\/api\/access\/roles$/, "Role created"],

@@ -125,7 +125,7 @@ import { PointsAccountPage, PointsPage } from "./customers/points";
 import { Purchase } from "./buying/purchase";
 import { Purchases } from "./buying/purchases";
 import { PurchasesBoard } from "./buying/board";
-import { ZohoReportsPage } from "./company/zoho-reports";
+import { OldReportsRedirect, ZohoReportsPage } from "./company/zoho-reports";
 import { KeyReportPage } from "./company/key-report";
 import { TargetSheetPage } from "./company/target-sheet";
 import { DocListPage, DocPage, NewBillOrCredit, NewVendorPayment } from "./buying/docs";
@@ -596,8 +596,10 @@ createRoot(root).render(
             {/* The CEO's key reports, in the CRM's frame (the books' report page). */}
             <Route path="key-reports/target-sheet" element={<TargetSheetPage />} />
             <Route path="key-reports/:report" element={<KeyReportPage />} />
-            <Route path="zoho-reports" element={<ZohoReportsPage />} />
-            <Route path="zoho-reports/:group" element={<ZohoReportsPage />} />
+            <Route path="old-reports" element={<ZohoReportsPage />} />
+            <Route path="old-reports/:group" element={<ZohoReportsPage />} />
+            <Route path="zoho-reports" element={<Navigate to="/old-reports" replace />} />
+            <Route path="zoho-reports/:group" element={<OldReportsRedirect />} />
             <Route path="purchases" element={<PurchasesBoard />} />
             <Route path="purchases/new" element={<Navigate to="/purchases/orders/new" replace />} />
             <Route path="purchases/orders" element={<PurchaseOrdersPage />} />

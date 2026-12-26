@@ -23,10 +23,10 @@ export async function tieZohoSeller(
   name: string,
   seatId: number | null,
 ): Promise<{ moved: number }> {
-  allow(me, ACCOUNT_ROLES, "tie Zoho's salespeople to seats");
+  allow(me, ACCOUNT_ROLES, "tie the old system's salespeople to seats");
   return db.transaction(async (tx) => {
     const [known] = await rows<{ name: string }>(tx, sql`select seller as name from zoho_contact where seller = ${name} limit 1`);
-    if (!known) throw new Refusal(404, "not_found", "No such salesperson in Zoho's orders.");
+    if (!known) throw new Refusal(404, "not_found", "No such salesperson in the old system's orders.");
     const [area] = seatId
       ? await rows<{ id: number | null }>(tx, sql`select area_id::int as id from seat where id = ${seatId} and active`)
       : [{ id: null }];

@@ -574,7 +574,7 @@ export async function applySplit(db: Database, plan: SplitCase, sources: SplitSo
       const record = records.get(move.main) ?? sources.contactRecord?.get(move.main) ?? { "Contact ID": move.main, "Display Name": move.contacts[0]?.name ?? "Unnamed" };
       const seen = await seenOf(tx, move);
       const made = (await insertZohoCustomers(tx, [customerRecordOf(zohoCustomerFrom(record, seen, false))], admin))[0];
-      if (!made) throw new Error(`Customer ${plan.code}: a customer already holds Zoho contact ${move.main}.`);
+      if (!made) throw new Error(`Customer ${plan.code}: a customer already holds old system contact ${move.main}.`);
       const names = move.contacts.map((one) => one.name).filter((name, at, all) => all.indexOf(name) === at);
       const { "Contact ID": _main, ...own } = records.get(move.main) ?? {};
       const theirs = others.filter((one) => ids.includes(one["Contact ID"] ?? "") && one["Contact ID"] !== move.main);
@@ -583,7 +583,7 @@ export async function applySplit(db: Database, plan: SplitCase, sources: SplitSo
         tx,
         sql`update customer set area_id = ${move.areaId},
             zoho_fields = ${JSON.stringify({ ...own, ...(theirs.length ? { "Other Zoho records": theirs } : {}) })}::jsonb,
-            note = ${`Split from ${plan.code} (${plan.name}) on ${on}: Zoho's ${names.join(" / ")} had been joined to it by a shared phone; its Zoho history came with it.`}
+            note = ${`Split from ${plan.code} (${plan.name}) on ${on}: the old system's ${names.join(" / ")} had been joined to it by a shared phone; its old history came with it.`}
           where id = ${made.id} returning code, name, kind`,
       );
       const id = made.id;
@@ -605,7 +605,7 @@ export async function applySplit(db: Database, plan: SplitCase, sources: SplitSo
         );
         moved[table] = changed.length;
       }
-      notes.push(`Zoho's ${names.join(" / ")} and its Zoho history moved to ${row?.code} on ${on}: a different buyer on the same phone.`);
+      notes.push(`The old system's ${names.join(" / ")} and its old history moved to ${row?.code} on ${on}: a different buyer on the same phone.`);
       done.made.push({ id, code: row?.code ?? "", name: row?.name ?? "", kind: row?.kind ?? "", contacts: ids.length, moved });
     }
     if (!done.made.length) return { ...done, skipped: "already split" };

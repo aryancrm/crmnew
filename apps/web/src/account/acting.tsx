@@ -12,6 +12,7 @@ import { api, ApiFailure, onViewingRefusal } from "../api";
 import { ME } from "../auth";
 import { Button, Dialog, Field, Problem } from "../ui";
 import { APP_HOME } from "../menus";
+import { PasswordInput } from "../components/password-input";
 
 const ALIVE_EVERY_MS = 60_000;
 
@@ -192,9 +193,9 @@ function ActDialog({ me, viewerName, onDone }: { me: Me; viewerName: string; onD
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Your password">
           {(props) => (
-            <input
+            <PasswordInput fillInDev={setPassword}
               {...props}
-              type="password"
+             
               autoComplete="current-password"
               autoFocus
               value={password}

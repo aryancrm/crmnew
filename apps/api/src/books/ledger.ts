@@ -386,7 +386,7 @@ export function bankOtherDocs(all: Row[]): BookDocInput[] {
       "Transaction Type": "Payment Refund",
       "Refund From Account": row.account,
       ...(filled(row.description) ? { Description: row.description } : {}),
-      source: "Zoho's bank account (not in the backup)",
+      source: "The old system's bank account (not in the backup)",
     };
     out.push({
       kind: "refund",
@@ -443,10 +443,10 @@ export function openingJournal(opening: { date: string; accounts: { account_name
     total,
     balance: 0,
     paymentTerms: null,
-    notes: "Zoho's opening balances",
+    notes: "Opening balances (old system)",
     zohoCreated: null,
     zohoModified: null,
-    fields: { "Journal Type": "Opening balance", source: "Zoho's opening balances (not in the backup)" },
+    fields: { "Journal Type": "Opening balance", source: "Opening balances (old system, not in the backup)" },
     lines: lines.map((line) => ({
       itemName: null, sku: null, description: null, account: line.account, warehouse: null, unit: null, qty: null, rate: null,
       taxName: null, taxPct: null, taxAmount: null, amount: line.amount, qtyDone: {}, batches: [], fields: {},

@@ -42,7 +42,7 @@ export function arOpenSql(asOf: string): SQL {
     select y.source, y.doc_id, y.number, y.issued_on, y.due_on, y.customer_id, y.balance, y.late, y.on_delivery
     from (
       select
-        (case when d.zoho_id is not null then 'Zoho' else 'Books' end)::text as source,
+        (case when d.zoho_id is not null then 'Old system' else 'Books' end)::text as source,
         d.id::bigint as doc_id,
         d.number,
         d.doc_date as issued_on,

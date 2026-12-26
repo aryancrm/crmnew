@@ -171,7 +171,7 @@ export async function seedDemoCompany(db: Database, password: string, say: (line
   if (await seedDemoOrders(db)) say("database: demo orders made");
   if (await seedDemoFinance(db)) say("database: demo invoices and payments made");
   if (await seedDemoDispatch(db)) say("database: demo deliveries made");
-  if (await seedDemoPast(db)) say("database: demo history from Zoho made");
+  if (await seedDemoPast(db)) say("database: demo history from the old system made");
   if (await seedDemoOnline(db)) say("database: demo enquiries made");
   if (await seedDemoTeam(db, password)) say("database: more demo MedReps and their orders made");
   if (await seedPapRep(db, password)) say("database: a demo PAP MedRep made");

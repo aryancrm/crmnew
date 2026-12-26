@@ -7,6 +7,7 @@ import { api } from "../api";
 import { useMe } from "../auth";
 import { Button, Dialog, Field, Problem, useAction } from "../ui";
 import { QrCode } from "./qr";
+import { PasswordInput } from "../components/password-input";
 
 function Buttons({ busy, label, onClose, danger }: { busy: boolean; label: string; onClose: () => void; danger?: boolean }) {
   return (
@@ -25,9 +26,9 @@ function Password({ value, onChange, error }: { value: string; onChange: (value:
   return (
     <Field label="Your password" error={error}>
       {(props) => (
-        <input
+        <PasswordInput fillInDev={onChange}
           {...props}
-          type="password"
+         
           autoComplete="current-password"
           required
           value={value}

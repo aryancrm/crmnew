@@ -80,7 +80,6 @@ export function AdminAccountsPage() {
 
   return (
     <>
-      <Problem message={account.problem} />
       {/* The same table as HR's Employees, with the sign-in columns (PLAN 52). */}
       <PeopleTable
         title="Users"

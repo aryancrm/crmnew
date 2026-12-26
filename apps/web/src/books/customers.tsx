@@ -261,10 +261,10 @@ function Customer({ id, onClose }: { id: number; onClose: () => void }) {
             )}
             {zoho.length > 0 && (
               <details>
-                <summary className="cursor-pointer text-[11px] text-slate-500 uppercase">Everything Zoho kept ({zoho.length})</summary>
+                <summary className="cursor-pointer text-[11px] text-slate-500 uppercase">Everything the old system kept ({zoho.length})</summary>
                 <dl className="mt-1 grid grid-cols-[9rem_1fr] gap-y-1">
                   {zoho.map(([key, value]) => (
-                    <Item key={key} label={key.replace(/^CF\./, "")}>
+                    <Item key={key} label={key === "Other Zoho records" ? "Other old records" : key.replace(/^CF\./, "")}>
                       {String(value)}
                     </Item>
                   ))}

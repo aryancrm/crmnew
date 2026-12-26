@@ -7,6 +7,7 @@ import { DepartmentCollage } from "../portal/department-collage";
 import { JoinCollage } from "../portal/join-collage";
 import type { Workspace } from "../workspaces";
 import { Link } from "react-router-dom";
+import { PasswordInput } from "../components/password-input";
 
 // The sign-in page's look (Aryan, 24 Nov): compact fields with rounded corners and an orange ring
 // when picked, no shadows, and a flat orange pill button.
@@ -125,7 +126,14 @@ export function TextField({
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   return (
     <Labelled label={label} error={error}>
-      {(props) => <input {...more} {...props} value={value} onChange={(event) => onValue(event.target.value)} className={CONTROL} />}
+      {(props) =>
+        more.type === "password" ? (
+          // Every password field has the eye (26 Dec 2026).
+          <PasswordInput {...more} {...props} value={value} onChange={(event) => onValue(event.target.value)} className={CONTROL} />
+        ) : (
+          <input {...more} {...props} value={value} onChange={(event) => onValue(event.target.value)} className={CONTROL} />
+        )
+      }
     </Labelled>
   );
 }

@@ -54,7 +54,7 @@ const PAGES: Page[] = [
   { to: "/tenders", name: "Tenders", about: "Government tenders: found, bid, how they went.", group: "Tenders", roles: TOP },
   { to: "/tenders/finder", name: "Tender finder", about: "What the finder read on PhilGEPS.", group: "Tenders", roles: TOP },
   { to: "/tenders/report", name: "Bid report", about: "Bids made, won and lost, with their amounts.", group: "Tenders", roles: TOP },
-  { to: "/zoho-reports", name: "The old CRM's reports", about: "The names of every report the old CRM had, in its groups. A list of names only.", group: "Before this CRM", roles: CEO },
+  { to: "/old-reports", name: "The old CRM's reports", about: "The names of every report the old CRM had, in its groups. A list of names only.", group: "Before this CRM", roles: CEO },
 ];
 
 /** Where each of the money desk's groups sits on the Reports page. */

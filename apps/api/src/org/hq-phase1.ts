@@ -140,12 +140,12 @@ const run = async (tx: Runner, say: Say): Promise<boolean> => {
       (row) => sheetName(row.name) === sheetName(one.zoho),
     );
     if (!names.length) {
-      say(`Zoho name "${one.zoho}" counts for ${one.person}'s seat`);
+      say(`Old system name "${one.zoho}" counts for ${one.person}'s seat`);
       await tx.execute(sql`insert into zoho_seller (name, seat_id) values (${one.zoho}, ${seat.seatId})`);
     }
     for (const known of names)
       if (known.seatId !== seat.seatId) {
-        say(`Zoho name "${known.name}" moves to ${one.person}'s seat (was seat ${known.seatId ?? "none"})`);
+        say(`Old system name "${known.name}" moves to ${one.person}'s seat (was seat ${known.seatId ?? "none"})`);
         await tx.execute(sql`update zoho_seller set seat_id = ${seat.seatId} where name = ${known.name}`);
       }
   }
