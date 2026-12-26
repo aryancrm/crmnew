@@ -4,7 +4,8 @@
 
 import type { AdminAccount, AdminAccounts, HrPeople, HrPerson } from "@2mg/api/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Ellipsis, Eye, KeyRound, LogOut, Mail, ShieldOff } from "lucide-react";
+import { Check, Copy, Ellipsis, Eye, KeyRound, LogOut, Mail, ShieldCheck, ShieldOff } from "lucide-react";
+import { PersonAccessDialog } from "../access/control";
 import { type FormEvent, useState } from "react";
 import { ApiFailure, api } from "../api";
 import { ResetTwoStep } from "../account/two-step";
@@ -24,6 +25,7 @@ export function useAccountActions() {
   // The email dialog: the account, and after a refused save the email typed and why (25 Dec).
   const [emailOf, setEmailOf] = useState<{ account: AdminAccount; email?: string; problem?: string } | null>(null);
   const [twoStepOf, setTwoStepOf] = useState<AdminAccount | null>(null);
+  const [accessOf, setAccessOf] = useState<AdminAccount | null>(null);
   const refresh = () => queries.invalidateQueries({ queryKey: ACCOUNTS });
   const newPassword = (one: AdminAccount) =>
     action.run(async () => {
@@ -77,6 +79,11 @@ export function useAccountActions() {
       )}
       {one?.active && (
         <>
+          {!one.open && one.role !== "admin" && (
+            <DropdownMenuItem onSelect={() => setAccessOf(one)}>
+              <ShieldCheck /> Roles and apps
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setEmailOf({ account: one })}>
             <Mail /> Change work email
           </DropdownMenuItem>
@@ -114,6 +121,7 @@ export function useAccountActions() {
         />
       )}
       {given && <Given {...given} onClose={() => setGiven(null)} />}
+      {accessOf && <PersonAccessDialog person={{ id: accessOf.id, name: accessOf.name, email: accessOf.email }} onClose={() => setAccessOf(null)} />}
     </>
   );
 

@@ -33,7 +33,7 @@ import { Welcome } from "./account/welcome";
 import { AdminSignUps } from "./admin/sign-ups";
 import { GroupsPage, PoliciesPage, ReviewPage, ReviewsPage } from "./access/governance-pages";
 import { RecycleBinPage } from "./access/recycle-bin";
-import { AssignmentsPage, DataAccessPage, RolePage, RolesPage, SetPage, SetsPage } from "./access/pages";
+import { AssignmentsPage, DataAccessPage, SetPage } from "./access/pages";
 import { AdminAccountsPage } from "./admin/accounts";
 import { CompanyChartPage } from "./admin/company-chart";
 import { StartFreshPage } from "./admin/start-fresh";
@@ -146,6 +146,7 @@ import { SettingsPage } from "./admin/settings";
 import { AppSettingsPage } from "./admin/app-settings";
 import { SecurityPage } from "./admin/security";
 import { AppAccessPage } from "./admin/apps";
+import { AppPermissionsPage, RoleDetailPage, RolesListPage } from "./access/control";
 import { CustomerFormPage } from "./admin/customer-form";
 import { OpenApp } from "./account/open-app";
 import { AddressSlip, DeliveryReceipt, Shipments } from "./dispatch/shipments";
@@ -362,9 +363,11 @@ createRoot(root).render(
             <Route path="admin/start-fresh" element={<StartFreshPage />} />
             <Route path="admin/accounts" element={<AdminAccountsPage />} />
             <Route path="admin/access" element={<Navigate to="/admin/roles" replace />} />
-            <Route path="admin/roles" element={<RolesPage />} />
-            <Route path="admin/roles/:code" element={<RolePage />} />
-            <Route path="admin/permission-sets" element={<SetsPage />} />
+            {/* Access Control in two pages (26 Dec 2026): App permissions and Roles. */}
+            <Route path="admin/app-permissions" element={<AppPermissionsPage />} />
+            <Route path="admin/roles" element={<RolesListPage />} />
+            <Route path="admin/roles/:code" element={<RoleDetailPage />} />
+            <Route path="admin/permission-sets" element={<Navigate to="/admin/app-permissions" replace />} />
             <Route path="admin/permission-sets/:id" element={<SetPage />} />
             <Route path="admin/assignments" element={<AssignmentsPage />} />
             <Route path="admin/data-access" element={<DataAccessPage />} />

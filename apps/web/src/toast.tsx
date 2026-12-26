@@ -56,6 +56,17 @@ const DONE: [RegExp, string][] = [
   [/^\/api\/hr\/people\/\d+\/login$/, "Work email saved"],
   [/^\/api\/admin\/accounts\/\d+\/sessions\/end$/, "Signed out of all devices"],
   [/^\/api\/auth\/two-step\/reset\/\d+$/, "Two-step verification reset"],
+  // Access Control (26 Dec 2026): roles, permission sets, a person's extra roles and apps.
+  [/^\/api\/access\/roles$/, "Role created"],
+  [/^\/api\/access\/roles\/[\w-]+\/sets$/, "Role saved"],
+  [/^\/api\/access\/roles\/[\w-]+\/retire$/, "Role deleted: in the recycle bin"],
+  [/^\/api\/access\/sets$/, "Permission set created"],
+  [/^\/api\/access\/sets\/\d+$/, "Permissions saved"],
+  [/^\/api\/access\/sets\/\d+\/delete$/, "Permission set deleted: in the recycle bin"],
+  [/^\/api\/access\/people\/\d+\/roles$/, "Role given"],
+  [/^\/api\/access\/grants\/\d+\/end$/, "Role taken back"],
+  [/^\/api\/admin\/apps$/, "App added"],
+  [/^\/api\/admin\/apps\/\d+\/end$/, "App taken back"],
 ];
 
 type Listener = (word: string) => void;

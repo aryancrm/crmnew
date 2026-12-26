@@ -2507,15 +2507,13 @@ function adminPanel(me: Me): Space {
         title: "Security",
         items: [
           // Access (5 Dec 2026, docs/architecture-v2/17), worded for a new Admin (9 Dec).
-          tabbed({ label: "Access Control", icon: ShieldCheck, hint: "Who can see and do what" }, [
-            { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Set what each role can see and do" },
-            { to: "/admin/assignments", label: "Assignments", icon: UserCog, permission: ACCESS_VIEW, hint: "See one person's roles, or give them an extra one" },
-            { to: "/admin/groups", label: "Groups", icon: Users, permission: ACCESS_VIEW, hint: "Give a role to several people at once" },
-            { to: "/admin/apps", label: "App access", icon: LayoutGrid, permission: "iam.app_access.view", hint: "Give apps on top of a person's own department" },
-            { to: "/admin/permission-sets", label: "Permission sets", icon: Layers, permission: ACCESS_VIEW, hint: "Ready-made lists of permissions to add to a role" },
-            { to: "/admin/data-access", label: "Data access", icon: ListFilter, permission: ACCESS_VIEW, hint: "Keep a role to one area, channel or team" },
-            { to: "/admin/policies", label: "Policies", icon: Ban, permission: ACCESS_VIEW, hint: "Refuse an action outright, or after hours" },
-            { to: "/admin/reviews", label: "Reviews", icon: ClipboardCheck, permission: ACCESS_VIEW, hint: "Go through who has extra roles: keep or remove" },
+          // Two pages (26 Dec 2026, the developer: the eight tabs "redundant"): App permissions and
+          // Roles. A person's extra role or app is on their account (Users ••• → Roles and apps);
+          // Assignments, Groups, App access, Data access, Policies and Reviews are off the menu,
+          // their pages and records kept.
+          tabbed({ label: "Access Control", icon: ShieldCheck, hint: "Each app's permissions and each role's apps" }, [
+            { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: ACCESS_VIEW, hint: "Each role's apps and what it may do in them" },
+            { to: "/admin/app-permissions", label: "App permissions", icon: LayoutGrid, permission: ACCESS_VIEW, hint: "Each app's permissions, and ready-made permission sets" },
           ]),
           // The company's security policy (PLAN 45): passwords, locks, sign-in length, two-step.
           { to: "/admin/security", label: "Security", icon: Lock, permission: "iam.security_policy.view", hint: "Passwords, locks, how long a sign-in lasts, two-step" },
