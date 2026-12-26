@@ -189,7 +189,10 @@ function stepsOf(data: OrderDetail) {
   const AT: Partial<Record<StepKey, string[]>> = {
     management: ["pending_approval"],
     finance: ["finance_check", "ready_for_invoice"],
-    dispatch: ["ready_for_dispatch", "packing", "shipped"],
+    // The road is Delivered's wait, as Speed counts it (25 Dec, the whole check: a parcel on its way
+    // read "waiting" under Pack & ship, already ticked).
+    dispatch: ["ready_for_dispatch", "packing"],
+    delivered: ["shipped"],
   };
   const took = (key: StepKey) => {
     const at = data.steps.filter((step) => AT[key]?.includes(step.status));

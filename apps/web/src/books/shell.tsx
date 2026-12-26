@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { placesOrders, useMe } from "../auth";
 import { SignedOut } from "../account/signed-out";
-import { kindByPath, LEDGER_ROLES } from "./kinds";
+import { BOOK_ROLES as SAVES, kindByPath, LEDGER_ROLES } from "./kinds";
 import { APP_HOME } from "../menus";
 
 const BOOK_ROLES = ["inventory", "management", "finance", "ceo", "admin"];
@@ -42,7 +42,7 @@ export function BooksShell() {
                       : (kindByPath(segment)?.plural ?? "Purchases");
 
   return (
-    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-64px)] flex-col bg-ground/40 md:-mx-6 md:-mb-10 print:m-0 print:h-auto print:bg-white">
+    <div className="-mx-4 -mt-6 -mb-24 flex h-[calc(100dvh-64px-var(--reminders,0px)-var(--looking-bar,0px))] flex-col bg-ground/40 md:-mx-6 md:-mb-10 print:m-0 print:h-auto print:bg-white">
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 md:px-6 print:hidden">
         <TopSearch listName={listName} />
         <div className="ml-auto flex items-center gap-2">
@@ -76,7 +76,7 @@ function TopSearch({ listName }: { listName: string }) {
   }, []);
   return (
     <form
-      className="flex h-8 w-[min(420px,62vw)] items-center rounded-lg border border-slate-200 bg-slate-50/80 transition-colors focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15"
+      className="flex h-8 w-[420px] min-w-0 items-center rounded-lg border border-slate-200 bg-slate-50/80 transition-colors focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15"
       onSubmit={(event) => {
         event.preventDefault();
         const list = location.pathname.split("/").slice(0, 3).join("/");
@@ -142,8 +142,14 @@ export function QuickCreate() {
   const [open, setOpen] = useState(false);
   // An order is placed by a seller (the order form's own rule): Books' people get no link to a
   // form that would say "No such page" (19 Dec walk).
-  const sells = placesOrders(useMe().data);
-  const groups = QUICK.map((group) => ({ ...group, items: group.items.filter((item) => sells || item.to !== "/orders/new") }));
+  const me = useMe().data;
+  const sells = placesOrders(me);
+  // And only the forms this person may save (25 Dec 2026, the whole check: the CEO, who reads the
+  // books, filled a bill and was refused; Finance was offered a purchase order, Inventory's).
+  const may = (roles: readonly string[]) => roles.includes(me?.role ?? "");
+  const makes = (to: string) =>
+    to === "/orders/new" ? sells : to.includes("/purchaseorders/") ? may(SAVES.order) : /\/(bills|vendors)\//.test(to) ? may(SAVES.bill) : may(SAVES.pay);
+  const groups = QUICK.map((group) => ({ ...group, items: group.items.filter((item) => makes(item.to)) })).filter((group) => group.items.length > 0);
   const location = useLocation();
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => setOpen(false), [location.pathname]);
@@ -162,6 +168,7 @@ export function QuickCreate() {
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  if (groups.length === 0) return null;
   return (
     <div ref={rootRef} className="relative">
       <button

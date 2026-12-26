@@ -91,7 +91,7 @@ export function ViewSwitch<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-xl border border-slate-200 bg-white p-0.5">
+    <div role="group" aria-label={label} className="flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white p-0.5">
       {views.map((view) => (
         <button
           key={view.key}

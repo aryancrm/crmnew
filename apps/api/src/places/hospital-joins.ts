@@ -5,9 +5,11 @@
 // their names alone: the person picks our customer. Nothing is deleted: a join taken off ends its row.
 
 import { sql } from "drizzle-orm";
+import { seen } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { allow, Refusal } from "../http";
 import { iso } from "../inventory/service";
+import { teamCte } from "../org/scope";
 import { ledUnits } from "../org/service";
 import { hqOf } from "../team/hq-name";
 import type { HospitalCard, HospitalChoice, HospitalJoins, Me } from "../types";
@@ -33,13 +35,15 @@ async function mayJoin(db: Database, me: Me, town: string): Promise<boolean> {
 }
 
 /** The registry hospitals that are our customers (codes only, no names or figures), for the map's
- *  dots: everyone signed in. */
-export async function hospitalJoins(db: Database): Promise<HospitalJoins> {
+ *  dots: everyone signed in. `opens`: this person may open that customer's page (25 Dec 2026: another
+ *  division's hospital, "Our customer", opened "No such customer"). */
+export async function hospitalJoins(db: Database, me: Me): Promise<HospitalJoins> {
   return {
     before: hospitalsBefore(),
     rows: await rows<HospitalJoins["rows"][number]>(
       db,
-      sql`select registry_code as code, customer_id::int as "customerId" from hospital_join where ended_at is null`,
+      sql`${teamCte(me)} select j.registry_code as code, j.customer_id::int as "customerId", (c.active and ${seen(me)}) as opens
+        from hospital_join j join customer c on c.id = j.customer_id where j.ended_at is null`,
     ),
   };
 }
@@ -53,7 +57,7 @@ export async function hospitalCard(db: Database, me: Me, code: string): Promise<
     allow(me, READERS, "see hospitals outside your area");
   const [ours] = await rows<Omit<NonNullable<HospitalCard["ours"]>, "hq"> & { area: string | null }>(
     db,
-    sql`select c.id::int as "customerId", c.name, c.code as "customerCode", c.city, a.name as area,
+    sql`${teamCte(me)} select c.id::int as "customerId", c.name, c.code as "customerCode", c.city, a.name as area, (c.active and ${seen(me)}) as opens,
         (select hp.name from seat s join seat_holder h on h.seat_id = s.id and h.kind = 'holder'
             and h.starts_on <= (now() at time zone 'Asia/Manila')::date and (h.ends_on is null or h.ends_on >= (now() at time zone 'Asia/Manila')::date)
           join person hp on hp.id = h.person_id and hp.active

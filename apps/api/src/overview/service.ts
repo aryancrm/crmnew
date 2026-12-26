@@ -4,7 +4,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { listCustomers, seen, team } from "../customers/service";
 import { type Database, rows } from "../db/index";
 import { may } from "../http";
-import { COST_ROLES, inventoryCan, NO_STOCK_ROLES, todayManila } from "../inventory/rules";
+import { COST_ROLES, inventoryCan, moveNote, NO_STOCK_ROLES, todayManila } from "../inventory/rules";
 import { day, iso, listInventory } from "../inventory/service";
 import { findOrders } from "../orders/service";
 import { LEAD_DESK_ROLES } from "../online/rules";
@@ -151,7 +151,7 @@ export async function overview(db: Database, me: Me): Promise<Overview> {
         reorderLevel,
         status,
       })),
-    activity,
+    activity: activity.map((move) => ({ ...move, note: moveNote(me.role, move.note) })),
     apps: seesApps ? (apps[0] ?? null) : null,
   };
 }

@@ -38,6 +38,7 @@ import {
   orderUsual,
   orderHistory,
   PAPER_MAX_BYTES,
+  placeOnce,
   placeOrder,
   readPaper,
   refuseIfFoundAtFinance,
@@ -283,20 +284,24 @@ export function orderRoutes(app: Hono<Env>, db: Database, signedIn: MiddlewareHa
     // (online/service.ts), never a plain order here.
     if (isPapRep(c.get("me")))
       throw new Refusal(403, "forbidden", "PAP brings orders by a guarantee letter: start a PAP case.");
-    const { visitId, ...input } = await readBody(
+    const { visitId, press, ...input } = await readBody(
       c,
-      orderInput.extend({ visitId: z.number().int().positive().nullish() }),
+      orderInput.extend({ visitId: z.number().int().positive().nullish(), press: z.string().max(80).nullish() }),
     );
     const me = c.get("me");
     await followOrderSettings(db, input as OrderInput);
     // An order placed at a field visit (the call's Add order) joins the visit, in the same step.
-    const id = await placeOrder(
-      db,
-      me,
-      input as OrderInput,
-      visitId ? { inside: (tx, orderId) => linkOrderToVisit(tx, me, visitId, orderId) } : {},
-    );
-    void tellCustomer(db, me, id, "confirmed");
+    let first = false;
+    const id = await placeOnce(db, me, press ? `${press}|${JSON.stringify(input)}|${visitId ?? ""}` : null, () => {
+      first = true;
+      return placeOrder(
+        db,
+        me,
+        input as OrderInput,
+        visitId ? { inside: (tx, orderId) => linkOrderToVisit(tx, me, visitId, orderId) } : {},
+      );
+    });
+    if (first) void tellCustomer(db, me, id, "confirmed");
     return c.json({ id });
   });
 

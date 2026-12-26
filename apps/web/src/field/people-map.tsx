@@ -5,6 +5,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import { drawMap } from "../places/draw-map";
 import { useEffect, useRef } from "react";
 
 export type PersonPlaces = {
@@ -134,7 +135,8 @@ export function PeopleMap({
   };
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
-    const map = new maplibregl.Map({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true } });
+    const map = drawMap({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true } });
+    if (!map) return;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("load", () => {
       addPeopleLayers(map);

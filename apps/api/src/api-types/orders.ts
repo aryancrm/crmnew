@@ -276,6 +276,8 @@ export type OrderRow = {
   deliveryFee: number;
   /** Points the customer used on it (1 point = ₱1), paid with them on its invoice. */
   pointsUsed: number;
+  /** While Management decides: an earlier order of this customer under the same PO number. */
+  samePo?: string | null;
   statusLabel: string;
   /** On credit (pays some days after delivery). */
   credit: boolean;

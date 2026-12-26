@@ -269,6 +269,7 @@ export async function toCards(
             patientOrder: row.patientOrder,
             website: row.website && row.orderType === "patient",
             returning,
+            samePo: row.samePo,
           },
           { owes: owedBefore(row), creditLimit, total: row.total },
           { used: row.pointsUsed ?? 0, total: row.total },

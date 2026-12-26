@@ -400,7 +400,7 @@ export function AttendanceMonthPage() {
         title={mine ? "My attendance" : named(data.person.id, data.person.name)}
         sub={`${data.schedule.name}: ${hourOf(data.schedule.start)} – ${hourOf(data.schedule.end)}, ${data.schedule.days.length === 6 ? "Monday to Saturday" : `${counted(data.schedule.days.length, "day")} a week`}`}
         actions={
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {data.can.askFix && (
               <Button small className="mr-2" onClick={() => setAsking("any")}>
                 <Clock size={15} /> Ask to fix a day

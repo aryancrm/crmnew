@@ -909,7 +909,7 @@ function PlacedDays({ from, to, onChange }: { from: string | null; to: string | 
   const today = manilaDay(new Date().toISOString());
   const box = "h-8 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-700 hover:border-slate-300";
   return (
-    <fieldset className="flex items-center gap-1.5">
+    <fieldset className="flex flex-wrap items-center gap-1.5">
       <legend className="sr-only">Placed between</legend>
       <span className="text-xs font-semibold text-slate-500">Placed</span>
       <input

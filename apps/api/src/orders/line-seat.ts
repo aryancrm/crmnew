@@ -22,20 +22,16 @@ export const LINE_STEP: Partial<Record<OrderAction, { desk: string; at: OrderSta
   failed: { desk: "Dispatch", at: "shipped" },
 };
 
-/** The refusal for someone whose own seat never does this step, whatever the order's status (a
- *  role given on top of their seat brought them to the button); null when it is only "not now". */
+/** The refusal for someone whose own seat never does this step, whatever the order's status;
+ *  null when it is only "not now". */
 export function notSeated(me: Me, order: Parameters<typeof orderActions>[1], action: OrderAction): Refusal | null {
   const step = LINE_STEP[action];
-  if (
-    step &&
-    !orderActions(me, order)[action] &&
-    (extraRolesOf(me.id).size || scopedRolesOf(me.id).size) &&
-    !orderActions(me, { ...order, status: step.at })[action]
-  )
-    return new Refusal(
-      403,
-      "forbidden",
-      `Only the people seated at ${step.desk} do this step on an order. A role given on top of your seat opens ${step.desk}'s pages to look, not its place on the order line.`,
-    );
-  return null;
+  if (!step || orderActions(me, order)[action] || orderActions(me, { ...order, status: step.at })[action]) return null;
+  const onTop = extraRolesOf(me.id).size || scopedRolesOf(me.id).size;
+  // Anyone else is told whose step it is too, never "reload it" (the audit of 22 Dec 2026, L5).
+  return new Refusal(
+    403,
+    "forbidden",
+    `Only the people seated at ${step.desk} do this step on an order.${onTop ? ` A role given on top of your seat opens ${step.desk}'s pages to look, not its place on the order line.` : ""}`,
+  );
 }

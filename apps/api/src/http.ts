@@ -29,6 +29,26 @@ export class Refusal extends Error {
 export type Env = { Variables: { me: Me; token: string } };
 
 /** Reads a JSON body against a schema; the refusal names the field. */
+/** What a check with no words of its own says: the library's ("Too small: expected array to have >=1
+ *  items") was shown to whoever saved a purchase order with no line (25 Dec 2026). */
+export function plainIssue(issue: { code?: string; origin?: string; minimum?: unknown; maximum?: unknown; message: string; path: PropertyKey[] }): string {
+  if (!/^(Invalid|Too small|Too big|Unrecognized)\b/.test(issue.message)) return issue.message;
+  const named = [...issue.path].reverse().find((part) => typeof part === "string");
+  const what = named ? String(named).replace(/Id$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^qty$/, "quantity") : "form";
+  if (typeof named === "string" && /Id$/.test(named)) return `Pick the ${what}.`;
+  if (issue.code === "too_small") {
+    if (issue.origin === "array") return Number(issue.minimum) > 1 ? `Add at least ${issue.minimum} ${what}.` : what === "lines" || what === "items" ? "Add at least one line." : `Pick at least one of ${what}.`;
+    if (issue.origin === "string") return `Fill in the ${what}.`;
+    return Number(issue.minimum) === 0 ? `The ${what} must be more than zero.` : `Check the ${what}: ${issue.minimum} or more.`;
+  }
+  if (issue.code === "too_big") {
+    if (issue.origin === "string") return `The ${what} is too long: ${issue.maximum} characters at most.`;
+    if (issue.origin === "array") return `Too many in ${what}: ${issue.maximum} at most.`;
+    return `Check the ${what}: ${issue.maximum} at most.`;
+  }
+  return /received (undefined|null)/.test(issue.message) ? `Fill in the ${what}.` : `Check the ${what}.`;
+}
+
 export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (parsed.success) return parsed.data;
@@ -36,11 +56,11 @@ export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> 
   const fields: Record<string, string> = {};
   for (const issue of parsed.error.issues) {
     const name = issue.path.join(".");
-    if (name && !(name in fields)) fields[name] = issue.message;
+    if (name && !(name in fields)) fields[name] = plainIssue(issue);
   }
   const issue = parsed.error.issues[0];
   const field = issue?.path.join(".") || undefined;
-  throw new Refusal(400, "invalid", issue?.message ?? "The request isn't right.", field, fields);
+  throw new Refusal(400, "invalid", issue ? plainIssue(issue) : "The request isn't right.", field, fields);
 }
 
 /** A whole number from the address (`/things/:id`). */

@@ -81,12 +81,17 @@ export function Pharmacies() {
             </label>
             {picked && data.can.manage && (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => setOpen("send")}>
-                  <PackagePlus size={16} aria-hidden="true" /> Send stock
-                </Button>
-                <Button onClick={() => setOpen("back")} disabled={!picked.pieces}>
-                  <PackageMinus size={16} aria-hidden="true" /> Take back
-                </Button>
+                {/* Moving stock is the stock desks' (25 Dec 2026: the Admin saw both and was refused). */}
+                {data.can.move && (
+                  <>
+                    <Button onClick={() => setOpen("send")}>
+                      <PackagePlus size={16} aria-hidden="true" /> Send stock
+                    </Button>
+                    <Button onClick={() => setOpen("back")} disabled={!picked.pieces}>
+                      <PackageMinus size={16} aria-hidden="true" /> Take back
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="primary"
                   onClick={() => setOpen("sold")}

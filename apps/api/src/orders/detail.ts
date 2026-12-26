@@ -209,6 +209,7 @@ export async function orderDetail(db: Database, me: Me, id: number): Promise<Ord
       patientOrder: order.patientOrder,
       website: order.website && order.type === "patient",
       returning,
+      samePo: order.samePo,
     },
     // What the customer owes counts until the order is past Finance (its own invoice, made when
     // Management approved it, left out).

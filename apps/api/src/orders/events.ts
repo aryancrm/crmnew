@@ -13,8 +13,10 @@ export async function logEvent(
   message: string,
   stage: OrderStage | null = null,
 ) {
+  // Somebody working through this person's account is named beside them (the audit of 22 Dec 2026, M10).
+  const said = me.viewedBy ? `${message} (${me.viewedBy.name}, through ${me.name}'s account)` : message;
   await tx.execute(
-    sql`insert into order_event (order_id, kind, stage, message, by_person) values (${orderId}, ${kind}, ${stage}, ${message}, ${me.id})`,
+    sql`insert into order_event (order_id, kind, stage, message, by_person) values (${orderId}, ${kind}, ${stage}, ${said}, ${me.id})`,
   );
 }
 

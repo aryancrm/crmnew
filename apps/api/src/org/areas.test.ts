@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app";
+import { areaOfCity, areaOfTown } from "../customers/service";
 import { type Database, openDatabase, rows } from "../db/index";
 import { migrate } from "../db/migrate";
 import { seedDemo } from "../seed";
@@ -106,6 +107,12 @@ describe("divisions and headquarters", () => {
     expect(await places(made.seatId)).toEqual([CENTRAL_VISAYAS]);
     expect(await places(second.seatId)).toEqual([]);
     expect(await areaOf()).toBe((await seat(made.seatId)).area?.id);
+    // Their own lists of towns say the same as the map, and so does a customer the Admin's desk adds
+    // there (25 Dec, the whole check: the list typed long ago stayed, on the CEO's Home too).
+    expect((await seat(made.seatId)).area?.cities).toEqual(["Central Visayas"]);
+    expect((await seat(second.seatId)).area?.cities).toEqual([]);
+    expect(await areaOfTown(db, CEBU_CITY)).toBe((await seat(made.seatId)).area?.id);
+    expect(await areaOfCity(db, "Cebu City")).toBe((await seat(made.seatId)).area?.id);
     // It stayed in its team, though the team wasn't said.
     expect((await seat(made.seatId)).unitId).toBe(made.teamId);
     // Places left out are taken back.

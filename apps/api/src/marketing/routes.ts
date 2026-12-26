@@ -6,7 +6,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
 import type { IncomingFile } from "../files/store";
-import { type Env, idParam, Refusal, readBody } from "../http";
+import { type Env, idParam, plainIssue, Refusal, readBody } from "../http";
 import {
   addFile,
   type Decision,
@@ -110,7 +110,7 @@ const parsed = <T>(schema: z.ZodType<T>, data: unknown): T => {
   const result = schema.safeParse(data);
   if (!result.success) {
     const issue = result.error.issues[0];
-    throw new Refusal(400, "invalid", issue?.message ?? "Check the form.", issue?.path.join("."));
+    throw new Refusal(400, "invalid", issue ? plainIssue(issue) : "Check the form.", issue?.path.join("."));
   }
   return result.data;
 };

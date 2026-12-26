@@ -288,7 +288,7 @@ export type HospitalBefore = {
 };
 /** The registry hospitals joined to our own customers (open joins only), and who sold to each in
  *  Zoho before this CRM (the businesses only, for the map's colours). */
-export type HospitalJoins = { rows: { code: string; customerId: number }[]; before: { code: string; business: string | null }[] };
+export type HospitalJoins = { rows: { code: string; customerId: number; /** This person may open the customer's page. */ opens: boolean }[]; before: { code: string; business: string | null }[] };
 /** A city or town found by the picker's search, and what an old typed town reads as. */
 export type PlaceFound = { code: string; name: string; within: string };
 /** One registry hospital opened on the map: whether it is our customer and how it buys. */
@@ -296,6 +296,8 @@ export type HospitalCard = {
   code: string;
   ours: {
     customerId: number;
+    /** This person may open the customer's page. */
+    opens: boolean;
     name: string;
     customerCode: string | null;
     city: string | null;

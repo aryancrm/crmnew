@@ -93,6 +93,9 @@ export function openDatabase(where: { url?: string; dir?: string | "memory" }): 
       idle_timeout: 120,
       connect_timeout: 15,
       max_lifetime: 30 * 60,
+      // One question never holds the database for ever, nor does a step left open (the audit of 22
+      // Dec 2026, M9). Generous: nothing the CRM asks takes a minute. A pooler refuses these.
+      ...(pooled ? {} : { connection: { statement_timeout: 300_000, idle_in_transaction_session_timeout: 300_000 } }),
     });
     return drizzlePostgres(client, { schema, logger });
   }

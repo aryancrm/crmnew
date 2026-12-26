@@ -35,6 +35,9 @@ import {
   OWN_SHELF,
   stockStatus,
   todayManila,
+  EXPIRY_TOO_FAR,
+  expiryTooFar,
+  moveNote,
 } from "./rules";
 
 /** An order (alias `o`) whose pieces are sold but still on the shelf: placed, not packed yet
@@ -503,7 +506,7 @@ export async function medicineDetail(db: Database, me: Me, id: number): Promise<
     })),
     offers: await offersOf(db, id),
     coming,
-    moves,
+    moves: moves.map((move) => ({ ...move, note: moveNote(me.role, move.note) })),
     priceChanges: changes,
     news,
     canvass: await canvassOf(db, id),
@@ -849,6 +852,7 @@ export async function receiveStock(
       "This batch has already expired. Expired stock isn't received.",
       "expiresOn",
     );
+  if (expiryTooFar(input.expiresOn, today)) throw new Refusal(400, "invalid", EXPIRY_TOO_FAR, "expiresOn");
 
   return db.transaction(async (tx) => {
     await activeMedicine(tx, input.medicineId);

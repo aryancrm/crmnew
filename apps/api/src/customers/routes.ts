@@ -4,7 +4,7 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { Database } from "../db/index";
-import { allow, type Env, idParam, Refusal, readBody } from "../http";
+import { allow, type Env, idParam, plainIssue, Refusal, readBody } from "../http";
 import { customerFiles } from "./files";
 import { addCustomerField, customerFields, FIELD_TYPES, saveCustomerField } from "./fields";
 import { customerPage } from "./page";
@@ -236,7 +236,7 @@ export function customerRoutes(
           const name = String(raw.name ?? raw.Name ?? "").trim();
           if (!parsed.success) {
             const issue = parsed.error.issues[0];
-            results.push({ row: n + 2, name, ok: false, message: `${issue?.path.join(".") || "row"}: ${issue?.message ?? "not readable"}` });
+            results.push({ row: n + 2, name, ok: false, message: `${issue?.path.join(".") || "row"}: ${issue ? plainIssue(issue) : "not readable"}` });
             continue;
           }
           try {

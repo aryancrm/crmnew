@@ -24,6 +24,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, Maximize2, MapPin, Minimize2, Minus, Plus, Search, X } from "lucide-react";
 import polygonClipping, { type Geom } from "polygon-clipping";
 import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import { drawMap } from "./draw-map";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { addPeopleLayers, type PersonPlaces, showPeople } from "../field/people-map";
@@ -916,7 +917,7 @@ export function PhilippinesMapPage() {
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
-    const map = new maplibregl.Map({
+    const map = drawMap({
       container: holder.current,
       style: BASEMAP,
       bounds: PHILIPPINES as LngLatBoundsLike,
@@ -925,6 +926,7 @@ export function PhilippinesMapPage() {
       maxZoom: 17,
       attributionControl: { compact: true },
     });
+    if (!map) return;
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     map.on("load", () => {
       // The street map's own place names wait until one zooms in, so the regions' names show whole
@@ -2464,9 +2466,13 @@ function HospitalPanel({
             <>
               <p className="font-semibold">
                 Our customer:{" "}
-                <Link to={`/customers/${ours.customerId}`} className="text-sky-700 hover:underline">
-                  {ours.name}
-                </Link>
+                {ours.opens ? (
+                  <Link to={`/customers/${ours.customerId}`} className="text-sky-700 hover:underline">
+                    {ours.name}
+                  </Link>
+                ) : (
+                  ours.name
+                )}
                 {ours.customerCode ? <span className="font-normal text-slate-500"> · {ours.customerCode}</span> : null}
               </p>
               <dl className="mt-1 space-y-0.5">

@@ -10,7 +10,7 @@ import { type Database, rows } from "../db/index";
 import type { Runner } from "../inventory/service";
 import type { AreaNames } from "../types";
 import { areaMode } from "./area-mode";
-import { placeByCode } from "./psgc";
+import { placeByCode, readPlaces } from "./psgc";
 
 /** A seat with no places on the map yet, in map mode. */
 export const NO_PLACES = "no places yet";
@@ -27,6 +27,16 @@ function placeWord(code: string): string | null {
   if (place.level === "region") return /^Region [IVX]+(?:-[AB])? \((.+)\)$/.exec(place.name)?.[1] ?? place.name.replace(/ \((NCR|CAR|NIR|BARMM)\)$/, "");
   // "City of Muntinlupa" → "Muntinlupa" (2 Dec: the names ran long in every list).
   return place.name.replace(/^City of /, "");
+}
+
+/** A place as a seat's list of towns names it: "Muntinlupa"; "San Juan, La Union" when several
+ *  places share the name, so it always reads back as the one meant. */
+export function townWord(code: string): string | null {
+  const word = placeWord(code);
+  const place = placeByCode(code);
+  if (!word || !place || place.level === "region" || readPlaces(word).places[0]?.code === code) return word;
+  const province = place.province ? placeByCode(place.province)?.name : null;
+  return province && province !== place.name ? `${word}, ${province}` : word;
 }
 
 /** Each area's places, by its name: "Manila, Pasay"; three named, the rest counted ("+2"). */

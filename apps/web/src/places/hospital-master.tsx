@@ -44,7 +44,7 @@ export function HospitalMasterPage() {
   const [page, setPage] = useState(1);
 
   const byCode = useMemo(() => new Map((index.data?.places ?? []).map((one) => [one.code, one])), [index.data]);
-  const ours = useMemo(() => new Map((joins.data?.rows ?? []).map((one) => [one.code, one.customerId])), [joins.data]);
+  const ours = useMemo(() => new Map((joins.data?.rows ?? []).map((one) => [one.code, one])), [joins.data]);
   /** A town and the places above it, narrowest first. */
   const chainOf = (town: string) => {
     const place = byCode.get(town);
@@ -79,8 +79,9 @@ export function HospitalMasterPage() {
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const rows = shown.slice((page - 1) * PAGE, page * PAGE);
   const open = (one: RegistryHospital) => {
+    // Another division's customer opens on the map, as one not ours does: its page is theirs.
     const customer = ours.get(one.code);
-    if (customer) return navigate(`/customers/${customer}`);
+    if (customer?.opens) return navigate(`/customers/${customer.customerId}`);
     const town = byCode.get(one.town);
     const next = new URLSearchParams();
     if (town?.region) next.set("region", town.region);

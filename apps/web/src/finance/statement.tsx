@@ -114,6 +114,7 @@ export function StatementPage() {
           </div>
         </section>
 
+        <div className="overflow-x-auto print:overflow-visible">
         <table className="mt-5 w-full text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
@@ -170,6 +171,7 @@ export function StatementPage() {
             </tr>
           </tfoot>
         </table>
+        </div>
 
         <section className="mt-5 grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
           {(

@@ -4,7 +4,7 @@
 import { sql } from "drizzle-orm";
 import { type Database, rows } from "../db/index";
 import { Refusal } from "../http";
-import { inventoryCan, todayManila } from "../inventory/rules";
+import { EXPIRY_TOO_FAR, expiryTooFar, inventoryCan, todayManila } from "../inventory/rules";
 import {
   activeWarehouse,
   clean,
@@ -325,9 +325,9 @@ export async function receivePurchase(
     if (purchase.state !== "ordered")
       throw new Refusal(409, "not_ordered", `This purchase was already ${purchase.state}.`);
 
-    const lines = await rows<{ id: number; medicineId: number; unitCost: number }>(
+    const lines = await rows<{ id: number; medicineId: number; unitCost: number; ordered: number }>(
       tx,
-      sql`select id::int as id, medicine_id::int as "medicineId", unit_cost::float8 as "unitCost"
+      sql`select id::int as id, medicine_id::int as "medicineId", unit_cost::float8 as "unitCost", qty::int as ordered
           from purchase_line where purchase_id = ${id} order by id`,
     );
     const came = lines.map((line, index) => {
@@ -341,6 +341,15 @@ export async function receivePurchase(
           "lines",
         );
       const batchNo = (entry.batchNo ?? "").trim().toUpperCase();
+      // More than was ordered is a slip of the hand (50,000 against 1,000; the audit of 22 Dec 2026,
+      // M4), as Purchases' own receive already says. Really more came: change the order first.
+      if (entry.qty > line.ordered)
+        throw new Refusal(
+          400,
+          "invalid",
+          `Only ${line.ordered.toLocaleString("en-PH")} were ordered. If more really came, change the purchase first.`,
+          `lines.${at}.qty`,
+        );
       if (entry.qty > 0) {
         if (!batchNo)
           throw new Refusal(
@@ -358,6 +367,7 @@ export async function receivePurchase(
             "This batch has already expired. Expired stock isn't received.",
             `lines.${at}.expiresOn`,
           );
+        if (expiryTooFar(entry.expiresOn, today)) throw new Refusal(400, "invalid", EXPIRY_TOO_FAR, `lines.${at}.expiresOn`);
       }
       return { ...line, index, at, qty: entry.qty, batchNo, expiresOn: entry.expiresOn ?? null };
     });
@@ -475,7 +485,7 @@ async function recostBatch(tx: Runner, batchId: number, landing?: number): Promi
   await tx.execute(sql`update batch set unit_cost = ${cost} where id = ${batchId}`);
 }
 
-export async function cancelPurchase(db: Database, id: number, reason: string): Promise<void> {
+export async function cancelPurchase(db: Database, me: Me, id: number, reason: string): Promise<void> {
   const why = reason.trim();
   const [now] = await rows<{ state: string }>(db, sql`select state from purchase where id = ${id}`);
   if (now && now.state !== "ordered")
@@ -485,7 +495,7 @@ export async function cancelPurchase(db: Database, id: number, reason: string): 
   const done = await rows(
     db,
     sql`update purchase set state = 'cancelled',
-        note = concat_ws(E'\n', nullif(note, ''), ${`Cancelled: ${why}`}::text)
+        note = concat_ws(E'\n', nullif(note, ''), ${`Cancelled by ${me.name} on ${todayManila()}: ${why}`}::text)
       where id = ${id} and state = 'ordered' returning id`,
   );
   if (!done.length)

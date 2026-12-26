@@ -452,10 +452,14 @@ export function Tile({
           />
         )}
       </div>
-      <div
-        className={`mt-3 text-2xl leading-none font-bold tracking-tight ${tone === "plain" ? "text-foreground" : TEXT_TONES[tone]}`}
-      >
-        {value}
+      {/* A long amount (₱141,922,574.40) gets smaller to stay in its box, never cut nor over the edge. */}
+      <div className="@container mt-3">
+        <div
+          className={`text-2xl leading-none font-bold tracking-tight ${tone === "plain" ? "text-foreground" : TEXT_TONES[tone]}`}
+          style={typeof value === "string" && value.length > 9 ? { fontSize: `min(1.5rem, calc(100cqw / ${(value.length * 0.58).toFixed(1)}))` } : undefined}
+        >
+          {value}
+        </div>
       </div>
       <div className="mt-1.5 min-h-[1.2em] text-xs text-muted-foreground">{sub}</div>
     </>
@@ -604,12 +608,19 @@ export function Dialog({
   );
 }
 
-export function Problem({ message }: { message?: string | null }) {
+/** Why a form was refused. It comes into view by itself: on a long form the button is at the bottom
+ *  and this at the top, so Save looked as if it did nothing (25 Dec 2026, the whole check). */
+export function Problem({ message, className }: { message?: string | null; className?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
   if (!message) return null;
   return (
     <div
+      ref={box}
       role="alert"
-      className="rounded-[10px] border border-red-200 bg-bad-tint px-3 py-2 text-[13px] text-bad"
+      className={className ?? "scroll-my-20 rounded-[10px] border border-red-200 bg-bad-tint px-3 py-2 text-[13px] text-bad"}
     >
       {message}
     </div>

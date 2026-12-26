@@ -200,7 +200,7 @@ describe("PAP cases", () => {
     expect(queue.orders.map((row) => row.id)).toContain(orderId);
     expect((await read<OrderDetail>("pia", `/api/orders/${orderId}`)).can.approve).toBe(false);
     const byPia = await post("pia", await ticked(db, `/api/orders/${orderId}/approve`), { finance: true });
-    expect(byPia.status, await byPia.clone().text()).toBe(409);
+    expect(byPia.status, await byPia.clone().text()).toBe(403);
     await db.execute(sql`delete from order_check where order_id = ${orderId}`);
     expect((await post("sarla", await ticked(db, `/api/orders/${orderId}/approve`), { finance: true })).status).toBe(
       200,

@@ -160,6 +160,14 @@ body {
 
 /* Check boxes and radio buttons in the brand colour, one size (shadcn/ui's checkbox, PLAN 52). */
 @layer base {
+  /* What a side-scrolling table hides for screen readers stays inside it, and a file box never grows
+     past its card: both made the whole page slide sideways on a phone (25 Dec 2026). */
+  .overflow-x-auto {
+    position: relative;
+  }
+  input[type="file"] {
+    max-width: 100%;
+  }
   input[type="checkbox"],
   input[type="radio"] {
     accent-color: var(--color-brand);
@@ -990,6 +998,7 @@ html[data-theme="dark"] .no-results .no-results__shadow {
 /* A paper row: a thin red bar at its left and the line under the paper's name, no box around it. */
 [data-missing][data-need-row] {
   box-shadow: inset 3px 0 0 var(--color-bad) !important;
+  padding-left: 12px;
 }
 [data-missing-say]::after {
   content: attr(data-missing-say);

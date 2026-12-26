@@ -82,7 +82,7 @@ export function InboxPage() {
   const chat = data.chats.find((item) => item.leadId === open) ?? null;
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-7.5rem)] max-w-screen-2xl flex-col lg:h-[calc(100dvh-5.5rem)]">
+    <div className="mx-auto flex h-[calc(100dvh-7.5rem-var(--reminders,0px)-var(--looking-bar,0px))] max-w-screen-2xl flex-col lg:h-[calc(100dvh-5.5rem-var(--reminders,0px)-var(--looking-bar,0px))]">
       <div
         className={`mb-3 flex flex-wrap items-center justify-between gap-2 ${open ? "hidden lg:flex" : ""}`}
       >

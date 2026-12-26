@@ -131,7 +131,7 @@ export async function orderHistory(db: Database, me: Me, id: number): Promise<Or
           o.lead_id::int as "leadId",
           -- Each medicine with its strength, by the one label (29 Nov, the re-check: "AmloGet × 30"
           -- for AmloGet 10 mg, while the case's own list kept it).
-          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty, ', ' order by i.id) from order_item i
+          (select string_agg(medicine_label(m.name, m.strength) || ' × ' || i.qty || case when i.free then ' (free)' else '' end, ', ' order by i.id) from order_item i
              join medicine m on m.id = i.medicine_id where i.order_id = o.id) as medicines,
           (select (v.total - v.paid)::bigint::float8 from invoice v where v.order_id = o.id and v.status <> 'cancelled'
              order by v.id desc limit 1) as "invoiceBalance",
@@ -195,6 +195,10 @@ export const papSql = sql`(case when o.order_type = 'gl' or exists (select 1 fro
 export const rowColumns = sql`
   o.id::int as id, o.code, o.customer_id::int as "customerId", c.name as customer, rep.name as medrep,
   o.status, (o.payment_terms = 'days') as credit, o.total::bigint::float8 as total, o.delivery_fee::bigint::float8 as "deliveryFee", o.points_used::bigint::float8 as "pointsUsed",
+  -- Another running order of the same customer under the same PO number, while Management decides.
+  case when o.status in ('pending_approval', 'on_hold') and o.customer_po is not null then (select t.code from sales_order t
+    where t.customer_id = o.customer_id and t.id < o.id and t.status not in ('cancelled', 'draft') and lower(t.customer_po) = lower(o.customer_po)
+    order by t.id desc limit 1) end as "samePo",
   ${iso("o.created_at")} as "createdAt", ${iso("o.updated_at")} as "updatedAt", o.flag_reason as "flagReason",
   o.patient_order as "patientOrder", o.website, o.patient_name as "patientName", o.note, o.order_type as "orderType", o.division,
   exists (select 1 from order_version v where v.order_id = o.id and v.kind = 'changed') as changed, ${viaSql} as via, ${papSql} as pap`;

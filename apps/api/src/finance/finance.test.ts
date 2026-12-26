@@ -273,7 +273,7 @@ describe("an advance order", () => {
       await post("ryan", "/api/orders", { customerId: hospital, items: [line()] })
     ).json()) as { id: number };
     expect((await order("fiona", placed.id)).can).toMatchObject({ approve: false, hold: false });
-    expect((await post("fiona", await ticked(db, `/api/orders/${placed.id}/approve`))).status).toBe(409);
+    expect((await post("fiona", await ticked(db, `/api/orders/${placed.id}/approve`))).status).toBe(403);
     expect(
       (await post("sarla", `/api/orders/${placed.id}/hold`, { reason: "Ask Ms. Van" })).status,
     ).toBe(200);

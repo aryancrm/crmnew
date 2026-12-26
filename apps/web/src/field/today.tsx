@@ -11,6 +11,7 @@ import { MISS_WORDS, type MissReason } from "@2mg/api/mr";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Navigation, Plus, X } from "lucide-react";
 import maplibregl, { type LngLatBoundsLike, type Map as MapLibre } from "maplibre-gl";
+import { drawMap } from "../places/draw-map";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
@@ -825,7 +826,8 @@ function RouteMap({
 
   useEffect(() => {
     if (!holder.current || mapRef.current) return;
-    const map = new maplibregl.Map({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    const map = drawMap({ container: holder.current, style: BASEMAP, bounds: PHILIPPINES as LngLatBoundsLike, attributionControl: { compact: true } });
+    if (!map) return;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const finder = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 14 } });
     map.addControl(finder, "top-right");

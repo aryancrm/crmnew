@@ -9,7 +9,7 @@ import { ORG_COOKIE } from "./companies/router";
 import { decisionRoutes } from "./decisions/routes";
 import { sampleRoutes } from "./samples/routes";
 import { complaintRoutes } from "./complaints/routes";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -24,7 +24,7 @@ import { ACT_MAX_HOURS, logActivity, whereFrom } from "./audit/activity";
 import { deviceCookie, deviceMark, passwordGuard } from "./auth/guard";
 import { localOpenRoutes } from "./auth/local-open";
 import { makeTicket, readTicket, spendTicket, twoStepOn, useCode } from "./auth/two-step";
-import { hashPassword, passwordProblem } from "./auth/password";
+import { hashPassword, passwordMatches, passwordProblem } from "./auth/password";
 import { DOOR_KEYS, doorKey, ownWorkspace, type WorkspaceKey, workspaceByKey } from "./auth/workspaces";
 import type { Role } from "./people/roles";
 import {
@@ -131,6 +131,13 @@ const atMost = (maxSize: number) =>
       c.json({ error: { code: "too_large", message: "That is too large to send." } } satisfies ApiError, 413),
   });
 
+/** A password nobody has: what an unknown login is checked against (the audit of 22 Dec 2026, M7). */
+const NOBODY = hashPassword(randomUUID());
+
+/** The calls one browser may make in a minute (the audit, M9): far more than any page needs, and it
+ *  stops a program that runs wild with somebody's sign-in. Kept in memory: there is one API server. */
+export const CALLS_A_MINUTE = 2400;
+
 /** An answer slower than this (on the server) is noted for the Admin's Slow screens page. */
 const SLOW_MS = 800;
 
@@ -190,6 +197,23 @@ export function createApp(db: Database, options: AppOptions) {
     if (from && (from.origin === webOrigin || here.includes(from.host.toLowerCase()))) return next();
     return c.json({ error: { code: "wrong_origin", message: "This change did not come from the CRM's own page." } } satisfies ApiError, 403);
   });
+  const calls = new Map<string, number>();
+  let minute = 0;
+  app.use("/api/*", async (c, next) => {
+    const now = Math.floor(Date.now() / 60_000);
+    if (now !== minute) {
+      minute = now;
+      calls.clear();
+    }
+    // Signed in: by the sign-in (an office's people share one address); else by the address.
+    const token = getCookie(c, SESSION_COOKIE);
+    const who = token ? `s:${createHash("sha256").update(token).digest("hex")}` : `a:${whereFrom(c).ip ?? "?"}`;
+    const made = (calls.get(who) ?? 0) + 1;
+    calls.set(who, made);
+    if (made > CALLS_A_MINUTE)
+      return c.json({ error: { code: "busy", message: "Too many requests at once. Wait a minute and try again." } } satisfies ApiError, 429);
+    return next();
+  });
   app.use("/api/auth/*", atMost(16 * 1024));
   app.use("/api/*", atMost(50 * MB));
   // A webhook is small, but for the tender papers the robot hands in (bid documents, tens of MB).
@@ -211,14 +235,21 @@ export function createApp(db: Database, options: AppOptions) {
       };
       return c.json(body, error.status);
     }
-    const reference = randomUUID().slice(0, 8);
-    console.error(`[error ${reference}]`, error);
     // A number typed too large for where it is kept (the database's "out of range"): nothing was
     // saved, and the person is told so in plain words, not "Something went wrong" (the audit of
     // 22 Dec 2026, C1). Only for a change; a read that fails this way is still a fault of ours.
     const cause = (error as { cause?: { code?: string }; code?: string }).cause?.code ?? (error as { code?: string }).code;
     if (cause === "22003" && c.req.method !== "GET")
       return c.json({ error: { code: "too_large", message: "That number is too large. Check the amount and try again." } } satisfies ApiError, 400);
+    // A day that isn't on the calendar (31 February), wherever it was typed: said plainly, in one
+    // place for every form (the audit of 22 Dec 2026, M5). And a hidden character pasted into a
+    // box, which the database can't keep (L4). Neither saved anything.
+    if (cause === "22008" || cause === "22007")
+      return c.json({ error: { code: "invalid", message: "One of the dates isn't a real date. Check the day and the month." } } satisfies ApiError, 400);
+    if (cause === "22021" || cause === "22P05")
+      return c.json({ error: { code: "invalid", message: "What you typed has a hidden character in it. Type it again instead of pasting it." } } satisfies ApiError, 400);
+    const reference = randomUUID().slice(0, 8);
+    console.error(`[error ${reference}]`, error);
     const body: ApiError = {
       error: {
         code: "internal",
@@ -543,6 +574,8 @@ export function createApp(db: Database, options: AppOptions) {
       )
       .limit(1);
     if (!found?.active) {
+      // As slow as a wrong password, so the wait doesn't say which logins exist (the audit, M7).
+      await passwordMatches(input.password, await NOBODY);
       await refusedSignIn(c, null, input.email, "Unknown or closed login");
       throw wrong;
     }

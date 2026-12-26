@@ -984,7 +984,8 @@ export type SeatSold = {
 
 export type SeatOwed = {
   rows: {
-    customerId: number;
+    /** None (and no name) for a seat that sees no customer (HR). */
+    customerId: number | null;
     name: string;
     kind: CustomerKind;
     owed: number;

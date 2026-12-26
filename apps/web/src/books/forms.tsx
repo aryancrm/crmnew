@@ -12,19 +12,15 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../auth";
 import { EmptyState } from "../no-results";
-import { useAction } from "../ui";
+import { Problem as Refused, useAction } from "../ui";
 import { OcrScanBar, OcrSplitLayout, uploadBookAttachment, useOcrScan } from "../ocr/scan-panel";
 import { VendorPicker } from "./vendor-picker";
 import { FAREA, FIN, FormCanvas, FormCard, FormField, MoneyInput, Segmented } from "./form-kit";
-import { zDate, zMoney, zQty } from "./kinds";
+import { BOOK_ROLES, zDate, zMoney, zQty } from "./kinds";
 import { BirBillTaxSection, useBirTaxDraft } from "./bir/tax-fields";
 import { AddressInput } from "../places/address-input";
 
-export const BOOK_ROLES = {
-  order: ["inventory"],
-  bill: ["inventory", "finance"],
-  pay: ["finance"],
-} as const;
+export { BOOK_ROLES };
 export function useMay() {
   const role = useMe().data?.role ?? "";
   return {
@@ -81,8 +77,9 @@ export const Plain = ({ children, disabled, onClick }: { children: ReactNode; di
     {children}
   </button>
 );
-const Problem = ({ message }: { message?: string | null }) =>
-  message ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-800">{message}</div> : null;
+const Problem = ({ message }: { message?: string | null }) => (
+  <Refused message={message} className="scroll-my-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] font-medium text-rose-800" />
+);
 
 /** A vendor picked by typing its name (or quick-added inline with duplicate guard). */
 function VendorPick({
@@ -1077,7 +1074,7 @@ export function NewPaymentPage() {
                   ))}
                 </datalist>
               </FormField>
-              <FormField label="Paid Through">
+              <FormField label="Paid Through" required error={action.at("paidThrough")}>
                 <input className={FIN} list="book-paid-through" placeholder="Select bank or cash account" value={form.paidThrough} onChange={(event) => setForm({ ...form, paidThrough: event.target.value })} />
                 <datalist id="book-paid-through">
                   {choices.paidThrough.map((m) => (
@@ -1510,7 +1507,7 @@ export function NewReceiptPage() {
               </datalist>
             </FormField>
             <FormField label="Deposit To">
-              <input className={FIN} list="book-deposit-to" placeholder="Bank or cash account" value={form.depositTo} onChange={(event) => setForm({ ...form, depositTo: event.target.value })} />
+              <input className={FIN} list="book-deposit-to" placeholder="Left blank: Undeposited Funds" value={form.depositTo} onChange={(event) => setForm({ ...form, depositTo: event.target.value })} />
               <datalist id="book-deposit-to">
                 {choices.paidThrough.map((m) => (
                   <option key={m} value={m} />

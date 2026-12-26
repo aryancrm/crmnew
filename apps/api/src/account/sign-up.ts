@@ -38,8 +38,11 @@ export const SIGN_UP_DEPARTMENTS = [
   "office",
 ] as const;
 const NOT_BY_SIGN_UP: readonly string[] = ["ceo", "admin"];
-// The proxy's word on who is asking can be made up, so the limits are on the whole form.
-export const PER_HOUR = 40;
+// The proxy's word on who is asking can be made up, so the whole form has a limit too; one address
+// has its own, smaller one, so one stranger can't use up the hour for the real new hires (the audit
+// of 22 Dec 2026, M8). An office's people share one address: twenty an hour is enough for them.
+export const PER_HOUR = 200;
+export const PER_ADDRESS = 20;
 export const MOST_WAITING = 500;
 const LINK_HOURS = 72;
 // Plain ASCII only: no look-alike letters in an address the Admin reads, and no line breaks in a mail's header.
@@ -48,7 +51,19 @@ const EMAIL = /^[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9_+-])?@(?:[a-z0-9](?:[a-z0-
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Anyone's: only a request is written. Says nothing about who exists. */
-export async function askToJoin(db: Database, input: SignUpInput): Promise<void> {
+const asked = new WeakMap<object, Map<string, number[]>>();
+function tooManyFrom(db: Database, address: string): boolean {
+  const all = asked.get(db) ?? new Map<string, number[]>();
+  asked.set(db, all);
+  const since = Date.now() - 3_600_000;
+  for (const [one, times] of all) if ((times[times.length - 1] ?? 0) < since) all.delete(one);
+  const times = (all.get(address) ?? []).filter((at) => at >= since);
+  if (times.length >= PER_ADDRESS) return true;
+  all.set(address, [...times, Date.now()]);
+  return false;
+}
+
+export async function askToJoin(db: Database, input: SignUpInput, address: string | null = null): Promise<void> {
   const first = namePart(input.firstName, "firstName", "first name");
   if (!first) throw new Refusal(400, "invalid", "Enter your first name.", "firstName");
   const last = namePart(input.lastName, "lastName", "last name");
@@ -66,6 +81,8 @@ export async function askToJoin(db: Database, input: SignUpInput): Promise<void>
   if (!(SIGN_UP_DEPARTMENTS as readonly string[]).includes(input.department))
     throw new Refusal(400, "invalid", "Pick your department.", "department");
 
+  if (address && tooManyFrom(db, address))
+    throw new Refusal(429, "busy", "Too many sign-ups from this connection. Try again in an hour, or ask HR.");
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sign-up'))`);
     const [load] = await rows<{ hour: number; waiting: number }>(

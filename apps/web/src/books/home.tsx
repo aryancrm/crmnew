@@ -12,7 +12,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { EmptyState } from "../no-results";
 import { placesOrders, useMe } from "../auth";
-import { LEDGER_ROLES, zMoney } from "./kinds";
+import { BOOK_ROLES, LEDGER_ROLES, zMoney } from "./kinds";
 import { useOwnCompanyName } from "../companies";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -275,7 +275,7 @@ export function BooksHome() {
       {d && (
         <div className="grid gap-5 p-5 xl:grid-cols-2">
           <Owed title="Total Receivables" label="Total Unpaid Invoices" data={d.receivables} newTo={placesOrders(me.data) ? "/orders/new" : null} />
-          <Owed title="Total Payables" label="Total Unpaid Bills" data={d.payables} newTo="/books/bills/new" />
+          <Owed title="Total Payables" label="Total Unpaid Bills" data={d.payables} newTo={(BOOK_ROLES.bill as readonly string[]).includes(me.data?.role ?? "") ? "/books/bills/new" : null} />
           <Card
             title="Cash Flow"
             className="xl:col-span-2"

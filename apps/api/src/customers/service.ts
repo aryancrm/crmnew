@@ -13,8 +13,8 @@ import { AGENCY_SHORT } from "../online/journey";
 import { countBothOrders, GL_SOURCES } from "../rx/doctors";
 import { careGroupDoctors } from "../rx/groups";
 import { barangayByCode } from "../places/barangays";
-import { followMap } from "../places/follow";
-import { describePlace, pickedPlace, placeByCode, readPlaces } from "../places/psgc";
+import { areaOnMap, followMap } from "../places/follow";
+import { describePlace, pickedPlace, placeByCode, placeNamed, readPlaces } from "../places/psgc";
 import { hqOf } from "../team/hq-name";
 import { wayOfSource } from "../team/headquarters";
 import type { Role } from "../people/roles";
@@ -207,6 +207,9 @@ export function customerMoneyOpen(me: Me): void {
   if (NO_CUSTOMER_MONEY.has(me.role))
     throw new Refusal(403, "not_allowed", "A customer's statement and prices are for the sales line, Management and Finance.");
 }
+/** Whether this seat sees customers at all: HR's pages of the sales teams keep the figures, without
+ *  whose they are (25 Dec 2026: a seller's page still named them to HR). */
+export const seesCustomers = (me: Me): boolean => !NO_CUSTOMERS.has(me.role);
 /** Whether this seat is shown what a customer owes and their phone in a list. */
 export const seesCustomerMoney = (me: Me): boolean => !NO_CUSTOMER_MONEY.has(me.role);
 
@@ -229,6 +232,10 @@ export function seen(me: Me): SQL {
     return sql`(c.added_by in (select id from team)
       or c.area_id in (select area_id from person where id in (select id from team) and area_id is not null)
       or c.area_id in ${teamSeatAreas}
+      -- The customers of their team's orders, as orders/scope-sql.ts reads them: a lead opened the
+      -- order, and its customer answered "isn't one of yours" (25 Dec 2026, the whole check).
+      or exists (select 1 from sales_order so where so.customer_id = c.id and (so.medrep_id in (select id from team)
+        or so.seat_id in (select s.id from seat s where s.boss_id in (select id from team))))
       ${careGroupDoctors(me) ? sql`or ${careGroupDoctors(me)}` : sql``})`;
   // The Online desk: patients, and the customers of its own enquiries and orders; not every
   // hospital's money.
@@ -1022,7 +1029,14 @@ export async function areaFor(tx: Runner, me: Me, city: string | null, townCode:
 /** The one area whose towns (read by the CRM's one reading rule) name this town, else the one
  *  naming its province; none when none or several do. */
 export async function areaOfTown(tx: Runner, townCode: string): Promise<number | null> {
-  const areas = await rows<{ id: number; cities: string[] }>(tx, sql`select id::int as id, cities from area where cardinality(cities) > 0`);
+  // The Territory Map says it first (25 Dec); an HQ's typed towns only for one not on the map.
+  const drawn = await areaOnMap(tx, townCode);
+  if (drawn !== null) return drawn;
+  const areas = await rows<{ id: number; cities: string[] }>(
+    tx,
+    sql`select a.id::int as id, a.cities from area a where cardinality(a.cities) > 0
+      and not exists (select 1 from seat s join place_seat ps on ps.seat_id = s.id and ps.ended_at is null where s.area_id = a.id and s.active)`,
+  );
   const read = areas.map((one) => ({ id: one.id, codes: readPlaces(one.cities).places.map((place) => place.code) }));
   const town = placeByCode(townCode);
   for (const code of [townCode, town?.province ?? null]) {
@@ -1037,6 +1051,9 @@ export async function areaOfTown(tx: Runner, townCode: string): Promise<number |
 /** The one area whose towns name this city (none when no area or several do). */
 export async function areaOfCity(tx: Runner, city: string | null): Promise<number | null> {
   if (!city) return null;
+  const named = placeNamed(city).place;
+  const drawn = named ? await areaOnMap(tx, named.code) : null;
+  if (drawn !== null) return drawn;
   const found = await rows<{ id: number }>(
     tx,
     sql`select id::int as id from area where exists (select 1 from unnest(cities) as place where lower(place) = ${city.toLowerCase()})`,

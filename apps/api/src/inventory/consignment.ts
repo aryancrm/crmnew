@@ -11,7 +11,7 @@ import { type Database, rows } from "../db/index";
 import { allow, allowedTo, Refusal } from "../http";
 import { placeOrder } from "../orders/placing";
 import type { Me } from "../types";
-import { COST_ROLES, type WarehouseKind } from "./rules";
+import { COST_ROLES, STOCK_ROLES, type WarehouseKind } from "./rules";
 
 /** Who runs the pharmacies' stock: adds a pharmacy, records what it sold. */
 export const CONSIGNMENT_ROLES = ["inventory", "admin"] as const;
@@ -19,7 +19,7 @@ export const CONSIGNMENT_ROLES = ["inventory", "admin"] as const;
 export const CONSIGNMENT_VIEW = ["inventory", "admin", "ceo", "management", "finance", "dispatch"] as const;
 
 export type ConsignmentPage = {
-  can: { manage: boolean; cost: boolean };
+  can: { manage: boolean; /** Send stock there or take it back: the stock desks' move. */ move: boolean; cost: boolean };
   pharmacies: {
     warehouseId: number;
     name: string;
@@ -66,7 +66,7 @@ export async function consignmentPage(db: Database, me: Me): Promise<Consignment
     ),
   ]);
   return {
-    can: { manage: allowedTo(me, CONSIGNMENT_ROLES, "run the stock at pharmacies"), cost },
+    can: { manage: allowedTo(me, CONSIGNMENT_ROLES, "run the stock at pharmacies"), move: allowedTo(me, STOCK_ROLES, "move stock"), cost },
     pharmacies: places
       .filter((one) => one.kind === "consignment")
       .map((one) => {

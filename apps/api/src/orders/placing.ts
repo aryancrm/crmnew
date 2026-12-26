@@ -25,6 +25,26 @@ import { type SQL, sql } from "drizzle-orm";
 
 // ---------------------------------------------------------------- writing
 
+/** One opening of the order form places one order: pressed twice (a slow phone), the second press
+ *  gets the first one's order, never a second (the audit of 22 Dec 2026, M1). The form names itself
+ *  with a key of its own; kept in memory for ten minutes, as there is one API server. */
+const presses = new WeakMap<object, Map<string, { at: number; order: Promise<number> }>>();
+export function placeOnce(db: Database, me: Me, key: string | null | undefined, place: () => Promise<number>): Promise<number> {
+  if (!key) return place();
+  const all = presses.get(db) ?? new Map<string, { at: number; order: Promise<number> }>();
+  presses.set(db, all);
+  const now = Date.now();
+  for (const [one, press] of all) if (now - press.at > 600_000) all.delete(one);
+  const mine = `${me.id}:${key}`;
+  const before = all.get(mine);
+  if (before) return before.order;
+  const order = place();
+  all.set(mine, { at: now, order });
+  // Refused: nothing was placed, so the next press is a new try.
+  order.catch(() => all.delete(mine));
+  return order;
+}
+
 /** What only the system passes when it places an order (the Online desk's case): the payment
  *  terms when they aren't the customer's (a guarantee letter: the agency pays later), the
  *  statutory relief on its lines, the case it came from, and work done inside the same

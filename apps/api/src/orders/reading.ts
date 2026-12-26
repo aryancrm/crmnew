@@ -281,6 +281,8 @@ export function findingsOf(
     website?: boolean;
     /** The customer bought before (an earlier order, or Zoho's history): not a new customer. */
     returning?: boolean;
+    /** An earlier order of theirs under the same PO number. */
+    samePo?: string | null;
   },
   money?: { owes: Money | undefined; creditLimit: number | null; total: number },
   /** Points the customer pays part of it with, and the order's total. */
@@ -295,6 +297,15 @@ export function findingsOf(
       short: points.used * 100 >= points.total ? "Paid in full with points" : "Paid with points",
       decide: `${peso(points.used * 100)} of ${peso(points.total)} is paid with points, the customer pays ${peso(Math.max(0, points.total - points.used * 100))}`,
       text: `Paid with points: ${points.used.toLocaleString("en-PH")} points (${peso(points.used * 100)}) of the ${peso(points.total)} total. The customer pays ${peso(Math.max(0, points.total - points.used * 100))}. Open the customer's points to see who added them and why.`,
+    });
+  // The same customer's same PO number on an earlier order: placed twice by mistake, or a second
+  // delivery of it. Management decides (the audit of 22 Dec 2026, M1).
+  if (customer.samePo)
+    found.push({
+      kind: "customer",
+      short: "Same PO twice",
+      decide: `the same PO number as ${customer.samePo}`,
+      text: `${customer.samePo} is under the same PO number: check it isn't the same order placed twice`,
     });
   // The order form's "Customer remarks" (needed on every order: what the customer asked, anything
   // Management should know) is no finding (29 Nov, R5: every MedRep order read "MedRep's note" on
@@ -332,6 +343,15 @@ export function findingsOf(
       short: "No SC/PWD ID",
       decide: "sold at the senior citizen / PWD price, their ID isn't attached",
       text: "Sold at the senior citizen / PWD price (20% off, no VAT) and their senior citizen or PWD ID isn't attached",
+    });
+  // The same price on an order that is no patient's own (through a hospital or a doctor): shown, so
+  // Management checks it is really for that patient (the audit of 22 Dec 2026, M2).
+  if (customer.kind !== "patient" && items.some((item) => item.relief))
+    found.push({
+      kind: "price",
+      short: "SC/PWD price, not a patient's account",
+      decide: "the senior citizen / PWD price on an order of a customer that isn't a patient",
+      text: "Sold at the senior citizen / PWD price (20% off, no VAT), and the customer isn't a patient: check it is for the patient whose ID is on it",
     });
   for (const item of items) {
     // Free goods typed on the order (a sample) are Management's to agree to; an offer's free
@@ -625,6 +645,7 @@ export async function approvalQueue(db: Database, me: Me): Promise<OrderRow[]> {
         papers: papers.get(row.id) ?? [],
         patientOrder: row.patientOrder,
         website: row.website && row.orderType === "patient",
+        samePo: row.samePo,
       },
       { owes: money.get(row.customerId), creditLimit, total: row.total },
       { used: row.pointsUsed ?? 0, total: row.total },

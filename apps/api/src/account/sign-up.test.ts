@@ -11,7 +11,7 @@ import { migrate } from "../db/migrate";
 import { connectMailbox, type OutgoingMail, useMailTransport } from "../online/email";
 import { seedDemo } from "../seed";
 import type { Me, SignUpList, SignUpSent, WelcomeInfo } from "../types";
-import { MOST_WAITING, PER_HOUR } from "./sign-up";
+import { MOST_WAITING, PER_ADDRESS, PER_HOUR } from "./sign-up";
 
 const PASSWORD = "test-password-1";
 const OWN = "my-own-words-42";
@@ -188,6 +188,13 @@ describe("asking", () => {
     );
     expect(sent.filter((response) => response.status === 200)).toHaveLength(PER_HOUR);
     expect(sent.filter((response) => response.status === 429)).toHaveLength(12);
+  });
+
+  it("stops one address early, so it can't use up the hour for everyone (the audit, M8)", async () => {
+    const from = (ip: string, i: number) => post("/api/auth/sign-up", form({ email: `q${i}@example.com` }), "", { "x-forwarded-for": ip });
+    for (let i = 0; i < PER_ADDRESS; i += 1) expect((await from("10.9.9.9", i)).status).toBe(200);
+    expect((await from("10.9.9.9", 900)).status).toBe(429);
+    expect((await from("10.9.9.8", 901)).status).toBe(200);
   });
 
   it("stops when too many wait", async () => {

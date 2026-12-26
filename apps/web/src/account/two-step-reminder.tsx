@@ -7,7 +7,7 @@ import type { Me } from "@2mg/api/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { Mail, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ME } from "../auth";
 import { NoticeMark } from "../notice";
 import { SetUpTwoStep } from "./two-step";
@@ -113,6 +113,29 @@ export function EmailReminder({ me }: { me: Me }) {
           Later
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The reminders' strip over the page, its height kept in --reminders: a page as tall as the screen
+ *  (Books' forms, Messages, the Inbox) leaves room for it. Without it their last row, Save, was
+ *  pushed half under the screen while a reminder showed (25 Dec 2026, the whole check). */
+export function Reminders({ children }: { children: ReactNode }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = strip.current;
+    if (!element) return;
+    const root = document.documentElement.style;
+    const watch = new ResizeObserver(() => root.setProperty("--reminders", `${element.offsetHeight}px`));
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      root.removeProperty("--reminders");
+    };
+  }, []);
+  return (
+    <div ref={strip} className="shrink-0">
+      {children}
     </div>
   );
 }
